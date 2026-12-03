@@ -348,3 +348,24 @@ export const aiGenerationRateLimiter = async (
   next();
 };
 
+
+/** Per-user cap on AI feedback submissions (30/minute). Fails open: feedback is low-stakes. */
+export const feedbackSubmitRateLimiter = async (
+  req: Request,
+  res: Response,
+  next: NextFunction
+): Promise<void> => {
+  const userId = req.user?.id || req.ip || 'anonymous';
+  try {
+    const check = await checkLimit(`limit:feedback:user:${userId}:minute`, 30, 60);
+    if (!check.allowed) {
+      logger.warn({ action: 'Feedback Rate Limit Triggered', userId, limitType: 'USER_FEEDBACK_30RPM' });
+      res.setHeader('Retry-After', '60');
+      res.status(429).json({ success: false, error: 'Too many feedback submissions. Please slow down.', retryAfter: 60 });
+      return;
+    }
+  } catch (err) {
+    logger.error(`[feedbackSubmitRateLimiter] Error: ${err}`);
+  }
+  next();
+};

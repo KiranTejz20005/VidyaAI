@@ -23,6 +23,9 @@ import studentRoutes from './student.routes';
 import teacherRoutes from './teacher.routes';
 import facultyRoutes from './faculty.routes';
 import communityRoutes from './community.routes';
+import feedbackRoutes from './feedback.routes';
+import feedbackAdminRoutes from './feedback-admin.routes';
+import feedbackRegressionRoutes from './feedback-regression.routes';
 import chatRoutes from './chat.routes';
 import voiceRoutes from './voice.routes';
 import moderationRoutes from './moderation.routes';
@@ -92,6 +95,9 @@ apiRouter.use('/v1/lessons', lessonRoutes);
 apiRouter.use('/v1/worksheets', worksheetRoutes);
 apiRouter.use('/v1/tutor', tutorRoutes);
 apiRouter.use('/v1/notes', notesRoutes);
+// Must precede the blanket /v1/admin router (its middleware would run first).
+apiRouter.use('/v1/admin/feedback/regression', feedbackRegressionRoutes);
+apiRouter.use('/v1/admin/feedback', feedbackAdminRoutes);
 apiRouter.use('/v1/admin', adminRoutes);
 apiRouter.use('/v1/super-admin', superAdminRoutes);
 apiRouter.use('/v1/teacher', teacherRoutes);
@@ -104,6 +110,7 @@ apiRouter.use('/v1/ingestion', ingestionRoutes);
 
 // Copilot
 apiRouter.use('/v1/copilot', copilotRoutes);
+apiRouter.use('/v1/feedback', feedbackRoutes);
 
 // Backward compatible legacy aliases (deprecated — use /v1/ prefix)
 apiRouter.use('/assignments', assignmentRoutes);

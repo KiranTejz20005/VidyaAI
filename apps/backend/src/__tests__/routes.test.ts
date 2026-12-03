@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import express, { Request, Response, NextFunction } from 'express';
 import request from 'supertest';
 import apiRouter from '../routes';
-import { errorMiddleware } from '../middlewares/error.middleware';
+import { errorMiddleware, UploadRejectedError } from '../middlewares/error.middleware';
 
 // Mock Auth Middleware
 vi.mock('../middlewares/auth.middleware', () => ({
@@ -55,6 +55,8 @@ vi.mock('../middlewares/rate-limit.middleware', () => ({
   paperGenerationRateLimiter: vi.fn((_req, _res, next) => next()),
   quizGenerationRateLimiter: vi.fn((_req, _res, next) => next()),
   uploadRateLimiter: vi.fn((_req, _res, next) => next()),
+  feedbackSubmitRateLimiter: vi.fn((_req, _res, next) => next()),
+  aiGenerationRateLimiter: vi.fn((_req, _res, next) => next()),
 }));
 
 describe('API Route Registry and Error Handling Integration Tests', () => {
@@ -120,7 +122,7 @@ describe('API Route Registry and Error Handling Integration Tests', () => {
       // Simulate file filter throwing a file-type error by bypassing router to direct error middleware
       const customApp = express();
       customApp.get('/error-trigger', (_req, _res, next) => {
-        next(new Error('File type image/png is not allowed. Only PDF and TXT files accepted.'));
+        next(new UploadRejectedError('File type image/png is not allowed. Only PDF and TXT files accepted.'));
       });
       customApp.use(errorMiddleware);
 
@@ -130,6 +132,17 @@ describe('API Route Registry and Error Handling Integration Tests', () => {
 
       expect(res.body.success).toBe(false);
       expect(res.body.error).toContain('Only PDF and TXT');
+    });
+
+    it('does not treat a plain Error with lookalike text as an upload rejection', async () => {
+      const customApp = express();
+      customApp.get('/error-trigger', (_req, _res, next) => {
+        next(new Error('internal path /srv/secret is not allowed'));
+      });
+      customApp.use(errorMiddleware);
+
+      const res = await request(customApp).get('/error-trigger').expect(500);
+      expect(res.body.code).toBe('INTERNAL_ERROR');
     });
   });
 });
