@@ -154,6 +154,17 @@ model Organization {
   storedFiles             StoredFile[]
   documentProcessingJobs  DocumentProcessingJob[]
   bulkAssessmentJobs      BulkAssessmentJob[]
+  generationJobs          GenerationJob[]
+  digitalLibraryItems     DigitalLibraryItem[]
+  courseSyllabusUnits     CourseSyllabusUnit[]
+  aiFeedbacks             AiFeedback[]
+  rescheduleRequests      RescheduleRequest[]
+  programOutcomes         ProgramOutcome[]
+  courseOutcomes          CourseOutcome[]
+  researchPapers          ResearchPaper[]
+  thesisProposals         ThesisProposal[]
+  resourceReviews         ResourceReview[]
+  feedbackRegressionCases FeedbackRegressionCase[]
 }
 
 model Department {
@@ -522,6 +533,7 @@ model Assessment {
   questions AssessmentQuestion[]
 
   @@index([authorId])
+  @@index([organizationId])
 }
 
 model AssessmentQuestion {
@@ -622,6 +634,7 @@ model GenerationJob {
   progress        Int        @default(0)
   error           String?
   organizationId  String?
+  organization          Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   startedAt       DateTime   @default(now())
   completedAt     DateTime?
   createdAt       DateTime   @default(now())
@@ -1604,6 +1617,7 @@ model FeedbackRegressionCase {
   id             String   @id @default(uuid())
   feedbackId     String   @unique
   organizationId String?
+  organization          Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   messageId      String
   sessionId      String?
   question       String   @db.Text
@@ -1699,6 +1713,7 @@ model AiFeedback {
   userId         String
   user           User     @relation("UserAiFeedback", fields: [userId], references: [id], onDelete: Cascade)
   organizationId String?
+  organization          Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   targetType     String
   targetId       String
   rating         String
@@ -1724,6 +1739,7 @@ model CourseSyllabusUnit {
   courseId       String
   course         Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   unitNumber     Int
   title          String
   topics         String[]
@@ -1764,6 +1780,7 @@ model CourseOutcome {
   courseId        String
   course         Course     @relation(fields: [courseId], references: [id], onDelete: Cascade)
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime   @default(now())
   updatedAt      DateTime   @updatedAt
 
@@ -1781,6 +1798,7 @@ model ProgramOutcome {
   programId      String
   program        Program   @relation(fields: [programId], references: [id], onDelete: Cascade)
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime  @default(now())
   updatedAt      DateTime  @updatedAt
 
@@ -1803,6 +1821,7 @@ model CoPoMapping {
   reviews   MappingReview[]
 
   @@unique([coId, poId])
+  @@index([poId])
 }
 
 model Blueprint {
@@ -1890,6 +1909,7 @@ model DigitalLibraryItem {
   metadata       Json? // ISBN, DOI, publisher
   fileUrl        String?
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
@@ -1903,6 +1923,7 @@ model ResearchPaper {
   status         String // Draft, Review, Published
   authorId       String
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   citationFormat String   @default("APA")
   fileUrl        String?
   createdAt      DateTime @default(now())
@@ -1920,11 +1941,14 @@ model ThesisProposal {
   supervisorId   String
   status         String // Proposed, Approved, Defended
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime @default(now())
   updatedAt      DateTime @updatedAt
 
   @@index([studentId])
   @@index([supervisorId])
+
+  @@index([organizationId])
 }
 
 
@@ -1957,6 +1981,7 @@ model ResourceReview {
   userId         String
   user           User            @relation("UserResourceReviews", fields: [userId], references: [id], onDelete: Cascade)
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   rating         Int
   tags           String[]
   text           String?
@@ -1965,6 +1990,7 @@ model ResourceReview {
 
   @@unique([resourceId, userId])
   @@index([organizationId])
+  @@index([userId])
 }
 
 // ── Added Models for Student Dashboard ──
@@ -1981,6 +2007,7 @@ model RescheduleRequest {
   remarks        String?      @db.Text
   status         String       @default("PENDING") // PENDING, APPROVED, REJECTED, CANCELLED
   organizationId String
+  organization          Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 

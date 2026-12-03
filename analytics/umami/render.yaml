@@ -1,0 +1,44 @@
+# Self-hosted Umami analytics for VidyaAI.
+#
+# Kept separate from the root render.yaml on purpose so syncing the main
+# Blueprint never creates or changes analytics infrastructure.
+#
+# Deploy: Render Dashboard -> New -> Blueprint -> pick this repo ->
+#         set "Blueprint file path" to analytics/umami/render.yaml.
+# Full guide: docs/analytics.md
+
+databases:
+  - name: umami-db
+    region: oregon
+    plan: basic-256mb
+    databaseName: umami
+    user: umami
+    postgresMajorVersion: "16"
+    # Only reachable from Render services in the same region (internal URL).
+    ipAllowList: []
+
+services:
+  - type: web
+    name: umami
+    runtime: image
+    image:
+      # Pinned. To upgrade, bump the tag after reading the Umami release notes.
+      url: ghcr.io/umami-software/umami:3.5.1
+    region: oregon
+    plan: starter
+    healthCheckPath: /api/heartbeat
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: umami-db
+          property: connectionString
+      - key: APP_SECRET
+        generateValue: true
+      # 64 hex chars (openssl rand -hex 32). Needed for two-factor authentication.
+      - key: TWO_FACTOR_ENCRYPTION_KEY
+        sync: false
+      - key: PORT
+        value: "3000"
+      # Do not send Umami's own usage telemetry upstream.
+      - key: DISABLE_TELEMETRY
+        value: "1"
