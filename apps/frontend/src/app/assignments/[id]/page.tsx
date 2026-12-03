@@ -693,7 +693,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                               return (
                                 <div
                                   key={q.id || qIdx}
-                                  className="p-5 rounded-2xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition-all shadow-2xs space-y-3.5"
+                                  className="p-5 rounded-2xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition shadow-2xs space-y-3.5"
                                 >
                                   <div className="flex items-start justify-between gap-4">
                                     <div className="flex items-start gap-3 min-w-0">
@@ -720,7 +720,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                                             type="button"
                                             disabled={!isStudent || isSubmittedOrGraded || submissionMode === 'UPLOAD'}
                                             onClick={() => updateAnswer(qKey, opt.key)}
-                                            className={`p-3 rounded-xl border text-left text-xs font-medium transition-all flex items-center gap-3 ${
+                                            className={`p-3 rounded-xl border text-left text-xs font-medium transition flex items-center gap-3 ${
                                               isSelected
                                                 ? 'bg-orange-50 border-[#e05934] text-[#e05934] font-bold shadow-2xs'
                                                 : 'bg-neutral-50/60 border-neutral-200 hover:border-neutral-300 text-neutral-800'
@@ -761,7 +761,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                                             onChange={(e) => updateAnswer(qKey, e.target.value)}
                                             placeholder="Write your explanation or mathematical solution step by step..."
                                             rows={3}
-                                            className="w-full p-3 text-xs bg-neutral-50 border border-neutral-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white transition-all text-neutral-900 placeholder:text-neutral-400 font-sans"
+                                            className="w-full p-3 text-xs bg-neutral-50 border border-neutral-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white transition text-neutral-900 placeholder:text-neutral-400 font-sans"
                                           />
                                         </div>
                                       )}
@@ -833,7 +833,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                       <button
                         type="button"
                         onClick={() => setSubmissionMode('ONLINE')}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
                           submissionMode === 'ONLINE'
                             ? 'bg-neutral-900 text-white shadow-2xs'
                             : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-600'
@@ -844,7 +844,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                       <button
                         type="button"
                         onClick={() => setSubmissionMode('UPLOAD')}
-                        className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                        className={`px-4 py-2 rounded-xl text-xs font-bold transition ${
                           submissionMode === 'UPLOAD'
                             ? 'bg-neutral-900 text-white shadow-2xs'
                             : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-600'
@@ -898,7 +898,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                       <button
                         onClick={handleStudentSubmit}
                         disabled={isSubmittingTest}
-                        className="px-6 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2 disabled:opacity-50"
+                        className="px-6 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition shadow-xs flex items-center gap-2 disabled:opacity-50"
                       >
                         <Send className="w-4 h-4" />
                         <span>{isSubmittingTest ? 'Submitting Assessment...' : 'Submit Assessment'}</span>

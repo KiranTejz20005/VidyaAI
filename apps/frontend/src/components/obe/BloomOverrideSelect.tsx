@@ -45,7 +45,7 @@ export function BloomOverrideSelect({
         <button
           type="button"
           onClick={() => onChange(predictedLevel)}
-          className="text-[10px] text-slate-500 hover:text-indigo-600 underline font-medium cursor-pointer"
+          className="text-[11px] text-slate-500 hover:text-indigo-600 underline font-medium cursor-pointer"
           title={`Reset to AI prediction (${predictedLevel})`}
         >
           Reset

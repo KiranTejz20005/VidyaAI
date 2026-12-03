@@ -13,6 +13,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { NativeSelect } from '@/components/ui/native-select';
+import { useConfirm } from '@/design-system/ConfirmDialog';
 
 interface Announcement {
   id: string;
@@ -23,6 +24,7 @@ interface Announcement {
 }
 
 export default function AnnouncementsPage() {
+  const askConfirm = useConfirm();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
   const [audience, setAudience] = useState('All Enrolled Students');
@@ -100,7 +102,7 @@ export default function AnnouncementsPage() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this announcement?')) return;
+    if (!(await askConfirm({ message: 'Are you sure you want to delete this announcement?', danger: true }))) return;
     try {
       const res = await api.delete(`/teacher/announcements/${id}`);
       if (res.data?.success) {
@@ -176,7 +178,7 @@ export default function AnnouncementsPage() {
                   placeholder="e.g., Mid-Term Assessment Schedule Announced"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white transition-all"
+                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white transition"
                 />
               </div>
 
@@ -205,7 +207,7 @@ export default function AnnouncementsPage() {
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
                   rows={5}
-                  className="w-full p-3.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white transition-all resize-none"
+                  className="w-full p-3.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white transition resize-none"
                 />
               </div>
             </div>
@@ -213,7 +215,7 @@ export default function AnnouncementsPage() {
             <button
               type="submit"
               disabled={isSubmitting}
-              className="w-full mt-2 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center justify-center gap-2 disabled:opacity-50"
+              className="w-full mt-2 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition shadow-xs flex items-center justify-center gap-2 disabled:opacity-50"
             >
               <Send className="w-3.5 h-3.5" />
               <span>{isSubmitting ? 'Publishing...' : editingId ? 'Update Broadcast' : 'Publish Broadcast'}</span>
@@ -250,7 +252,7 @@ export default function AnnouncementsPage() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.03 }}
-                  className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs flex flex-col justify-between gap-3 hover:border-neutral-300 transition-all"
+                  className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs flex flex-col justify-between gap-3 hover:border-neutral-300 transition"
                 >
                   <div className="flex items-start justify-between gap-3">
                     <div>

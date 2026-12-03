@@ -20,6 +20,8 @@ import { useTutorSocket } from '@/hooks/useTutorSocket';
 import { Button } from '@/design-system/Button';
 import { LoadingState } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
+import { AiThinking } from '@/design-system/AiThinking';
+import { useConfirm } from '@/design-system/ConfirmDialog';
 import type { TutorSessionDetail, TutorMessage } from '@/types/tutor.types';
 import { getSession, sendChatMessage, closeSession, generateFlashcards } from '@/services/tutor.service';
 import { FlashcardModal } from '@/components/ui/FlashcardModal';
@@ -41,12 +43,12 @@ import {
   CitationSource,
 } from '@/components/ui/Citation';
 import { FeedbackBar } from '@/components/ui/FeedbackBar';
-import { TextShimmer } from '@/components/ui/TextShimmer';
 
 export default function TutorChatPage() {
   const { id } = useParams() as { id: string };
   const { user } = useAuthStore();
   const router = useRouter();
+  const askConfirm = useConfirm();
 
   const lastQueryRef = useRef('');
 
@@ -191,7 +193,7 @@ export default function TutorChatPage() {
   };
 
   const handleCloseSession = async () => {
-    if (!confirm('Are you sure you want to end this tutor session?')) return;
+    if (!(await askConfirm({ title: 'End session', message: 'Are you sure you want to end this tutor session?', confirmLabel: 'End Session', danger: true }))) return;
     try {
       await closeSession(id);
       toast.success('Session ended');
@@ -228,7 +230,7 @@ export default function TutorChatPage() {
         <div className="flex items-center gap-3.5 min-w-0">
           <Link
             href="/student/tutor"
-            className="w-9 h-9 rounded-xl bg-neutral-100 hover:bg-neutral-200/80 text-neutral-600 flex items-center justify-center transition-all shrink-0 active:scale-95"
+            className="w-9 h-9 rounded-xl bg-neutral-100 hover:bg-neutral-200/80 text-neutral-600 flex items-center justify-center transition shrink-0 active:scale-95"
             title="Back to AI Tutor Sessions"
           >
             <ArrowLeft size={18} />
@@ -258,7 +260,7 @@ export default function TutorChatPage() {
             variant="outline"
             size="sm"
             onClick={() => setIsFlashcardModalOpen(true)}
-            className="text-amber-700 bg-amber-50/80 hover:bg-amber-100 border-amber-200 text-xs font-semibold rounded-xl h-9 px-3 transition-all"
+            className="text-amber-700 bg-amber-50/80 hover:bg-amber-100 border-amber-200 text-xs font-semibold rounded-xl h-9 px-3 transition"
           >
             <Lightbulb size={14} className="mr-1.5 text-amber-600" /> Flashcards
           </Button>
@@ -268,7 +270,7 @@ export default function TutorChatPage() {
               variant="outline"
               size="sm"
               onClick={handleCloseSession}
-              className="text-rose-700 bg-rose-50/80 hover:bg-rose-100 border-rose-200 text-xs font-semibold rounded-xl h-9 px-3 transition-all"
+              className="text-rose-700 bg-rose-50/80 hover:bg-rose-100 border-rose-200 text-xs font-semibold rounded-xl h-9 px-3 transition"
             >
               End Session
             </Button>
@@ -321,7 +323,7 @@ export default function TutorChatPage() {
                       <MessageMarkdown>{msg.content}</MessageMarkdown>
 
                       {msg.isStreaming && !msg.content && (
-                        <TextShimmer className="text-xs sm:text-sm italic">Tutor is generating thoughtful explanation...</TextShimmer>
+                        <AiThinking label="Tutor is generating thoughtful explanation..." />
                       )}
 
                       {/* RAG Grounded Sources Citations */}
@@ -388,9 +390,9 @@ export default function TutorChatPage() {
           {isSending && !activeStream && (
             <div className="flex items-center gap-3 text-sm text-neutral-600 py-3 px-4 bg-orange-50/60 rounded-2xl border border-orange-100 max-w-md">
               <div className="w-8 h-8 rounded-xl bg-orange-100 text-[#e05934] flex items-center justify-center shrink-0">
-                <BrainCircuit size={16} className="animate-pulse" />
+                <BrainCircuit size={16} />
               </div>
-              <TextShimmer className="text-xs sm:text-sm font-medium">Connecting to AI Tutor neural stream...</TextShimmer>
+              <AiThinking label="Connecting to AI Tutor..." />
             </div>
           )}
 
@@ -407,8 +409,9 @@ export default function TutorChatPage() {
               <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
                 <button
                   type="button"
+                  aria-pressed={mode === 'standard'}
                   onClick={() => setMode('standard')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition-all cursor-pointer flex items-center gap-1.5 ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold transition cursor-pointer flex items-center gap-1.5 ${
                     mode === 'standard'
                       ? 'bg-[#e05934] text-white shadow-xs'
                       : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80'
@@ -418,8 +421,9 @@ export default function TutorChatPage() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={mode === 'hint'}
                   onClick={() => setMode('hint')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
                     mode === 'hint'
                       ? 'bg-amber-500 text-white shadow-xs'
                       : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80'
@@ -429,8 +433,9 @@ export default function TutorChatPage() {
                 </button>
                 <button
                   type="button"
+                  aria-pressed={mode === 'socratic'}
                   onClick={() => setMode('socratic')}
-                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition-all cursor-pointer ${
+                  className={`px-3.5 py-1.5 rounded-full text-xs font-semibold flex items-center gap-1.5 transition cursor-pointer ${
                     mode === 'socratic'
                       ? 'bg-purple-600 text-white shadow-xs'
                       : 'bg-neutral-100 text-neutral-600 hover:bg-neutral-200/80'
@@ -444,6 +449,7 @@ export default function TutorChatPage() {
               <form onSubmit={handleSend} className="relative flex items-end gap-2">
                 <div className="relative flex-1">
                   <textarea
+                    aria-label="Ask the tutor a question"
                     ref={inputRef}
                     value={inputValue}
                     onChange={(e) => setInputValue(e.target.value)}
@@ -451,18 +457,19 @@ export default function TutorChatPage() {
                     placeholder={`Ask a question in ${mode} mode...`}
                     disabled={isSending}
                     rows={1}
-                    className="w-full resize-none rounded-2xl border border-neutral-300 bg-neutral-50/50 px-4 py-3.5 text-sm sm:text-base text-neutral-900 placeholder:text-neutral-400 focus:bg-white focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 focus:outline-none max-h-36 min-h-[52px] transition-all"
+                    className="w-full resize-none rounded-2xl border border-neutral-300 bg-neutral-50/50 px-4 py-3.5 text-sm sm:text-base text-neutral-900 placeholder:text-neutral-400 focus:bg-white focus:border-orange-500 focus:ring-4 focus:ring-orange-500/10 focus:outline-none max-h-36 min-h-[52px] transition"
                   />
                   <span className="hidden sm:inline-block absolute right-3 bottom-2.5 text-[11px] font-medium text-neutral-400 pointer-events-none">
-                    Press <kbd className="px-1 py-0.5 bg-neutral-200/70 rounded text-[10px] text-neutral-600 font-sans">Enter ↵</kbd> to send
+                    Press <kbd className="px-1 py-0.5 bg-neutral-200/70 rounded text-[11px] text-neutral-600 font-sans">Enter ↵</kbd> to send
                   </span>
                 </div>
 
                 <Button
                   type="submit"
                   variant="primary"
+                  aria-label="Send message"
                   disabled={!inputValue.trim() || isSending}
-                  className="h-[52px] w-[52px] bg-[#e05934] hover:bg-[#c94a2a] text-white rounded-2xl shrink-0 flex items-center justify-center shadow-md transition-all hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:hover:scale-100"
+                  className="h-[52px] w-[52px] bg-[#e05934] hover:bg-[#c94a2a] text-white rounded-2xl shrink-0 flex items-center justify-center shadow-md transition hover:scale-[1.02] active:scale-95 disabled:opacity-50 disabled:hover:scale-100"
                 >
                   <Send size={18} />
                 </Button>

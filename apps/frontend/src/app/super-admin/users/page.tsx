@@ -15,8 +15,9 @@ import { api } from '@/lib/api';
 import { formatDistanceToNow } from 'date-fns';
 import { useUserFilters } from '@/hooks/useUserFilters';
 import { Pagination } from '@/components/ui/Pagination';
-import { NativeSelect } from '@/components/ui/native-select';
 import toast from 'react-hot-toast';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button, Dialog, EmptyState, ErrorState, Input, LoadingState, Select } from '@/design-system';
 
 interface UnifiedUser {
   id: string;
@@ -49,6 +50,7 @@ const ROLE_STYLES: Record<string, { bg: string; color: string; label: string }> 
 };
 
 export default function GlobalUsersDirectory() {
+  const askConfirm = useConfirm();
   const [data, setData] = useState<DirectoryData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -164,7 +166,7 @@ export default function GlobalUsersDirectory() {
   const handleToggleSuspendUser = async (u: UnifiedUser) => {
     setActiveActionMenu(null);
     const isSuspended = u.status === 'SUSPENDED';
-    if (!confirm(`Are you sure you want to ${isSuspended ? 'activate' : 'suspend'} ${u.firstName} ${u.lastName} (${u.email})?`)) return;
+    if (!(await askConfirm({ message: `Are you sure you want to ${isSuspended ? 'activate' : 'suspend'} ${u.firstName} ${u.lastName} (${u.email})?`, danger: true }))) return;
     try {
       await api.put(`/admin/users/${u.id}/suspend`, { suspend: !isSuspended });
       toast.success(`User ${isSuspended ? 'activated' : 'suspended'} successfully.`);
@@ -176,7 +178,7 @@ export default function GlobalUsersDirectory() {
 
   const handleResetPassword = async (u: UnifiedUser) => {
     setActiveActionMenu(null);
-    if (!confirm(`Generate a temporary password reset for ${u.firstName} ${u.lastName}?`)) return;
+    if (!(await askConfirm({ message: `Generate a temporary password reset for ${u.firstName} ${u.lastName}?`, danger: false }))) return;
     try {
       const res = await api.post(`/admin/users/${u.id}/reset-password`);
       const tempPass = res.data?.data?.tempPassword || res.data?.tempPassword;
@@ -192,7 +194,7 @@ export default function GlobalUsersDirectory() {
 
   const handleDeleteUser = async (u: UnifiedUser) => {
     setActiveActionMenu(null);
-    if (!confirm(`Permanently remove ${u.firstName} ${u.lastName} (${u.email})? This action cannot be undone.`)) return;
+    if (!(await askConfirm({ message: `Permanently remove ${u.firstName} ${u.lastName} (${u.email})? This action cannot be undone.`, danger: true }))) return;
     try {
       await api.delete(`/admin/users/${u.id}`);
       toast.success('User removed successfully.');
@@ -269,149 +271,121 @@ export default function GlobalUsersDirectory() {
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            onClick={() => setIsBulkImportOpen(true)}
-            className="px-4 py-2.5 rounded-xl border border-neutral-200/90 bg-white hover:bg-neutral-50 text-neutral-800 text-xs font-bold transition-all shadow-2xs flex items-center gap-2"
-          >
-            <Upload className="w-4 h-4" />
-            <span>Bulk CSV Import</span>
-          </button>
-          <button
-            onClick={() => setIsNewUserOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
-          >
-            <UserPlus className="w-4 h-4" />
-            <span>New User Identity</span>
-          </button>
+          <Button variant="secondary" icon={<Upload className="w-4 h-4" />} onClick={() => setIsBulkImportOpen(true)}>
+            Bulk CSV Import
+          </Button>
+          <Button variant="primary" icon={<UserPlus className="w-4 h-4" />} onClick={() => setIsNewUserOpen(true)}>
+            New User Identity
+          </Button>
         </div>
       </div>
 
       {/* Filter and Search Bar */}
       <div className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs space-y-4">
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 items-center">
-          <div>
-            <label className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-1">
-              Role
-            </label>
-            <NativeSelect
-              value={roleFilter}
-              onChange={(e) => {
-                setRoleFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-bold text-neutral-800"
-            >
-              <option value="All Roles">All Roles</option>
-              <option value="Student">Student</option>
-              <option value="Faculty">Faculty</option>
-              <option value="Org Admin">Org Admin</option>
-              <option value="Super Admin">Super Admin</option>
-            </NativeSelect>
-          </div>
+          <Select
+            label="Role"
+            value={roleFilter}
+            onChange={(e) => {
+              setRoleFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: 'All Roles', label: 'All Roles' },
+              { value: 'Student', label: 'Student' },
+              { value: 'Faculty', label: 'Faculty' },
+              { value: 'Org Admin', label: 'Org Admin' },
+              { value: 'Super Admin', label: 'Super Admin' },
+            ]}
+          />
 
-          <div>
-            <label className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-1">
-              Organization
-            </label>
-            <NativeSelect
-              value={orgFilter}
-              onChange={(e) => {
-                setOrgFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-bold text-neutral-800"
-            >
-              <option value="All Organizations">All Organizations</option>
-              {stats?.orgBreakdown.map((o) => (
-                <option key={o.name} value={o.name}>
-                  {o.name}
-                </option>
-              ))}
-            </NativeSelect>
-          </div>
+          <Select
+            label="Organization"
+            value={orgFilter}
+            onChange={(e) => {
+              setOrgFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: 'All Organizations', label: 'All Organizations' },
+              ...(stats?.orgBreakdown ?? []).map((o) => ({ value: o.name, label: o.name })),
+            ]}
+          />
 
-          <div>
-            <label className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-1">
-              Status
-            </label>
-            <NativeSelect
-              value={statusFilter}
-              onChange={(e) => {
-                setStatusFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-bold text-neutral-800"
-            >
-              <option value="All Statuses">All Statuses</option>
-              <option value="Active Only">Active</option>
-              <option value="Suspended">Suspended</option>
-            </NativeSelect>
-          </div>
+          <Select
+            label="Status"
+            value={statusFilter}
+            onChange={(e) => {
+              setStatusFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: 'All Statuses', label: 'All Statuses' },
+              { value: 'Active Only', label: 'Active' },
+              { value: 'Suspended', label: 'Suspended' },
+            ]}
+          />
 
-          <div>
-            <label className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-1">
-              Activity
-            </label>
-            <NativeSelect
-              value={periodFilter}
-              onChange={(e) => {
-                setPeriodFilter(e.target.value);
-                setCurrentPage(1);
-              }}
-              className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-bold text-neutral-800"
-            >
-              <option value="All Time">All Time</option>
-              <option value="Last 30 Days">Last 30 Days</option>
-              <option value="Last 7 Days">Last 7 Days</option>
-            </NativeSelect>
-          </div>
+          <Select
+            label="Activity"
+            value={periodFilter}
+            onChange={(e) => {
+              setPeriodFilter(e.target.value);
+              setCurrentPage(1);
+            }}
+            options={[
+              { value: 'All Time', label: 'All Time' },
+              { value: 'Last 30 Days', label: 'Last 30 Days' },
+              { value: 'Last 7 Days', label: 'Last 7 Days' },
+            ]}
+          />
 
           <div className="col-span-2 sm:col-span-1 flex items-end">
-            <button
+            <Button
+              variant="secondary"
+              className="w-full"
+              icon={<X className="w-3.5 h-3.5" />}
               onClick={() => {
                 clearFilters();
                 setCurrentPage(1);
               }}
-              className="w-full py-2 px-3 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-600 hover:bg-neutral-50 flex items-center justify-center gap-1.5"
             >
-              <X className="w-3.5 h-3.5" />
-              <span>Reset</span>
-            </button>
+              Reset
+            </Button>
           </div>
         </div>
 
         {/* Search Field */}
-        <div className="relative">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
-            placeholder="Search by user name, email address, role, or institution code..."
-            value={searchQuery}
-            onChange={(e) => {
-              setSearchQuery(e.target.value);
-              setCurrentPage(1);
-            }}
-            className="w-full pl-10 pr-4 py-2.5 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-          />
-        </div>
+        <Input
+          type="search"
+          aria-label="Search users"
+          icon={<Search className="w-4 h-4" />}
+          placeholder="Search by user name, email address, role, or institution code..."
+          value={searchQuery}
+          onChange={(e) => {
+            setSearchQuery(e.target.value);
+            setCurrentPage(1);
+          }}
+        />
       </div>
 
       {/* Main Table */}
       <div className="rounded-2xl border border-neutral-200/90 bg-white shadow-xs overflow-hidden">
         {isLoading ? (
-          <div className="p-8 space-y-3">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="skeleton h-14 rounded-xl" />
-            ))}
-          </div>
+          <LoadingState lines={6} />
+        ) : error && !data ? (
+          <ErrorState message={error} onRetry={fetchDirectoryData} />
         ) : paginatedUsers.length === 0 ? (
-          <div className="p-12 text-center flex flex-col items-center">
-            <Users className="w-10 h-10 text-neutral-300 mb-2" />
-            <h4 className="text-sm font-bold text-neutral-800">No Users Matching Criteria</h4>
-            <p className="text-xs text-neutral-400 mt-1 max-w-sm">
-              Try adjusting your filter settings or search query to find accounts.
-            </p>
-          </div>
+          <EmptyState
+            icon={<Users className="w-10 h-10" />}
+            title="No Users Matching Criteria"
+            description="Try adjusting your filter settings or search query to find accounts."
+            action={() => {
+              clearFilters();
+              setCurrentPage(1);
+            }}
+            actionLabel="Reset filters"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -495,6 +469,10 @@ export default function GlobalUsersDirectory() {
                       <td className="py-3.5 px-6 text-right">
                         <div className="relative inline-block text-left">
                           <button
+                            type="button"
+                            aria-label={`Actions for ${u.firstName} ${u.lastName}`}
+                            aria-haspopup="menu"
+                            aria-expanded={activeActionMenu === u.id}
                             onClick={() => setActiveActionMenu(activeActionMenu === u.id ? null : u.id)}
                             className="p-1.5 rounded-lg hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
                           >
@@ -551,188 +529,136 @@ export default function GlobalUsersDirectory() {
       </div>
 
       {/* New User Modal */}
-      {isNewUserOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
-              <h3 className="text-base font-bold text-neutral-900">Provision User Identity</h3>
-              <button onClick={() => setIsNewUserOpen(false)} className="text-neutral-400 hover:text-neutral-700">
-                <X className="w-4 h-4" />
-              </button>
+      <Dialog
+        open={isNewUserOpen}
+        onClose={() => setIsNewUserOpen(false)}
+        title="Provision User Identity"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setIsNewUserOpen(false)}>
+              Cancel
+            </Button>
+            <Button variant="primary" onClick={handleCreateUser} loading={isCreatingUser}>
+              {isCreatingUser ? 'Creating...' : 'Create Account'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          {createUserError && (
+            <div role="alert" className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs">
+              {createUserError}
             </div>
+          )}
 
-            {createUserError && (
-              <div className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs">
-                {createUserError}
-              </div>
-            )}
-
-            <div className="space-y-3">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                    First Name
-                  </label>
-                  <input
-                    value={newUserForm.firstName}
-                    onChange={(e) => setNewUserForm((prev) => ({ ...prev, firstName: e.target.value }))}
-                    placeholder="John"
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                    Last Name
-                  </label>
-                  <input
-                    value={newUserForm.lastName}
-                    onChange={(e) => setNewUserForm((prev) => ({ ...prev, lastName: e.target.value }))}
-                    placeholder="Doe"
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  Email Address
-                </label>
-                <input
-                  type="email"
-                  value={newUserForm.email}
-                  onChange={(e) => {
-                    setIsEmailManuallyEdited(true);
-                    setNewUserForm((prev) => ({ ...prev, email: e.target.value }));
-                  }}
-                  placeholder="user@vidya.ai"
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  System Role
-                </label>
-                <NativeSelect
-                  value={newUserForm.role}
-                  onChange={(e) => setNewUserForm((prev) => ({ ...prev, role: e.target.value }))}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold"
-                >
-                  <option value="STUDENT">Student</option>
-                  <option value="TEACHER">Faculty</option>
-                  <option value="ORG_ADMIN">Org Admin</option>
-                  <option value="SUPER_ADMIN">Super Admin</option>
-                </NativeSelect>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  Assigned Institution
-                </label>
-                <NativeSelect
-                  value={newUserForm.organizationId}
-                  onChange={(e) => setNewUserForm((prev) => ({ ...prev, organizationId: e.target.value }))}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold"
-                >
-                  <option value="">Select Organization (Optional)</option>
-                  {stats?.orgBreakdown
-                    .filter((o) => o.id)
-                    .map((o) => (
-                      <option key={o.id} value={o.id!}>
-                        {o.name}
-                      </option>
-                    ))}
-                </NativeSelect>
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100">
-              <button
-                type="button"
-                onClick={() => setIsNewUserOpen(false)}
-                className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold text-neutral-600 hover:bg-neutral-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreateUser}
-                disabled={isCreatingUser}
-                className="px-4 py-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold disabled:opacity-50"
-              >
-                {isCreatingUser ? 'Creating...' : 'Create Account'}
-              </button>
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="First Name"
+              value={newUserForm.firstName}
+              onChange={(e) => setNewUserForm((prev) => ({ ...prev, firstName: e.target.value }))}
+              placeholder="John"
+            />
+            <Input
+              label="Last Name"
+              value={newUserForm.lastName}
+              onChange={(e) => setNewUserForm((prev) => ({ ...prev, lastName: e.target.value }))}
+              placeholder="Doe"
+            />
           </div>
+
+          <Input
+            label="Email Address"
+            type="email"
+            value={newUserForm.email}
+            onChange={(e) => {
+              setIsEmailManuallyEdited(true);
+              setNewUserForm((prev) => ({ ...prev, email: e.target.value }));
+            }}
+            placeholder="user@vidya.ai"
+          />
+
+          <Select
+            label="System Role"
+            value={newUserForm.role}
+            onChange={(e) => setNewUserForm((prev) => ({ ...prev, role: e.target.value }))}
+            options={[
+              { value: 'STUDENT', label: 'Student' },
+              { value: 'TEACHER', label: 'Faculty' },
+              { value: 'ORG_ADMIN', label: 'Org Admin' },
+              { value: 'SUPER_ADMIN', label: 'Super Admin' },
+            ]}
+          />
+
+          <Select
+            label="Assigned Institution"
+            value={newUserForm.organizationId}
+            onChange={(e) => setNewUserForm((prev) => ({ ...prev, organizationId: e.target.value }))}
+            options={[
+              { value: '', label: 'Select Organization (Optional)' },
+              ...(stats?.orgBreakdown ?? [])
+                .filter((o) => o.id)
+                .map((o) => ({ value: o.id as string, label: o.name })),
+            ]}
+          />
         </div>
-      )}
+      </Dialog>
 
       {/* Bulk Import Modal */}
-      {isBulkImportOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
-              <h3 className="text-base font-bold text-neutral-900">Bulk Import via CSV</h3>
-              <button onClick={() => setIsBulkImportOpen(false)} className="text-neutral-400 hover:text-neutral-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="relative border-2 border-dashed border-neutral-200 hover:border-neutral-300 rounded-2xl p-8 text-center bg-neutral-50 flex flex-col items-center justify-center cursor-pointer">
-              <input
-                type="file"
-                accept=".csv,.xlsx"
-                onChange={(e) => {
-                  if (e.target.files && e.target.files.length > 0) {
-                    setImportFile(e.target.files[0]);
-                    setImportError(null);
-                    setImportResult(null);
-                  }
-                }}
-                className="absolute inset-0 opacity-0 cursor-pointer"
-              />
-              <Upload className="w-8 h-8 text-neutral-400 mb-2" />
-              <p className="text-xs font-bold text-neutral-800">
-                {importFile ? importFile.name : 'Click to select or drag CSV file here'}
-              </p>
-              <p className="text-[11px] text-neutral-400 mt-1">Columns: firstName, lastName, email, role, code</p>
-            </div>
-
-            {importError && (
-              <div className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs font-medium">
-                {importError}
-              </div>
-            )}
-
-            {importResult && (
-              <div className="p-3 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs space-y-1">
-                <div className="font-bold flex items-center gap-1.5">
-                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                  <span>Import Completed</span>
-                </div>
-                <p>Created: {importResult.created || 0} users</p>
-                <p>Skipped / Duplicates: {importResult.skipped || importResult.duplicates || 0}</p>
-              </div>
-            )}
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100">
-              <button
-                type="button"
-                onClick={() => setIsBulkImportOpen(false)}
-                className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold text-neutral-600 hover:bg-neutral-50"
-              >
-                Close
-              </button>
-              <button
-                onClick={handleBulkImport}
-                disabled={!importFile || isImporting}
-                className="px-4 py-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold disabled:opacity-50"
-              >
-                {isImporting ? 'Importing...' : 'Upload & Process'}
-              </button>
-            </div>
+      <Dialog
+        open={isBulkImportOpen}
+        onClose={() => setIsBulkImportOpen(false)}
+        title="Bulk Import via CSV"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setIsBulkImportOpen(false)}>
+              Close
+            </Button>
+            <Button variant="primary" onClick={handleBulkImport} disabled={!importFile || isImporting} loading={isImporting}>
+              {isImporting ? 'Importing...' : 'Upload & Process'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="relative border-2 border-dashed border-neutral-200 hover:border-neutral-300 rounded-2xl p-8 text-center bg-neutral-50 flex flex-col items-center justify-center cursor-pointer">
+            <input
+              type="file"
+              accept=".csv,.xlsx"
+              aria-label="Select CSV file to import"
+              onChange={(e) => {
+                if (e.target.files && e.target.files.length > 0) {
+                  setImportFile(e.target.files[0]);
+                  setImportError(null);
+                  setImportResult(null);
+                }
+              }}
+              className="absolute inset-0 opacity-0 cursor-pointer"
+            />
+            <Upload className="w-8 h-8 text-neutral-400 mb-2" />
+            <p className="text-xs font-bold text-neutral-800">
+              {importFile ? importFile.name : 'Click to select or drag CSV file here'}
+            </p>
+            <p className="text-[11px] text-neutral-400 mt-1">Columns: firstName, lastName, email, role, code</p>
           </div>
+
+          {importError && (
+            <div role="alert" className="p-3 bg-rose-50 text-rose-700 border border-rose-200 rounded-xl text-xs font-medium">
+              {importError}
+            </div>
+          )}
+
+          {importResult && (
+            <div className="p-3 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs space-y-1">
+              <div className="font-bold flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                <span>Import Completed</span>
+              </div>
+              <p>Created: {importResult.created || 0} users</p>
+              <p>Skipped / Duplicates: {importResult.skipped || importResult.duplicates || 0}</p>
+            </div>
+          )}
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }

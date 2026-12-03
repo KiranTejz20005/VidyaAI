@@ -1,9 +1,10 @@
 'use client';
 
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { X, UploadCloud, FileText, AlertCircle, Loader2 } from 'lucide-react';
+import { UploadCloud, FileText, AlertCircle } from 'lucide-react';
 import { LibraryService } from '@/services/library.service';
 import { cn } from '@/lib/utils';
+import { Button, Input, Select, Dialog } from '@/design-system';
 
 interface UploadModalProps {
   isOpen: boolean;
@@ -128,188 +129,168 @@ export function UploadModal({ isOpen, onClose, onSuccess }: UploadModalProps) {
     }
   };
 
+  const textareaStyle: React.CSSProperties = {
+    width: '100%',
+    padding: '9px 14px',
+    background: 'var(--bg-card)',
+    border: '1px solid var(--border)',
+    borderRadius: 'var(--radius-md)',
+    fontSize: 'var(--text-base)',
+    fontFamily: 'inherit',
+    color: 'var(--text-primary)',
+    boxSizing: 'border-box',
+    resize: 'vertical',
+  };
+
   return (
-    <div 
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-xs p-4 overflow-y-auto"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose();
-      }}
-    >
-      <div className="bg-white rounded-2xl border border-neutral-200/90 shadow-2xl w-full max-w-2xl overflow-hidden flex flex-col my-8 max-h-[92vh]">
-        {/* Header */}
-        <div className="px-6 py-4 border-b border-neutral-200/80 flex items-center justify-between bg-white">
-          <div>
-            <h2 className="text-lg font-extrabold text-neutral-900 tracking-tight">Upload Resource</h2>
-            <p className="text-xs text-neutral-500 font-medium">Add learning materials, documents, or presentations to your library</p>
-          </div>
-          <button
-            type="button"
-            onClick={handleClose}
-            className="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 transition-all"
-          >
-            <X className="size-5" />
-          </button>
-        </div>
-
-        {/* Scrollable Body */}
-        <div className="p-6 overflow-y-auto flex-1 space-y-5 bg-white">
-          {error && (
-            <div className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center gap-2 text-xs font-semibold">
-              <AlertCircle className="size-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          <form id="upload-form" onSubmit={handleSubmit} className="space-y-5">
-            {/* Drag & Drop Upload Zone */}
-            <div
-              className={cn(
-                'border-2 border-dashed rounded-2xl p-6 text-center transition-all cursor-pointer',
-                file
-                  ? 'border-orange-500/50 bg-orange-500/5'
-                  : 'border-neutral-300 hover:border-orange-400 hover:bg-neutral-50'
-              )}
-              onDragOver={(e) => e.preventDefault()}
-              onDrop={handleDrop}
-              onClick={() => fileInputRef.current?.click()}
-            >
-              <input
-                type="file"
-                ref={fileInputRef}
-                className="hidden"
-                onChange={handleFileChange}
-              />
-
-              {file ? (
-                <div className="flex flex-col items-center gap-2.5">
-                  <div className="size-12 rounded-2xl bg-orange-500/10 text-orange-600 flex items-center justify-center shadow-xs">
-                    <FileText className="size-6" />
-                  </div>
-                  <div>
-                    <p className="text-sm font-extrabold text-neutral-900">{file.name}</p>
-                    <p className="text-xs font-medium text-neutral-500 mt-0.5">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      setFile(null);
-                      if (fileInputRef.current) fileInputRef.current.value = '';
-                    }}
-                    className="mt-1 px-3 py-1.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 text-xs font-bold transition-all shadow-2xs"
-                  >
-                    Change File
-                  </button>
-                </div>
-              ) : (
-                <div className="flex flex-col items-center gap-2.5">
-                  <div className="size-12 rounded-2xl bg-neutral-100 text-neutral-500 flex items-center justify-center">
-                    <UploadCloud className="size-6 text-orange-500" />
-                  </div>
-                  <div>
-                    <p className="text-xs font-bold text-neutral-900">Click to upload or drag and drop</p>
-                    <p className="text-[11px] text-neutral-500 mt-0.5">PDF, DOCX, PPTX, MP4, Images or standard files (max 50MB)</p>
-                  </div>
-                </div>
-              )}
-            </div>
-
-            {/* Form Fields Grid */}
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="text-xs font-bold text-neutral-800 uppercase tracking-wider">
-                  Title <span className="text-rose-500">*</span>
-                </label>
-                <input
-                  type="text"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 focus:bg-white transition-all"
-                  placeholder="E.g., Chapter 4 Physics Notes & Formulas"
-                />
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-neutral-800 uppercase tracking-wider">Resource Type</label>
-                <select
-                  value={resourceType}
-                  onChange={(e) => setResourceType(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 focus:bg-white transition-all cursor-pointer"
-                >
-                  {RESOURCE_TYPES.map((rt) => (
-                    <option key={rt} value={rt}>{rt}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5">
-                <label className="text-xs font-bold text-neutral-800 uppercase tracking-wider">Subject</label>
-                <select
-                  value={subject}
-                  onChange={(e) => setSubject(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 focus:bg-white transition-all cursor-pointer"
-                >
-                  {SUBJECTS.map((sub) => (
-                    <option key={sub} value={sub}>{sub}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="text-xs font-bold text-neutral-800 uppercase tracking-wider">Class / Group</label>
-                <select
-                  value={className}
-                  onChange={(e) => setClassName(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 focus:bg-white transition-all cursor-pointer"
-                >
-                  {CLASSES.map((cls) => (
-                    <option key={cls} value={cls}>{cls}</option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="space-y-1.5 md:col-span-2">
-                <label className="text-xs font-bold text-neutral-800 uppercase tracking-wider">Description (Optional)</label>
-                <textarea
-                  value={description}
-                  onChange={(e) => setDescription(e.target.value)}
-                  rows={3}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500 focus:bg-white transition-all"
-                  placeholder="Briefly describe what this resource is about..."
-                />
-              </div>
-            </div>
-          </form>
-        </div>
-
-        {/* High-Contrast Visible Footer Buttons */}
-        <div className="px-6 py-4 border-t border-neutral-200/90 bg-neutral-50 flex items-center justify-end gap-3 rounded-b-2xl">
-          <button
-            type="button"
-            onClick={handleClose}
-            disabled={loading}
-            className="px-5 py-2.5 rounded-xl border border-neutral-300 bg-white hover:bg-neutral-100 text-neutral-700 text-xs font-bold transition-all shadow-2xs disabled:opacity-50"
-          >
+    <Dialog
+      open={isOpen}
+      onClose={handleClose}
+      title="Upload Resource"
+      size="lg"
+      footer={
+        <>
+          <Button variant="secondary" onClick={handleClose} disabled={loading}>
             Cancel
-          </button>
-          <button
+          </Button>
+          <Button
             type="submit"
             form="upload-form"
-            disabled={loading || !file || !title.trim()}
-            className="px-6 py-2.5 rounded-xl bg-orange-500 hover:bg-orange-600 active:scale-[0.98] text-white text-xs font-extrabold shadow-md hover:shadow-lg transition-all flex items-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            loading={loading}
+            disabled={!file || !title.trim()}
           >
-            {loading ? (
-              <>
-                <Loader2 className="size-4 animate-spin" />
-                <span>Uploading...</span>
-              </>
-            ) : (
-              <span>Upload Resource</span>
+            {loading ? 'Uploading...' : 'Upload Resource'}
+          </Button>
+        </>
+      }
+    >
+      <div className="space-y-5">
+        <p className="text-xs font-medium" style={{ color: 'var(--text-secondary)', margin: 0 }}>
+          Add learning materials, documents, or presentations to your library
+        </p>
+
+        {error && (
+          <div role="alert" className="p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl flex items-center gap-2 text-xs font-semibold">
+            <AlertCircle className="size-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form id="upload-form" onSubmit={handleSubmit} className="space-y-5">
+          {/* Drag & Drop Upload Zone */}
+          <div
+            role="button"
+            tabIndex={0}
+            aria-label={file ? `Selected file ${file.name}. Click to choose a different file` : 'Choose a file to upload'}
+            className={cn(
+              'border-2 border-dashed rounded-2xl p-6 text-center transition-colors cursor-pointer',
+              file
+                ? 'border-orange-500/50 bg-orange-500/5'
+                : 'border-neutral-300 hover:border-orange-400 hover:bg-neutral-50'
             )}
-          </button>
-        </div>
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={handleDrop}
+            onClick={() => fileInputRef.current?.click()}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' || e.key === ' ') {
+                e.preventDefault();
+                fileInputRef.current?.click();
+              }
+            }}
+          >
+            <input
+              type="file"
+              ref={fileInputRef}
+              className="hidden"
+              onChange={handleFileChange}
+            />
+
+            {file ? (
+              <div className="flex flex-col items-center gap-2.5">
+                <div className="size-12 rounded-2xl bg-orange-500/10 text-orange-600 flex items-center justify-center shadow-xs">
+                  <FileText className="size-6" />
+                </div>
+                <div>
+                  <p className="text-sm font-extrabold text-neutral-900">{file.name}</p>
+                  <p className="text-xs font-medium text-neutral-500 mt-0.5">{(file.size / (1024 * 1024)).toFixed(2)} MB</p>
+                </div>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setFile(null);
+                    if (fileInputRef.current) fileInputRef.current.value = '';
+                  }}
+                >
+                  Change File
+                </Button>
+              </div>
+            ) : (
+              <div className="flex flex-col items-center gap-2.5">
+                <div className="size-12 rounded-2xl bg-neutral-100 text-neutral-500 flex items-center justify-center">
+                  <UploadCloud className="size-6 text-orange-500" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-neutral-900">Click to upload or drag and drop</p>
+                  <p className="text-[11px] text-neutral-500 mt-0.5">PDF, DOCX, PPTX, MP4, Images or standard files (max 50MB)</p>
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Form Fields Grid */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div className="md:col-span-2">
+              <Input
+                label="Title *"
+                type="text"
+                required
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="E.g., Chapter 4 Physics Notes & Formulas"
+              />
+            </div>
+
+            <Select
+              label="Resource Type"
+              value={resourceType}
+              onChange={(e) => setResourceType(e.target.value)}
+              options={RESOURCE_TYPES.map((rt) => ({ value: rt, label: rt }))}
+            />
+
+            <Select
+              label="Subject"
+              value={subject}
+              onChange={(e) => setSubject(e.target.value)}
+              options={SUBJECTS.map((sub) => ({ value: sub, label: sub }))}
+            />
+
+            <div className="md:col-span-2">
+              <Select
+                label="Class / Group"
+                value={className}
+                onChange={(e) => setClassName(e.target.value)}
+                options={CLASSES.map((cls) => ({ value: cls, label: cls }))}
+              />
+            </div>
+
+            <div className="md:col-span-2" style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              <label htmlFor="upload-description" style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' }}>
+                Description (Optional)
+              </label>
+              <textarea
+                id="upload-description"
+                value={description}
+                onChange={(e) => setDescription(e.target.value)}
+                rows={3}
+                style={textareaStyle}
+                placeholder="Briefly describe what this resource is about..."
+              />
+            </div>
+          </div>
+        </form>
       </div>
-    </div>
+    </Dialog>
   );
 }

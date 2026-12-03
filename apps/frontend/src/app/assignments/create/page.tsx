@@ -19,6 +19,7 @@ import { useAssignmentStore } from '@/store/assignment.store';
 import { useGenerationStore } from '@/store/generation.store';
 import type { QuestionType } from '@/types/assignment.types';
 import { FileUploadZone } from '@/components/assignments/FileUploadZone';
+import { Button, Input } from '@/design-system';
 import { QuestionTypeRow, QuestionRow } from '@/components/assignments/QuestionConfigTable';
 
 
@@ -129,11 +130,12 @@ function CustomDatePicker({ value, onChange }: { value: string, onChange: (val: 
         }}>
           {/* Header */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <button 
+            <button
               type="button"
+              aria-label="Previous month"
               onClick={() => {
                 const today = new Date();
-                const nextPrevMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
+                const nextPrevMonth= new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
                 if (nextPrevMonth.getFullYear() < today.getFullYear() || (nextPrevMonth.getFullYear() === today.getFullYear() && nextPrevMonth.getMonth() < today.getMonth())) {
                   return;
                 }
@@ -150,8 +152,9 @@ function CustomDatePicker({ value, onChange }: { value: string, onChange: (val: 
             <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>
               {months[currentMonth.getMonth()]} {currentMonth.getFullYear()}
             </span>
-            <button 
+            <button
               type="button"
+              aria-label="Next month"
               onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))}
               style={{ background: 'var(--bg-input)', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 'var(--radius-sm)' }}
             >
@@ -584,13 +587,12 @@ export default function CreateAssignmentPage() {
 
                 <div className="input-group" style={{ marginBottom: 16 }}>
                   <label className="label" htmlFor="title">Assignment Title</label>
-                  <input
+                  <Input
                     id="title"
                     type="text"
                     value={formData.title}
                     onChange={(e) => setFormData((d) => ({ ...d, title: e.target.value }))}
                     placeholder="e.g. Mid-term Physics Exam"
-                    className="input"
                   />
                 </div>
 
@@ -652,49 +654,43 @@ export default function CreateAssignmentPage() {
         {/* Navigation Action Footer (Outside the card, responsive aligned) */}
         <div className="create-form-footer">
           {step > 1 ? (
-            <button
-              type="button"
+            <Button
+              variant="secondary"
               onClick={() => setStep((s) => s - 1)}
-              className="btn btn-secondary btn-pill"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              icon={<ChevronLeft size={15} />}
+              style={{ borderRadius: 999 }}
             >
-              <ChevronLeft size={15} />
               Previous
-            </button>
+            </Button>
           ) : (
             <div />
           )}
 
           {step < TOTAL_STEPS ? (
-            <button
-              type="button"
+            <Button
+              variant="primary"
               onClick={() => setStep((s) => s + 1)}
-              className="btn btn-dark btn-pill"
-              style={{ display: 'flex', alignItems: 'center', gap: 6 }}
+              style={{ borderRadius: 999 }}
             >
               Next
               <ChevronRight size={15} />
-            </button>
+            </Button>
           ) : (
-            <button
-              type="button"
+            <Button
+              variant="primary"
               onClick={() => void handleSubmit()}
-              disabled={isSubmitting}
-              className="btn btn-primary btn-pill"
-              style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 120, justifyContent: 'center' }}
+              loading={isSubmitting}
+              style={{ minWidth: 120, borderRadius: 999 }}
             >
               {isSubmitting ? (
-                <>
-                  <Loader2 size={14} className="animate-spin" />
-                  Creating…
-                </>
+                'Creating…'
               ) : (
                 <>
                   Generate
                   <ChevronRight size={15} />
                 </>
               )}
-            </button>
+            </Button>
           )}
         </div>
 

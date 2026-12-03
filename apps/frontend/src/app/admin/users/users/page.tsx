@@ -8,7 +8,6 @@ import {
   Edit3,
   Trash2,
   Upload,
-  X,
   Mail,
   User as UserIcon,
   Loader2,
@@ -35,6 +34,15 @@ import {
   SheetTitle,
 } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import {
+  Button as DSButton,
+  Dialog,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+} from '@/design-system';
 
 // ── Interfaces ──
 interface UserRecord {
@@ -72,7 +80,7 @@ function MetricBars({
       {values.map((val, idx) => (
         <span
           key={idx}
-          className="w-1.5 rounded-t-xs transition-all duration-300"
+          className="w-1.5 rounded-t-xs transition-[width,height] duration-300"
           style={{
             height: `${Math.max((val / max) * 100, 15)}%`,
             backgroundColor: color,
@@ -103,7 +111,7 @@ function MetricCard({
   color,
 }: MetricCardProps) {
   return (
-    <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+    <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
           {title}
@@ -141,10 +149,12 @@ function MetricCard({
 }
 
 export default function UsersManagement() {
+  const askConfirm = useConfirm();
   const [activeTab, setActiveTab] = useState<'FACULTY' | 'STUDENT' | 'ALL'>('FACULTY');
   const [facultyList, setFacultyList] = useState<UserRecord[]>([]);
   const [studentList, setStudentList] = useState<UserRecord[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   // Pagination
@@ -175,6 +185,7 @@ export default function UsersManagement() {
   const loadData = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
       const [facRes, stuRes, orgsRes] = await Promise.all([
         api.get(`/admin/faculty${queryParams}`),
@@ -187,6 +198,7 @@ export default function UsersManagement() {
       if (orgsRes.data?.success) setOrganizations(orgsRes.data.data || []);
     } catch (err) {
       toast.error('Failed to load user records');
+      setLoadError('Failed to load user records. Please try again.');
       console.error(err);
     } finally {
       setLoading(false);
@@ -259,7 +271,7 @@ export default function UsersManagement() {
   };
 
   const handleDelete = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to remove "${name}" from your organization?`)) return;
+    if (!(await askConfirm({ message: `Are you sure you want to remove "${name}" from your organization?`, danger: true }))) return;
     const toastId = toast.loading('Removing user...');
     setActionLoading(id);
     try {
@@ -456,7 +468,7 @@ export default function UsersManagement() {
                 setCurrentPage(1);
               }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'FACULTY'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -471,7 +483,7 @@ export default function UsersManagement() {
                 setCurrentPage(1);
               }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'STUDENT'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -486,7 +498,7 @@ export default function UsersManagement() {
                 setCurrentPage(1);
               }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'ALL'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -497,40 +509,37 @@ export default function UsersManagement() {
           </div>
 
           {/* Search Input */}
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-neutral-400" />
-            <input
+          <div className="w-full sm:w-64">
+            <Input
               type="text"
+              aria-label="Search users"
+              icon={<Search className="size-4" />}
               placeholder={`Search ${activeTab.toLowerCase()} by name, email...`}
               value={search}
               onChange={(e) => {
                 setSearch(e.target.value);
                 setCurrentPage(1);
               }}
-              className="h-9 w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-xs font-medium text-neutral-800 placeholder-neutral-400 shadow-2xs focus:border-neutral-400 focus:outline-hidden"
             />
           </div>
         </div>
 
         {/* Table Body */}
         {loading ? (
-          <div className="flex flex-1 items-center justify-center py-20 min-h-[500px]">
-            <div className="flex flex-col items-center gap-2.5">
-              <Loader2 size={32} className="animate-spin text-neutral-800" />
-              <span className="text-neutral-500 text-xs font-medium">
-                Loading {activeTab.toLowerCase()} records...
-              </span>
-            </div>
+          <div className="flex-1 p-5 min-h-[500px]">
+            <LoadingState lines={8} />
+          </div>
+        ) : loadError ? (
+          <div className="flex flex-1 items-center justify-center min-h-[500px]">
+            <ErrorState message={loadError} onRetry={() => loadData()} />
           </div>
         ) : filteredList.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center py-20 px-6 text-center min-h-[500px]">
-            <div className="size-12 rounded-full bg-neutral-100 text-neutral-400 flex items-center justify-center mx-auto mb-3">
-              <UserIcon className="size-6 text-neutral-400" />
-            </div>
-            <h3 className="text-sm font-bold text-neutral-900">No users found</h3>
-            <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
-              No matching {activeTab.toLowerCase()} records found. Click &quot;Add User&quot; to create a new profile.
-            </p>
+          <div className="flex flex-1 items-center justify-center min-h-[500px]">
+            <EmptyState
+              icon={<UserIcon className="size-8" />}
+              title="No users found"
+              description={`No matching ${activeTab.toLowerCase()} records found. Click "Add User" to create a new profile.`}
+            />
           </div>
         ) : (
           <div className="overflow-x-auto flex-1 flex flex-col justify-between min-h-[520px]">
@@ -610,7 +619,7 @@ export default function UsersManagement() {
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         <span
                           className={cn(
-                            'inline-flex items-center rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider',
+                            'inline-flex items-center rounded-md px-2 py-0.5 text-[11px] font-bold uppercase tracking-wider',
                             isTeacher
                               ? 'bg-sky-50 text-sky-700 border border-sky-100'
                               : 'bg-emerald-50 text-emerald-700 border border-emerald-100'
@@ -624,7 +633,7 @@ export default function UsersManagement() {
                       <td className="px-4 py-2.5 whitespace-nowrap">
                         <span
                           className={cn(
-                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-bold',
+                            'inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold',
                             u.status === 'ACTIVE' || !u.status
                               ? 'bg-emerald-50 text-emerald-700'
                               : u.status === 'SUSPENDED'
@@ -648,6 +657,7 @@ export default function UsersManagement() {
                             onClick={() => setDrawerUser(u)}
                             className="size-7.5 rounded-lg p-1 text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 transition-colors flex items-center justify-center cursor-pointer"
                             title="View Profile"
+                            aria-label="View Profile"
                           >
                             <Eye className="size-3.5" />
                           </button>
@@ -656,6 +666,7 @@ export default function UsersManagement() {
                             onClick={() => handleOpenEdit(u)}
                             className="size-7.5 rounded-lg p-1 text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 transition-colors flex items-center justify-center cursor-pointer"
                             title="Edit User"
+                            aria-label="Edit User"
                           >
                             <Edit3 className="size-3.5" />
                           </button>
@@ -665,6 +676,7 @@ export default function UsersManagement() {
                             onClick={() => handleDelete(u.id, fullName)}
                             className="size-7.5 rounded-lg p-1 text-neutral-400 hover:text-red-600 hover:bg-red-50 transition-colors flex items-center justify-center cursor-pointer disabled:opacity-50"
                             title="Remove User"
+                            aria-label="Remove User"
                           >
                             {actionLoading === u.id ? (
                               <Loader2 className="size-3.5 animate-spin text-red-600" />
@@ -710,7 +722,7 @@ export default function UsersManagement() {
             <div className="flex flex-col h-full">
               <header className="border-b border-neutral-100 p-6 flex items-start justify-between">
                 <div>
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400">
                     Account Profile
                   </span>
                   <SheetTitle className="text-lg font-bold text-neutral-900 mt-1">
@@ -805,143 +817,113 @@ export default function UsersManagement() {
       </Sheet>
 
       {/* ── 5. Add / Edit User Modal ── */}
-      {showModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-neutral-200 p-6 relative animate-in fade-in zoom-in-95 duration-150">
-            <button
-              onClick={() => setShowModal(false)}
-              className="absolute right-4 top-4 text-neutral-400 hover:text-neutral-700 p-1 rounded-lg hover:bg-neutral-100 transition-colors"
-            >
-              <X size={18} />
-            </button>
+      <Dialog
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        title={
+          modalType === 'create'
+            ? `Add New ${userRole === 'TEACHER' ? 'Faculty' : 'Student'}`
+            : `Edit ${userRole === 'TEACHER' ? 'Faculty' : 'Student'}`
+        }
+        size="sm"
+      >
+        <p className="text-xs text-neutral-500 mb-5">
+          Enter user profile details for your organization.
+        </p>
 
-            <h3 className="text-base font-bold text-neutral-900 mb-1">
-              {modalType === 'create'
-                ? `Add New ${userRole === 'TEACHER' ? 'Faculty' : 'Student'}`
-                : `Edit ${userRole === 'TEACHER' ? 'Faculty' : 'Student'}`}
-            </h3>
-            <p className="text-xs text-neutral-500 mb-5">
-              Enter user profile details for your organization.
-            </p>
-
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
-                    First Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={firstName}
-                    onChange={(e) => setFirstName(e.target.value)}
-                    className="w-full bg-white border border-neutral-200 rounded-xl px-3.5 py-2 text-xs font-medium focus:outline-hidden focus:border-neutral-400 shadow-2xs"
-                    placeholder="First name"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
-                    Last Name *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={lastName}
-                    onChange={(e) => setLastName(e.target.value)}
-                    className="w-full bg-white border border-neutral-200 rounded-xl px-3.5 py-2 text-xs font-medium focus:outline-hidden focus:border-neutral-400 shadow-2xs"
-                    placeholder="Last name"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-semibold text-neutral-700 mb-1.5">
-                  Email Prefix *
-                </label>
-                <div className="flex rounded-xl border border-neutral-200 bg-white overflow-hidden shadow-2xs focus-within:border-neutral-400">
-                  <input
-                    type="text"
-                    required
-                    value={emailPrefix}
-                    onChange={(e) => setEmailPrefix(e.target.value.replace(/\s+/g, ''))}
-                    className="w-full bg-transparent px-3.5 py-2 text-xs font-medium focus:outline-hidden"
-                    placeholder="username"
-                  />
-                  <span className="inline-flex items-center px-3 bg-neutral-100 text-neutral-500 text-xs font-medium border-l border-neutral-200">
-                    @{domain}
-                  </span>
-                </div>
-              </div>
-
-              <div className="pt-2">
-                <Button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full h-10 rounded-xl text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white shadow-xs"
-                >
-                  {submitting && <Loader2 size={14} className="animate-spin mr-2" />}
-                  {submitting
-                    ? 'Saving...'
-                    : modalType === 'create'
-                    ? `Create ${userRole === 'TEACHER' ? 'Faculty' : 'Student'}`
-                    : 'Save Changes'}
-                </Button>
-              </div>
-            </form>
+        <form onSubmit={handleSubmit} className="space-y-4">
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="First Name *"
+              type="text"
+              required
+              value={firstName}
+              onChange={(e) => setFirstName(e.target.value)}
+              placeholder="First name"
+            />
+            <Input
+              label="Last Name *"
+              type="text"
+              required
+              value={lastName}
+              onChange={(e) => setLastName(e.target.value)}
+              placeholder="Last name"
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label
+              htmlFor="admin-user-email-prefix"
+              className="block text-xs font-semibold text-neutral-700 mb-1.5"
+            >
+              Email Prefix *
+            </label>
+            <div className="flex rounded-xl border border-neutral-200 bg-white overflow-hidden shadow-2xs focus-within:border-neutral-400">
+              <input
+                id="admin-user-email-prefix"
+                type="text"
+                required
+                value={emailPrefix}
+                onChange={(e) => setEmailPrefix(e.target.value.replace(/\s+/g, ''))}
+                className="w-full bg-transparent px-3.5 py-2 text-xs font-medium focus:outline-hidden"
+                placeholder="username"
+              />
+              <span className="inline-flex items-center px-3 bg-neutral-100 text-neutral-500 text-xs font-medium border-l border-neutral-200">
+                @{domain}
+              </span>
+            </div>
+          </div>
+
+          <div className="pt-2">
+            <DSButton type="submit" loading={submitting} style={{ width: '100%' }}>
+              {submitting
+                ? 'Saving...'
+                : modalType === 'create'
+                ? `Create ${userRole === 'TEACHER' ? 'Faculty' : 'Student'}`
+                : 'Save Changes'}
+            </DSButton>
+          </div>
+        </form>
+      </Dialog>
 
       {/* ── 6. Bulk Import Modal ── */}
-      {showImportModal && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs flex items-center justify-center z-50 p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-neutral-200 p-6 relative animate-in fade-in zoom-in-95 duration-150">
-            <button
-              onClick={() => {
-                setShowImportModal(false);
-                setCsvFile(null);
-              }}
-              className="absolute right-4 top-4 text-neutral-400 hover:text-neutral-700 p-1 rounded-lg hover:bg-neutral-100 transition-colors"
-            >
-              <X size={18} />
-            </button>
+      <Dialog
+        open={showImportModal}
+        onClose={() => {
+          setShowImportModal(false);
+          setCsvFile(null);
+        }}
+        title={`Bulk Import ${activeTab === 'STUDENT' ? 'Students' : 'Faculty'}`}
+        size="sm"
+      >
+        <p className="text-xs text-neutral-500 mb-4">
+          Upload a `.csv` roster file with student or faculty accounts.
+        </p>
 
-            <h3 className="text-base font-bold text-neutral-900 mb-1">
-              Bulk Import {activeTab === 'STUDENT' ? 'Students' : 'Faculty'}
-            </h3>
-            <p className="text-xs text-neutral-500 mb-4">
-              Upload a `.csv` roster file with student or faculty accounts.
-            </p>
-
-            <form onSubmit={handleImportCsv} className="space-y-4">
-              <div className="border-2 border-dashed border-neutral-200 rounded-2xl p-6 text-center cursor-pointer hover:bg-neutral-50 transition-colors relative">
-                <input
-                  type="file"
-                  accept=".csv"
-                  required
-                  onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
-                  className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
-                />
-                <FileSpreadsheet className="mx-auto text-neutral-400 mb-2 size-8" />
-                <span className="text-xs font-bold text-neutral-800 block">
-                  {csvFile ? csvFile.name : 'Click to select CSV roster file'}
-                </span>
-                <span className="text-[11px] text-neutral-400 mt-1 block">
-                  Columns: firstName, lastName, email
-                </span>
-              </div>
-
-              <Button
-                type="submit"
-                disabled={!csvFile}
-                className="w-full h-10 rounded-xl text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white shadow-xs disabled:opacity-50"
-              >
-                Import Accounts
-              </Button>
-            </form>
+        <form onSubmit={handleImportCsv} className="space-y-4">
+          <div className="border-2 border-dashed border-neutral-200 rounded-2xl p-6 text-center cursor-pointer hover:bg-neutral-50 transition-colors relative">
+            <input
+              type="file"
+              accept=".csv"
+              required
+              aria-label="CSV roster file"
+              onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+              className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
+            />
+            <FileSpreadsheet className="mx-auto text-neutral-400 mb-2 size-8" />
+            <span className="text-xs font-bold text-neutral-800 block">
+              {csvFile ? csvFile.name : 'Click to select CSV roster file'}
+            </span>
+            <span className="text-[11px] text-neutral-400 mt-1 block">
+              Columns: firstName, lastName, email
+            </span>
           </div>
-        </div>
-      )}
+
+          <DSButton type="submit" disabled={!csvFile} style={{ width: '100%' }}>
+            Import Accounts
+          </DSButton>
+        </form>
+      </Dialog>
     </div>
   );
 }

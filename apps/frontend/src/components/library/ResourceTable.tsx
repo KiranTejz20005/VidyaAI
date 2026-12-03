@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { LibraryResource, LibraryService } from '@/services/library.service';
-import { FileText, Trash2, Clock, File, Eye, X } from 'lucide-react';
-import { Button } from '@/components/ui/button';
+import { FileText, Trash2, Clock, File, Eye } from 'lucide-react';
+import toast from 'react-hot-toast';
+import { Button, Dialog, EmptyState } from '@/design-system';
 import { format } from 'date-fns';
 
 interface ResourceTableProps {
@@ -39,19 +40,17 @@ export function ResourceTable({ resources, onRefresh, onEdit }: ResourceTablePro
       onRefresh();
       setResourceToDelete(null);
     } catch (err) {
-      alert('Failed to delete resource');
+      toast.error('Failed to delete resource');
     }
   };
 
   if (resources.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-16 text-center border rounded-xl bg-gray-50 border-gray-200">
-        <div className="w-16 h-16 bg-gray-200 rounded-full flex items-center justify-center mb-4 text-gray-500">
-          <FileText size={32} />
-        </div>
-        <h3 className="text-lg font-semibold text-gray-900">No resources found</h3>
-        <p className="text-gray-500 mt-1 max-w-md">Get started by uploading your first resource. You can upload documents, presentations, videos, and more.</p>
-      </div>
+      <EmptyState
+        icon={<FileText size={28} />}
+        title="No resources found"
+        description="Get started by uploading your first resource. You can upload documents, presentations, videos, and more."
+      />
     );
   }
 
@@ -112,12 +111,8 @@ export function ResourceTable({ resources, onRefresh, onEdit }: ResourceTablePro
                   </td>
                   <td className="px-6 py-4 text-right">
                     <div className="flex justify-end gap-2">
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-gray-500 hover:text-gray-900" onClick={() => LibraryService.viewResource(resource)} title="View Resource">
-                        <Eye size={16} />
-                      </Button>
-                      <Button variant="ghost" size="icon" className="h-8 w-8 text-red-500 hover:text-red-700 hover:bg-red-50" onClick={() => setResourceToDelete(resource)} title="Delete Resource">
-                        <Trash2 size={16} />
-                      </Button>
+                      <Button variant="ghost" size="sm" onClick={() => LibraryService.viewResource(resource)} title="View Resource" aria-label={`View ${resource.title}`} icon={<Eye size={16} />} />
+                      <Button variant="ghost" size="sm" style={{ color: 'var(--error)' }} onClick={() => setResourceToDelete(resource)} title="Delete Resource" aria-label={`Delete ${resource.title}`} icon={<Trash2 size={16} />} />
                     </div>
                   </td>
                 </tr>
@@ -127,32 +122,27 @@ export function ResourceTable({ resources, onRefresh, onEdit }: ResourceTablePro
         </div>
       </div>
 
-      {resourceToDelete && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 backdrop-blur-sm pointer-events-auto">
-          <div className="bg-white rounded-xl shadow-xl w-full max-w-md overflow-hidden relative">
-            <div className="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
-              <h2 className="text-xl font-semibold text-gray-900">Confirm Deletion</h2>
-              <button onClick={() => setResourceToDelete(null)} className="text-gray-500 hover:text-gray-700">
-                <X size={20} />
-              </button>
-            </div>
-            <div className="p-6">
-              <p className="text-gray-700">
-                Are you sure you want to permanently delete <strong>{resourceToDelete.title}</strong>? 
-                This action cannot be undone and will completely remove the file from your library and database.
-              </p>
-              <div className="mt-6 flex justify-end gap-3">
-                <Button variant="outline" onClick={() => setResourceToDelete(null)}>
-                  Cancel
-                </Button>
-                <Button variant="destructive" className="bg-red-600 hover:bg-red-700 text-white" onClick={() => confirmDelete(resourceToDelete.id)}>
-                  Delete
-                </Button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={!!resourceToDelete}
+        onClose={() => setResourceToDelete(null)}
+        title="Confirm Deletion"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setResourceToDelete(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" onClick={() => resourceToDelete && confirmDelete(resourceToDelete.id)}>
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p style={{ margin: 0, color: 'var(--text-secondary)' }}>
+          Are you sure you want to permanently delete <strong>{resourceToDelete?.title}</strong>?
+          This action cannot be undone and will completely remove the file from your library and database.
+        </p>
+      </Dialog>
     </>
   );
 }

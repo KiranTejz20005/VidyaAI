@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import { Sparkles, Loader2 } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
+import { Button, Input } from '@/design-system';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select';
 
 export interface QuizFormData {
@@ -26,12 +27,10 @@ export function QuizGeneratorForm({ formData, setFormData, onSubmit, loading }: 
       <div className="card" style={{ marginBottom: 20 }}>
         <div style={{ display: 'flex', gap: 16, flexWrap: 'wrap' }}>
           <div className="input-group" style={{ flex: 1, minWidth: 200 }}>
-            <label className="label">Topic</label>
-            <input required type="text" className="input" placeholder="e.g. Machine Learning Basics" value={formData.topic} onChange={e => setFormData({...formData, topic: e.target.value})} />
+            <Input label="Topic" required type="text" placeholder="e.g. Machine Learning Basics" value={formData.topic} onChange={e => setFormData({...formData, topic: e.target.value})} />
           </div>
           <div className="input-group" style={{ flex: 1, minWidth: 200 }}>
-            <label className="label">Subject</label>
-            <input required type="text" className="input" placeholder="e.g. Computer Science" value={formData.subject} onChange={e => setFormData({...formData, subject: e.target.value})} />
+            <Input label="Subject" required type="text" placeholder="e.g. Computer Science" value={formData.subject} onChange={e => setFormData({...formData, subject: e.target.value})} />
           </div>
         </div>
 
@@ -91,10 +90,9 @@ export function QuizGeneratorForm({ formData, setFormData, onSubmit, loading }: 
           <textarea rows={4} className="input" placeholder="Paste syllabus or reference material here... Avoid pasting images or file paths." value={formData.context} onChange={e => setFormData({...formData, context: e.target.value})} style={{ resize: 'none' }} />
         </div>
 
-        <button type="submit" disabled={loading} className="btn btn-dark" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 12, marginTop: 16, width: '100%' }}>
-          {loading ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
+        <Button type="submit" variant="primary" loading={loading} icon={<Sparkles size={18} />} style={{ padding: 12, marginTop: 16, width: '100%' }}>
           {loading ? 'Generating Quiz...' : 'Generate with AI'}
-        </button>
+        </Button>
       </div>
     </form>
   );

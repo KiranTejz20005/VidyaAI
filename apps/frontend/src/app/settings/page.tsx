@@ -1,13 +1,20 @@
 'use client';
-import { NativeSelect } from '@/components/ui/native-select';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button } from '@/design-system/Button';
+import { Input } from '@/design-system/Input';
+import { Select } from '@/design-system/Select';
+import { Card } from '@/design-system/Card';
+import { Dialog } from '@/design-system/Dialog';
+import { LoadingState, Skeleton } from '@/design-system/LoadingState';
+import { ErrorState } from '@/design-system/ErrorState';
 
  
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   User, Bell, Shield, Palette, Database, ChevronRight, Building2,
-  Loader2, Check, Moon, Sun, Globe, Key, Smartphone, Download, Trash2, Save, Eye,
+  Check, Moon, Sun, Globe, Key, Smartphone, Download, Trash2, Save, Eye,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '@/services/api.client';
@@ -35,10 +42,10 @@ const SETTINGS_SECTIONS: { id: SectionId; title: string; icon: React.ComponentTy
   { id: 'data', title: 'Data & Storage', icon: Database, iconBg: '#FCE7F3', iconColor: '#DB2777' },
 ];
 
-function Toggle({ enabled, onChange }: { enabled: boolean; onChange: () => void }) {
+function Toggle({ enabled, onChange, label }: { enabled: boolean; onChange: () => void; label?: string }) {
   return (
-    <button role="switch" aria-checked={enabled} onClick={onChange} style={{ width: 44, height: 24, borderRadius: 100, background: enabled ? 'var(--brand)' : 'var(--border-strong)', border: 'none', cursor: 'pointer', position: 'relative', transition: 'background 0.2s', flexShrink: 0 }}>
-      <span style={{ position: 'absolute', top: 2, left: enabled ? 22 : 2, width: 20, height: 20, borderRadius: '50%', background: 'white', transition: 'left 0.2s', boxShadow: '0 1px 4px rgba(0,0,0,0.2)' }} />
+    <button type="button" role="switch" aria-checked={enabled} aria-label={label} onClick={onChange} className="ds-focus" style={{ width: 44, height: 24, borderRadius: 100, background: enabled ? 'var(--brand)' : 'var(--border-strong)', border: 'none', cursor: 'pointer', position: 'relative', flexShrink: 0 }}>
+      <span className="motion-reduce:transition-none" style={{ position: 'absolute', top: 2, left: 2, width: 20, height: 20, borderRadius: '50%', background: 'white', transform: enabled ? 'translateX(20px)' : 'translateX(0)', transition: 'transform var(--dur-fast) var(--ease-out)', boxShadow: '0 1px 4px rgba(0,0,0,0.2)' }} />
     </button>
   );
 }
@@ -58,6 +65,7 @@ function PasswordInput({ label, placeholder, value, onChange, style }: { label: 
         />
         <button
           type="button"
+          aria-label={show ? 'Hide password' : 'Hold to show password'}
           onMouseDown={() => setShow(true)}
           onMouseUp={() => setShow(false)}
           onMouseLeave={() => setShow(false)}
@@ -162,7 +170,7 @@ function AccountPanel({ onClose, profile, onProfileUpdate }: { onClose: () => vo
   };
 
   return (
-    <div style={{ padding: 20 }}>
+    <div>
       <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Profile Information</h3>
       
       <div style={{ display: 'flex', alignItems: 'center', gap: 16, marginBottom: 20 }}>
@@ -177,25 +185,23 @@ function AccountPanel({ onClose, profile, onProfileUpdate }: { onClose: () => vo
         </div>
       </div>
 
-      <div className="input-group" style={{ marginBottom: 14 }}>
-        <label className="label">Full Name</label>
-        <input type="text" className="input" value={name} onChange={(e) => setName(e.target.value)} />
+      <div style={{ marginBottom: 14 }}>
+        <Input label="Full Name" type="text" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
-      <div className="input-group" style={{ marginBottom: 14 }}>
-        <label className="label">Email</label>
-        <input type="email" className="input" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <div style={{ marginBottom: 14 }}>
+        <Input label="Email" type="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
       </div>
 
       <div style={{ marginTop: 24, borderTop: '1px solid var(--border)', paddingTop: 16 }}>
         {!showPasswordChange ? (
           <div style={{ display: 'flex', justifyContent: 'flex-start', alignItems: 'center' }}>
-            <button className="btn btn-ghost" style={{ color: 'var(--brand)', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 14, padding: 0, fontWeight: 600 }} onClick={() => setShowPasswordChange(true)}>Change Password</button>
+            <Button variant="ghost" size="sm" style={{ color: 'var(--brand)', paddingInline: 0 }} onClick={() => setShowPasswordChange(true)}>Change Password</Button>
           </div>
         ) : (
           <>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
               <h3 style={{ fontSize: 16, fontWeight: 700, margin: 0 }}>Change Password</h3>
-              <button className="btn btn-ghost" style={{ color: 'var(--brand)', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 14, padding: 0 }} onClick={() => setShowPasswordChange(false)}>Cancel</button>
+              <Button variant="ghost" size="sm" style={{ color: 'var(--brand)' }} onClick={() => setShowPasswordChange(false)}>Cancel</Button>
             </div>
             <PasswordInput
               label="Current Password"
@@ -223,10 +229,10 @@ function AccountPanel({ onClose, profile, onProfileUpdate }: { onClose: () => vo
       </div>
 
       <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving} style={{ gap: 6 }}>
-          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save Changes
-        </button>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button onClick={handleSave} loading={saving} icon={<Save size={14} />}>
+          Save Changes
+        </Button>
       </div>
     </div>
   );
@@ -257,27 +263,27 @@ function SchoolPanel({ onClose, profile, onProfileUpdate }: { onClose: () => voi
   };
 
   return (
-    <div style={{ padding: 20 }}>
+    <div>
       <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>School & Institution</h3>
-      <div className="input-group" style={{ marginBottom: 14 }}>
-        <label className="label">School Name</label>
-        <input type="text" className="input" value={school} onChange={(e) => setSchool(e.target.value)} />
+      <div style={{ marginBottom: 14 }}>
+        <Input label="School Name" type="text" value={school} onChange={(e) => setSchool(e.target.value)} />
       </div>
-      <div className="input-group" style={{ marginBottom: 14 }}>
-        <label className="label">Department</label>
-        <NativeSelect className="input" value={dept} onChange={(e) => setDept(e.target.value)}>
-          {['Science', 'Mathematics', 'English', 'Social Studies', 'Languages', 'Arts', 'Physical Education'].map((d) => <option key={d}>{d}</option>)}
-        </NativeSelect>
+      <div style={{ marginBottom: 14 }}>
+        <Select
+          label="Department"
+          value={dept}
+          onChange={(e) => setDept(e.target.value)}
+          options={['Science', 'Mathematics', 'English', 'Social Studies', 'Languages', 'Arts', 'Physical Education'].map((d) => ({ value: d, label: d }))}
+        />
       </div>
-      <div className="input-group" style={{ marginBottom: 20 }}>
-        <label className="label">Academic Year</label>
-        <input type="text" className="input" value={year} onChange={(e) => setYear(e.target.value)} placeholder="e.g. 2025-2026" />
+      <div style={{ marginBottom: 20 }}>
+        <Input label="Academic Year" type="text" value={year} onChange={(e) => setYear(e.target.value)} placeholder="e.g. 2025-2026" />
       </div>
       <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving} style={{ gap: 6 }}>
-          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
-        </button>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button onClick={handleSave} loading={saving} icon={<Save size={14} />}>
+          Save
+        </Button>
       </div>
     </div>
   );
@@ -312,7 +318,7 @@ function NotificationsPanel({ onClose, profile, onProfileUpdate }: { onClose: ()
   };
 
   return (
-    <div style={{ padding: 20 }}>
+    <div>
       <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Notification Preferences</h3>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
         {items.map((item, i) => (
@@ -321,14 +327,14 @@ function NotificationsPanel({ onClose, profile, onProfileUpdate }: { onClose: ()
               <div style={{ fontSize: 14, fontWeight: 500 }}>{item.label}</div>
               <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>{item.desc}</div>
             </div>
-            <Toggle enabled={!!prefs[item.key]} onChange={() => handleToggle(item.key)} />
+            <Toggle label={item.label} enabled={!!prefs[item.key]} onChange={() => handleToggle(item.key)} />
           </div>
         ))}
       </div>
       <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving} style={{ gap: 6 }}>
-          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
-        </button>
+        <Button onClick={handleSave} loading={saving} icon={<Save size={14} />}>
+          Save
+        </Button>
       </div>
     </div>
   );
@@ -370,47 +376,47 @@ function AppearancePanel({ onClose, profile, onProfileUpdate }: { onClose: () =>
   };
 
   return (
-    <div style={{ padding: 20 }}>
+    <div>
       <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Appearance</h3>
-      <div className="input-group" style={{ marginBottom: 14 }}>
-        <label className="label">Theme</label>
+      <div className="input-group" style={{ marginBottom: 14 }} role="group" aria-label="Theme">
+        <span className="label">Theme</span>
         <div style={{ display: 'flex', gap: 10 }}>
           {[
             { value: 'light', label: 'Light', icon: Sun },
             { value: 'dark', label: 'Dark', icon: Moon },
           ].map(({ value, label, icon: Icon }) => (
-            <button key={value} className={`btn btn-sm ${theme === value ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setTheme(value)} style={{ gap: 6, flex: 1 }}>
-              <Icon size={14} /> {label}
-            </button>
+            <Button key={value} size="sm" variant={theme === value ? 'primary' : 'secondary'} aria-pressed={theme === value} onClick={() => setTheme(value)} icon={<Icon size={14} />} style={{ flex: 1 }}>
+              {label}
+            </Button>
           ))}
         </div>
       </div>
-      <div className="input-group" style={{ marginBottom: 14 }}>
-        <label className="label">Font Size</label>
+      <div className="input-group" style={{ marginBottom: 14 }} role="group" aria-label="Font size">
+        <span className="label">Font Size</span>
         <div style={{ display: 'flex', gap: 10 }}>
           {[
             { value: 'small', label: 'Small' },
             { value: 'medium', label: 'Medium' },
             { value: 'large', label: 'Large' },
           ].map(({ value, label }) => (
-            <button key={value} className={`btn btn-sm ${fontSize === value ? 'btn-primary' : 'btn-secondary'}`} onClick={() => setFontSize(value)} style={{ flex: 1 }}>{label}</button>
+            <Button key={value} size="sm" variant={fontSize === value ? 'primary' : 'secondary'} aria-pressed={fontSize === value} onClick={() => setFontSize(value)} style={{ flex: 1 }}>{label}</Button>
           ))}
         </div>
       </div>
-      <div className="input-group" style={{ marginBottom: 20 }}>
-        <label className="label">Language</label>
-        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
-          <Globe size={16} color="var(--text-muted)" />
-          <NativeSelect className="input" value={lang} onChange={(e) => setLang(e.target.value)}>
-            {['english', 'hindi', 'spanish', 'french'].map((l) => <option key={l} value={l}>{l.charAt(0).toUpperCase() + l.slice(1)}</option>)}
-          </NativeSelect>
-        </div>
+      <div style={{ marginBottom: 20, display: 'flex', gap: 6, alignItems: 'flex-end' }}>
+        <Globe size={16} color="var(--text-muted)" style={{ marginBottom: 12, flexShrink: 0 }} aria-hidden="true" />
+        <Select
+          label="Language"
+          value={lang}
+          onChange={(e) => setLang(e.target.value)}
+          options={['english', 'hindi', 'spanish', 'french'].map((l) => ({ value: l, label: l.charAt(0).toUpperCase() + l.slice(1) }))}
+        />
       </div>
       <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-        <button className="btn btn-secondary" onClick={onClose}>Cancel</button>
-        <button className="btn btn-primary" onClick={handleSave} disabled={saving} style={{ gap: 6 }}>
-          {saving ? <Loader2 size={14} className="animate-spin" /> : <Save size={14} />} Save
-        </button>
+        <Button variant="secondary" onClick={onClose}>Cancel</Button>
+        <Button onClick={handleSave} loading={saving} icon={<Save size={14} />}>
+          Save
+        </Button>
       </div>
     </div>
   );
@@ -464,7 +470,7 @@ function PrivacyPanel({ onClose }: { onClose: () => void }) {
   }, [sessions]);
 
   return (
-    <div style={{ padding: 20 }}>
+    <div>
       <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Privacy & Security</h3>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 16, padding: '12px 0', borderBottom: '1px solid var(--border)', marginBottom: 16 }}>
         <div>
@@ -473,28 +479,36 @@ function PrivacyPanel({ onClose }: { onClose: () => void }) {
           </div>
           <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Add an extra layer of security</div>
         </div>
-        <Toggle enabled={twoFA} onChange={() => setTwoFA(!twoFA)} />
+        <Toggle label="Two-Factor Authentication" enabled={twoFA} onChange={() => setTwoFA(!twoFA)} />
       </div>
 
       <h4 style={{ fontSize: 13, fontWeight: 700, color: 'var(--text-muted)', marginBottom: 10 }}>Active Sessions</h4>
-      {loadingSessions ? <div style={{ padding: 12, fontSize: 13, color: 'var(--text-muted)' }}>Loading sessions...</div> : deduplicatedSessions.map((s, i) => (
+      {loadingSessions ? (
+        <div role="status" aria-busy="true" aria-label="Loading sessions" style={{ display: 'flex', flexDirection: 'column', gap: 8, padding: '8px 0' }}>
+          <Skeleton height={32} radius={8} />
+          <Skeleton height={32} radius={8} width="85%" />
+        </div>
+      ) : deduplicatedSessions.length === 0 ? (
+        <p style={{ padding: '8px 0', fontSize: 13, color: 'var(--text-muted)', margin: 0 }}>No active sessions found.</p>
+      ) : deduplicatedSessions.map((s, i) => (
         <div key={s.id || i} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '8px 0', borderBottom: i < deduplicatedSessions.length - 1 ? '1px solid var(--border)' : 'none' }}>
           <Smartphone size={16} color="var(--text-muted)" />
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontSize: 13, fontWeight: 500 }}>{parseDevice(s.userAgent)}</div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>{new Date(s.lastActive || s.createdAt).toLocaleString()}</div>
           </div>
-          <button className="btn btn-secondary btn-sm" style={{ fontSize: 11 }} onClick={() => handleRevoke(s.id)}>Revoke</button>
+          <Button variant="secondary" size="sm" onClick={() => handleRevoke(s.id)}>Revoke</Button>
         </div>
       ))}
       <div style={{ marginTop: 12, display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-        <button className="btn btn-primary" onClick={() => { toast.success('Security settings saved'); onClose(); }} style={{ gap: 6 }}><Save size={14} /> Save</button>
+        <Button onClick={() => { toast.success('Security settings saved'); onClose(); }} icon={<Save size={14} />}>Save</Button>
       </div>
     </div>
   );
 }
 
 function DataPanel({ onClose }: { onClose: () => void }) {
+  const askConfirm = useConfirm();
   const [storageData, setStorageData] = useState<{ formattedUsed: string; formattedLimit: string; percentage: number } | null>(null);
 
   const fetchStorage = useCallback(async () => {
@@ -513,27 +527,27 @@ function DataPanel({ onClose }: { onClose: () => void }) {
   const pct = storageData?.percentage || 0;
 
   return (
-    <div style={{ padding: 20 }}>
+    <div>
       <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 16 }}>Data & Storage</h3>
       <div style={{ marginBottom: 20 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
           <span style={{ color: 'var(--text-secondary)' }}>Storage Used</span>
           <span style={{ fontWeight: 600 }}>{storageUsed} / {totalStorage}</span>
         </div>
-        <div style={{ height: 8, background: '#E5E7EB', borderRadius: 4, overflow: 'hidden' }}>
-          <div style={{ width: `${pct}%`, height: '100%', background: 'var(--brand)', borderRadius: 4, transition: 'width 0.4s' }} />
+        <div role="progressbar" aria-label="Storage used" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100} style={{ height: 8, background: 'var(--bg-hover)', borderRadius: 4, overflow: 'hidden' }}>
+          <div className="motion-reduce:transition-none" style={{ width: '100%', height: '100%', background: 'var(--brand)', borderRadius: 4, transform: `scaleX(${Math.min(Math.max(pct, 0), 100) / 100})`, transformOrigin: 'left', transition: 'transform var(--dur-base) var(--ease-out)' }} />
         </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <button className="btn btn-secondary" style={{ gap: 6, justifyContent: 'center' }} onClick={() => toast.success('Data export started. You will receive an email when ready.')}>
-          <Download size={14} /> Export All Data
-        </button>
-        <button className="btn btn-secondary" style={{ gap: 6, justifyContent: 'center', color: '#EF4444', borderColor: '#FECACA' }} onClick={() => { if (window.confirm('Are you sure you want to delete your account? This cannot be undone.')) { toast.success('Account deletion requested'); } }}>
-          <Trash2 size={14} /> Delete Account
-        </button>
+        <Button variant="secondary" icon={<Download size={14} />} onClick={() => toast.success('Data export started. You will receive an email when ready.')}>
+          Export All Data
+        </Button>
+        <Button variant="secondary" icon={<Trash2 size={14} />} style={{ color: 'var(--status-failed)', borderColor: 'color-mix(in srgb, var(--status-failed) 35%, transparent)' }} onClick={async () => { if (await askConfirm({ message: 'Are you sure you want to delete your account? This cannot be undone.', danger: true })) { toast.success('Account deletion requested'); } }}>
+          Delete Account
+        </Button>
       </div>
       <div style={{ marginTop: 16, display: 'flex', justifyContent: 'flex-end' }}>
-        <button className="btn btn-primary" onClick={onClose} style={{ gap: 6 }}><Check size={14} /> Done</button>
+        <Button onClick={onClose} icon={<Check size={14} />}>Done</Button>
       </div>
     </div>
   );
@@ -548,19 +562,30 @@ export default function SettingsPage() {
   const [loading, setLoading] = useState(true);
   const [activeSection, setActiveSection] = useState<SectionId | null>(null);
   const [isEditProfileOpen, setIsEditProfileOpen] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const loadProfile = useCallback(async () => {
     try {
       const res = await apiClient.get<{ success: boolean; data: UserProfile }>('/auth/me');
       setProfile(res.data.data);
-    } catch {
-      // will show empty state
+      setLoadError(null);
+    } catch (e) {
+      setLoadError(e instanceof Error ? e.message : 'Could not load your settings.');
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => { void loadProfile(); }, [loadProfile]);
+
+  useEffect(() => {
+    if (!activeSection) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setActiveSection(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeSection]);
 
   const prefs = profile?.preferences || {};
   const [toggles, setToggles] = useState([true, false, true, false]);
@@ -655,14 +680,26 @@ export default function SettingsPage() {
   if (loading) {
     return (
       <div className="dashboard-view">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: 40, color: 'var(--text-muted)' }}>
-          <Loader2 size={18} className="animate-spin" /> Loading settings...
-        </div>
+        <LoadingState lines={6} />
       </div>
     );
   }
 
-  const initials = profile ? `${profile.firstName[0]}${profile.lastName[0]}` : 'JD';
+  if (!profile) {
+    return (
+      <div className="dashboard-view">
+        <ErrorState
+          message={loadError || 'Could not load your settings.'}
+          onRetry={() => {
+            setLoading(true);
+            void loadProfile();
+          }}
+        />
+      </div>
+    );
+  }
+
+  const initials = `${profile.firstName?.[0] ?? ''}${profile.lastName?.[0] ?? ''}` || 'U';
 
   return (
     <div className="dashboard-view">
@@ -695,7 +732,7 @@ export default function SettingsPage() {
               <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{profile?.organizationName}</span>
             </div>
           </div>
-          <button className="btn btn-secondary btn-sm cursor-pointer" onClick={() => setIsEditProfileOpen(true)}>Edit Profile</button>
+          <Button variant="secondary" size="sm" onClick={() => setIsEditProfileOpen(true)}>Edit Profile</Button>
         </motion.div>
       </div>
 
@@ -713,7 +750,7 @@ export default function SettingsPage() {
                 <div style={{ fontSize: 14, fontWeight: 500 }}>{setting.label}</div>
                 <div style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 2 }}>{setting.desc}</div>
               </div>
-              <Toggle enabled={toggles[i]} onChange={() => handleToggleChange(i)} />
+              <Toggle label={setting.label} enabled={toggles[i]} onChange={() => handleToggleChange(i)} />
             </div>
           ))}
         </div>
@@ -723,7 +760,8 @@ export default function SettingsPage() {
         {SETTINGS_SECTIONS.map((section, i) => {
           const Icon = section.icon;
           return (
-            <motion.div key={section.id} className="card" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.04 }} style={{ cursor: 'pointer' }} onClick={() => setActiveSection(section.id)}>
+            <motion.div key={section.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 + i * 0.04 }}>
+              <Card onClick={() => setActiveSection(section.id)} style={{ height: '100%' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
                 <div style={{ width: 36, height: 36, borderRadius: 10, background: section.iconBg, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
                   <Icon size={17} color={section.iconColor} />
@@ -734,20 +772,17 @@ export default function SettingsPage() {
                 <span>Click to configure</span>
                 <ChevronRight size={14} />
               </div>
+              </Card>
             </motion.div>
           );
         })}
       </div>
 
-      <AnimatePresence>
+      <Dialog open={activeSection !== null} onClose={() => setActiveSection(null)} size="md">
         {activeSection && (
-          <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', backdropFilter: 'blur(4px)', zIndex: 100, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 16 }} onClick={() => setActiveSection(null)}>
-            <motion.div initial={{ scale: 0.95, opacity: 0 }} animate={{ scale: 1, opacity: 1 }} exit={{ scale: 0.95, opacity: 0 }} style={{ background: 'var(--bg-card)', borderRadius: 20, width: '100%', maxWidth: 520, maxHeight: '80vh', overflowY: 'auto', boxShadow: '0 20px 60px rgba(0,0,0,0.2)' }} onClick={(e) => e.stopPropagation()}>
-              <SectionPanel id={activeSection} onClose={() => setActiveSection(null)} profile={profile} onProfileUpdate={loadProfile} />
-            </motion.div>
-          </motion.div>
+          <SectionPanel id={activeSection} onClose={() => setActiveSection(null)} profile={profile} onProfileUpdate={loadProfile} />
         )}
-      </AnimatePresence>
+      </Dialog>
 
       <EditProfile
         isOpen={isEditProfileOpen}
@@ -757,4 +792,4 @@ export default function SettingsPage() {
       />
     </div>
   );
-}
+}

@@ -44,7 +44,7 @@ import {
   ReasoningContent,
 } from '@/components/ui/Reasoning';
 import { TextShimmer } from '@/components/ui/TextShimmer';
-import { FeedbackBar } from '@/components/ui/FeedbackBar';
+import { FeedbackCard } from '@/components/ui/FeedbackCard';
 
 export default function CopilotPage() {
   const {
@@ -311,10 +311,6 @@ export default function CopilotPage() {
                 <span className="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-bold border border-indigo-100">AI Generated</span>
                 <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-100">Classroom Ready</span>
               </div>
-              <FeedbackBar
-                targetId={activePlan.id}
-                targetType="lesson_plan"
-              />
             </div>
           </div>
 
@@ -331,6 +327,13 @@ export default function CopilotPage() {
           {renderSection('Homework / Assignments', 'homework', content.homework, <BookOpen className="w-5 h-5 text-slate-500" />)}
           {renderSection('Expected Outcomes', 'outcomes', content.outcomes, <CheckCircle2 className="w-5 h-5 text-emerald-600" />)}
           {renderSection('Teacher Notes', 'teacherNotes', content.teacherNotes, <FileText className="w-5 h-5 text-slate-600" />, false)}
+
+          <FeedbackCard
+            targetType="lesson_plan"
+            targetId={activePlan.id}
+            question="Was this lesson plan useful?"
+            className="pt-2"
+          />
         </div>
       </div>
     );

@@ -166,7 +166,7 @@ export function COPOMatrix({ data, onSaveMatrix, onRefresh }: COPOMatrixProps) {
           <button
             type="button"
             onClick={() => window.print()}
-            className="px-3.5 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition-all"
+            className="px-3.5 py-2 rounded-xl border border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-700 text-xs font-bold flex items-center gap-1.5 shadow-2xs transition"
           >
             <Printer className="size-3.5 text-neutral-500" /> Print Matrix
           </button>
@@ -175,7 +175,7 @@ export function COPOMatrix({ data, onSaveMatrix, onRefresh }: COPOMatrixProps) {
             type="button"
             onClick={handleSave}
             disabled={!hasChanges || isSaving}
-            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition-all flex items-center gap-1.5 ${
+            className={`px-4 py-2 rounded-xl text-xs font-extrabold transition flex items-center gap-1.5 ${
               hasChanges
                 ? 'bg-orange-500 hover:bg-orange-600 text-white shadow-md active:scale-95'
                 : 'bg-neutral-100 text-neutral-400 cursor-not-allowed'
@@ -208,7 +208,7 @@ export function COPOMatrix({ data, onSaveMatrix, onRefresh }: COPOMatrixProps) {
                     className="p-3.5 text-center min-w-[145px] max-w-[170px] border-r border-neutral-200 bg-neutral-50/90"
                   >
                     <div className="font-black text-indigo-700 text-xs">{po.code}</div>
-                    <div className="text-[10px] text-neutral-600 font-semibold mt-0.5 leading-tight" title={po.description}>
+                    <div className="text-[11px] text-neutral-600 font-semibold mt-0.5 leading-tight" title={po.description}>
                       {po.description}
                     </div>
                   </th>
@@ -263,7 +263,7 @@ export function COPOMatrix({ data, onSaveMatrix, onRefresh }: COPOMatrixProps) {
                           <button
                             type="button"
                             onClick={() => handleWeightageCycle(co.id, po.id)}
-                            className={`size-10 rounded-xl border text-sm transition-all flex flex-col items-center justify-center mx-auto ${cfg.bg} ${cfg.text} active:scale-95 cursor-pointer`}
+                            className={`size-10 rounded-xl border text-sm transition flex flex-col items-center justify-center mx-auto ${cfg.bg} ${cfg.text} active:scale-95 cursor-pointer`}
                             title={`${co.code} -> ${po.code}: ${cfg.label} (Click to cycle)`}
                           >
                             <span className="leading-none">{cfg.num}</span>

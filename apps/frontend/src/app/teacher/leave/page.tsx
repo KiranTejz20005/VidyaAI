@@ -111,7 +111,7 @@ export default function TeacherLeaveRequestsPage() {
           <button
             key={tab}
             onClick={() => setFilter(tab)}
-            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap ${
+            className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition whitespace-nowrap ${
               filter === tab
                 ? 'bg-neutral-900 text-white shadow-2xs'
                 : 'bg-white border border-neutral-200/90 text-neutral-600 hover:bg-neutral-50'

@@ -101,7 +101,7 @@ export function AdminTopbar() {
 
   return (
     <header
-      className={`sticky top-0 z-30 w-full px-3 sm:px-6 py-2.5 sm:py-3 bg-transparent transition-all duration-300 ease-in-out transform ${
+      className={`sticky top-0 z-30 w-full px-3 sm:px-6 py-2.5 sm:py-3 bg-transparent transition-[transform,opacity] duration-200 ease-out ${
         isVisible ? 'translate-y-0 opacity-100' : '-translate-y-full opacity-0 pointer-events-none'
       }`}
     >
@@ -116,7 +116,7 @@ export function AdminTopbar() {
           </div>
           <button
             onClick={() => exitImpersonation()}
-            className="bg-white text-amber-800 hover:bg-amber-100 px-3 py-0.5 rounded-full font-bold transition-all text-xs flex items-center gap-1 shadow-2xs"
+            className="bg-white text-amber-800 hover:bg-amber-100 px-3 py-0.5 rounded-full font-bold transition-colors text-xs flex items-center gap-1 shadow-2xs"
           >
             <ArrowLeft size={12} />
             Exit
@@ -162,7 +162,7 @@ export function AdminTopbar() {
                   onClick={(e) => e.stopPropagation()}
                   className="absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-neutral-200 p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-150"
                 >
-                  <div className="px-3 py-1.5 text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                  <div className="px-3 py-1.5 text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
                     Switch Organization
                   </div>
                   <div className="space-y-0.5 max-h-48 overflow-y-auto">
@@ -195,7 +195,7 @@ export function AdminTopbar() {
                 e.stopPropagation();
                 setIsDropdownOpen(!isDropdownOpen);
               }}
-              className="relative p-0.5 rounded-full border border-neutral-200/80 hover:border-neutral-300 hover:ring-2 hover:ring-neutral-200/60 transition-all cursor-pointer group"
+              className="relative p-0.5 rounded-full border border-neutral-200/80 hover:border-neutral-300 hover:ring-2 hover:ring-neutral-200/60 transition-colors cursor-pointer group"
               aria-label="User Profile Menu"
               title={displayName}
             >
@@ -230,7 +230,7 @@ export function AdminTopbar() {
                     {user?.email || 'admin@vidyaai.com'}
                   </p>
                   {user?.role && (
-                    <span className="inline-block mt-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">
+                    <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">
                       {user.role}
                     </span>
                   )}

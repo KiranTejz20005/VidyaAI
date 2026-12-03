@@ -3,6 +3,7 @@
 import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
+import { Badge } from '@/design-system/Badge';
 import { MetricCard } from '@/design-system/MetricCard';
 import { Users, FileText, CheckCircle2, AlertTriangle, Search, BookOpen, Clock } from 'lucide-react';
 
@@ -47,13 +48,9 @@ export default function SupervisorDashboard() {
                       <Search size={14} /> Sim: {student.similarity}%
                     </div>
                   )}
-                  <div style={{ 
-                    padding: '4px 12px', borderRadius: 16, fontSize: 'var(--text-xs)', fontWeight: 600,
-                    background: student.status === 'Approved' ? '#D1FAE5' : student.status === 'Pending Review' ? '#FEF3C7' : '#F3F4F6',
-                    color: student.status === 'Approved' ? '#059669' : student.status === 'Pending Review' ? '#D97706' : '#4B5563'
-                  }}>
+                  <Badge variant={student.status === 'Approved' ? 'success' : student.status === 'Pending Review' ? 'pending' : 'draft'}>
                     {student.status}
-                  </div>
+                  </Badge>
                   <Button variant="outline" size="sm">Review</Button>
                 </div>
               </div>

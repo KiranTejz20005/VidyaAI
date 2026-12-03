@@ -94,7 +94,7 @@ function MetricCard({
 }) {
   const max = Math.max(...bars, 1);
   return (
-    <div className="flex h-36 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+    <div className="flex h-36 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
           {title}
@@ -125,7 +125,7 @@ function MetricCard({
           {bars.map((val, idx) => (
             <span
               key={idx}
-              className="w-1.5 rounded-t-xs transition-all duration-300"
+              className="w-1.5 rounded-t-xs transition-[width,height] duration-300"
               style={{
                 height: `${Math.max((val / max) * 100, 15)}%`,
                 backgroundColor: color,
@@ -443,7 +443,7 @@ export default function AnalyticsPage() {
                     </div>
                     <div className="w-full bg-neutral-100 rounded-full h-2 overflow-hidden">
                       <div
-                        className="bg-neutral-900 h-full rounded-full transition-all duration-500"
+                        className="bg-neutral-900 h-full rounded-full transition-[width,height] duration-300"
                         style={{ width: `${Math.min(dept.averageScore, 100)}%` }}
                       />
                     </div>
@@ -490,7 +490,7 @@ export default function AnalyticsPage() {
               type="button"
               onClick={() => setActiveFilter('ALL')}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeFilter === 'ALL'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -502,7 +502,7 @@ export default function AnalyticsPage() {
               type="button"
               onClick={() => setActiveFilter('CRITICAL')}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeFilter === 'CRITICAL'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'

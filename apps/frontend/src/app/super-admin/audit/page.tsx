@@ -5,7 +5,7 @@ import { api } from '@/lib/api';
 import { Search, Terminal, X, Eye } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Pagination } from '@/components/ui/Pagination';
-import { NativeSelect } from '@/components/ui/native-select';
+import { Button, EmptyState, ErrorState, Input, LoadingState, Select } from '@/design-system';
 import { motion } from 'framer-motion';
 
 interface AuditEntry {
@@ -29,6 +29,7 @@ interface AuditEntry {
 export default function SuperAdminAudit() {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [actionFilter, setActionFilter] = useState('');
   const [dateFrom, setDateFrom] = useState('');
@@ -41,6 +42,7 @@ export default function SuperAdminAudit() {
   const loadLogs = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const params = new URLSearchParams();
       params.set('page', String(page));
       params.set('limit', '20');
@@ -59,6 +61,7 @@ export default function SuperAdminAudit() {
         setActions((prev) => (prev.length ? prev : distinct));
       }
     } catch {
+      setLoadError('Failed to load audit logs');
       toast.error('Failed to load audit logs');
     } finally {
       setLoading(false);
@@ -118,37 +121,37 @@ export default function SuperAdminAudit() {
         <div className="lg:col-span-2 space-y-4">
           <div className="p-4 rounded-2xl border border-neutral-200/90 bg-white shadow-xs space-y-3">
             <div className="flex flex-col sm:flex-row gap-3">
-              <div className="relative flex-1">
-                <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="text"
+              <div className="flex-1 min-w-0">
+                <Input
+                  type="search"
+                  aria-label="Search audit logs"
+                  icon={<Search className="w-4 h-4" />}
                   placeholder="Search by user, operation, or IP address..."
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
                 />
               </div>
-              <NativeSelect
-                value={actionFilter}
-                onChange={(e) => {
-                  setActionFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-800"
-              >
-                <option value="">All Operations</option>
-                {actions.map((a) => (
-                  <option key={a} value={a}>
-                    {a}
-                  </option>
-                ))}
-              </NativeSelect>
+              <div className="w-full sm:w-52 shrink-0">
+                <Select
+                  aria-label="Filter by operation"
+                  value={actionFilter}
+                  onChange={(e) => {
+                    setActionFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  options={[
+                    { value: '', label: 'All Operations' },
+                    ...actions.map((a) => ({ value: a, label: a })),
+                  ]}
+                />
+              </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2 pt-1">
               <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">Date:</span>
               <input
                 type="date"
+                aria-label="From date"
                 value={dateFrom}
                 onChange={(e) => setDateFrom(e.target.value)}
                 className="px-2.5 py-1.5 bg-neutral-50 border border-neutral-200 rounded-lg text-xs"
@@ -156,33 +159,29 @@ export default function SuperAdminAudit() {
               <span className="text-xs text-neutral-400">to</span>
               <input
                 type="date"
+                aria-label="To date"
                 value={dateTo}
                 onChange={(e) => setDateTo(e.target.value)}
                 className="px-2.5 py-1.5 bg-neutral-50 border border-neutral-200 rounded-lg text-xs"
               />
-              <button
-                onClick={handleFilter}
-                className="px-3 py-1.5 rounded-lg bg-neutral-900 text-white text-xs font-bold hover:bg-neutral-800"
-              >
+              <Button variant="primary" size="sm" onClick={handleFilter}>
                 Apply
-              </button>
+              </Button>
             </div>
           </div>
 
           {/* Table */}
           <div className="rounded-2xl border border-neutral-200/90 bg-white shadow-xs overflow-hidden">
             {loading ? (
-              <div className="p-8 space-y-3">
-                {[1, 2, 3, 4, 5].map((i) => (
-                  <div key={i} className="skeleton h-12 rounded-xl" />
-                ))}
-              </div>
+              <LoadingState lines={6} />
+            ) : loadError ? (
+              <ErrorState message={loadError} onRetry={loadLogs} />
             ) : logs.length === 0 ? (
-              <div className="p-12 text-center flex flex-col items-center">
-                <Terminal className="w-10 h-10 text-neutral-300 mb-2" />
-                <h4 className="text-sm font-bold text-neutral-800">No Audit Events Logged</h4>
-                <p className="text-xs text-neutral-400 mt-1">Adjust your filters to inspect historical logs.</p>
-              </div>
+              <EmptyState
+                icon={<Terminal className="w-10 h-10" />}
+                title="No Audit Events Logged"
+                description="Adjust your filters to inspect historical logs."
+              />
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
@@ -221,7 +220,7 @@ export default function SuperAdminAudit() {
                           <td className="py-3 px-4 font-bold text-neutral-900">{userName}</td>
                           <td className="py-3 px-4">
                             <span
-                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${getActionBadgeClass(
+                              className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${getActionBadgeClass(
                                 log.action
                               )}`}
                             >
@@ -230,7 +229,7 @@ export default function SuperAdminAudit() {
                           </td>
                           <td className="py-3 px-4 text-neutral-600 font-medium">
                             <div>{log.entity || '-'}</div>
-                            <div className="text-[10px] text-neutral-400">
+                            <div className="text-[11px] text-neutral-400">
                               {log.metadata?.name
                                 ? String(log.metadata.name)
                                 : log.entityId
@@ -243,6 +242,8 @@ export default function SuperAdminAudit() {
                           </td>
                           <td className="py-3 px-4 text-right">
                             <button
+                              type="button"
+                              aria-label={`Inspect ${log.action} event`}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 setSelectedLog(log);
@@ -290,12 +291,14 @@ export default function SuperAdminAudit() {
             >
               <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
                 <div>
-                  <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block">
+                  <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block">
                     EVENT PAYLOAD
                   </span>
                   <h4 className="text-xs font-bold text-neutral-900 mt-0.5">{selectedLog.action}</h4>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close event inspector"
                   onClick={() => setSelectedLog(null)}
                   className="p-1 rounded-lg hover:bg-neutral-100 text-neutral-400"
                 >
@@ -329,7 +332,7 @@ export default function SuperAdminAudit() {
               </div>
 
               <div>
-                <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider block mb-2">
+                <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider block mb-2">
                   JSON Metadata Payload
                 </span>
                 <pre className="p-3 rounded-xl bg-neutral-900 text-emerald-400 text-[11px] font-mono overflow-auto max-h-60 leading-relaxed">

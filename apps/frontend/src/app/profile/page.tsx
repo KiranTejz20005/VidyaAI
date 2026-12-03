@@ -4,6 +4,8 @@ import { useState } from 'react';
 import { useAuthStore } from '@/store/auth.store';
 import { PageHeader } from '@/design-system/PageHeader';
 import { LoadingState } from '@/design-system/LoadingState';
+import { Card } from '@/design-system/Card';
+import { Button } from '@/design-system/Button';
 import { User, Mail, Building2, Pencil, Clock, Globe } from 'lucide-react';
 import { EditProfile, ProfileData } from '@/components/ui/EditProfile';
 import { getDefaultAvatarByGender } from '@/config/avatars.config';
@@ -80,27 +82,20 @@ export default function ProfilePage() {
         subtitle="View and manage your profile information."
       />
 
-      <div style={{
-        maxWidth: 640,
-        padding: 24,
-        background: '#FFFFFF',
-        border: '1px solid #E5E7EB',
-        borderRadius: '16px',
-        boxShadow: '0 1px 3px rgba(0,0,0,0.05)'
-      }}>
+      <Card padding="24px" style={{ maxWidth: 640 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
             <div style={{
               width: 80,
               height: 80,
               borderRadius: '50%',
-              background: '#FFEDD5',
+              background: 'var(--brand-light)',
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
               fontSize: 32,
               fontWeight: 700,
-              color: '#EA580C',
+              color: 'var(--brand)',
               overflow: 'hidden'
             }}>
               {user?.avatar ? (
@@ -110,69 +105,50 @@ export default function ProfilePage() {
               )}
             </div>
             <div>
-              <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4, color: '#111827' }}>
+              <h2 style={{ fontSize: 20, fontWeight: 700, marginBottom: 4, color: 'var(--text-primary)' }}>
                 {user?.firstName} {user?.lastName}
               </h2>
-              <p style={{ fontSize: 13, color: '#6B7280', textTransform: 'capitalize' }}>
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)', textTransform: 'capitalize' }}>
                 {user?.preferences?.title || user?.role?.toLowerCase().replace('_', ' ')}
               </p>
             </div>
           </div>
 
-          <button
-            onClick={() => setIsEditing(true)}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 8,
-              padding: '8px 16px',
-              borderRadius: '9999px',
-              backgroundColor: '#0F0F0F',
-              color: '#FFFFFF',
-              fontSize: '13px',
-              fontWeight: 600,
-              border: 'none',
-              cursor: 'pointer',
-              transition: 'background-color 0.2s',
-            }}
-            onMouseOver={(e) => (e.currentTarget.style.backgroundColor = '#222222')}
-            onMouseOut={(e) => (e.currentTarget.style.backgroundColor = '#0F0F0F')}
-          >
-            <Pencil size={14} />
+          <Button size="sm" icon={<Pencil size={14} />} onClick={() => setIsEditing(true)}>
             Edit Profile
-          </button>
+          </Button>
         </div>
 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid #E5E7EB' }}>
-            <Mail size={18} color="#9CA3AF" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+            <Mail size={18} color="var(--text-muted)" />
             <div>
-              <p style={{ fontSize: 12, color: '#9CA3AF', marginBottom: 2 }}>Email</p>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Email</p>
               <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.email}</p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid #E5E7EB' }}>
-            <Globe size={18} color="#9CA3AF" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+            <Globe size={18} color="var(--text-muted)" />
             <div>
-              <p style={{ fontSize: 12, color: '#9CA3AF', marginBottom: 2 }}>Timezone</p>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Timezone</p>
               <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.preferences?.timezone || 'GMT-8'}</p>
             </div>
           </div>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid #E5E7EB' }}>
-            <Clock size={18} color="#9CA3AF" />
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+            <Clock size={18} color="var(--text-muted)" />
             <div>
-              <p style={{ fontSize: 12, color: '#9CA3AF', marginBottom: 2 }}>Working Hours</p>
+              <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Working Hours</p>
               <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.preferences?.workingHours || '9:00 AM - 5:00 PM'}</p>
             </div>
           </div>
 
           {user?.organizationName && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid #E5E7EB' }}>
-              <Building2 size={18} color="#9CA3AF" />
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12, paddingBottom: 16, borderBottom: '1px solid var(--border)' }}>
+              <Building2 size={18} color="var(--text-muted)" />
               <div>
-                <p style={{ fontSize: 12, color: '#9CA3AF', marginBottom: 2 }}>Organization</p>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Organization</p>
                 <p style={{ fontSize: 14, fontWeight: 500 }}>{user.organizationName}</p>
               </div>
             </div>
@@ -180,15 +156,15 @@ export default function ProfilePage() {
 
           {user?.departmentName && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-              <User size={18} color="#9CA3AF" />
+              <User size={18} color="var(--text-muted)" />
               <div>
-                <p style={{ fontSize: 12, color: '#9CA3AF', marginBottom: 2 }}>Department</p>
+                <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Department</p>
                 <p style={{ fontSize: 14, fontWeight: 500 }}>{user.departmentName}</p>
               </div>
             </div>
           )}
         </div>
-      </div>
+      </Card>
 
       <EditProfile
         isOpen={isEditing}

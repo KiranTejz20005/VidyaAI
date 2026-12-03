@@ -2,6 +2,7 @@
 
 import React from 'react';
 import { History, RefreshCw, Trash2, RotateCcw, ChevronDown, ChevronUp, Check, X, Eye } from 'lucide-react';
+import { Button, EmptyState, LoadingState } from '@/design-system';
 import type { HistoryQuiz } from '@/app/generate/page'; // Need to export these from page.tsx or move to types
 
 interface QuizHistoryProps {
@@ -52,39 +53,29 @@ export function QuizHistory({
             onClick={() => void loadHistory()}
             disabled={historyLoading}
             title="Refresh history from database"
+            aria-label="Refresh history"
+            className="ds-focus"
             style={{ background: 'none', border: 'none', cursor: historyLoading ? 'default' : 'pointer', padding: 0, display: 'flex', alignItems: 'center' }}
           >
             <RefreshCw size={14} style={{ opacity: 0.5, animation: historyLoading ? 'spin 1s linear infinite' : 'none' }} />
           </button>
         </h2>
         {history.length > 0 && (
-          <button 
-            type="button" 
-            onClick={handleClearHistory} 
-            style={{ 
-              background: '#FEE2E2', 
-              border: '1px solid #FECACA', 
-              color: '#B91C1C', 
-              padding: '6px 12px', 
-              borderRadius: 8, 
-              fontSize: 12, 
-              fontWeight: 600, 
-              cursor: 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 6
-            }}
-          >
-            <Trash2 size={14} /> Clear History
-          </button>
+          <Button variant="secondary" size="sm" icon={<Trash2 size={14} />} onClick={handleClearHistory} style={{ color: 'var(--status-failed)' }}>
+            Clear History
+          </Button>
         )}
       </div>
 
-      {history.length === 0 ? (
-        <div className="card" style={{ textAlign: 'center', padding: '48px 24px', color: 'var(--text-muted)' }}>
-          <History size={48} style={{ margin: '0 auto 16px', opacity: 0.3 }} />
-          <h3 style={{ fontSize: 16, fontWeight: 600, color: 'var(--text-primary)', marginBottom: 4 }}>No history yet</h3>
-          <p style={{ fontSize: 14 }}>Generated quizzes will show up here as single test sessions, allowing you to review scores or re-attempt them.</p>
+      {historyLoading && history.length === 0 ? (
+        <div className="card"><LoadingState lines={4} /></div>
+      ) : history.length === 0 ? (
+        <div className="card">
+          <EmptyState
+            icon={<History size={48} />}
+            title="No history yet"
+            description="Generated quizzes will show up here as single test sessions, allowing you to review scores or re-attempt them."
+          />
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -137,27 +128,17 @@ export function QuizHistory({
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
                       Duration: {formatTime(hQuiz.timeTakenSeconds)}
                     </div>
-                    <button 
-                      type="button"
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      icon={<RotateCcw size={12} />}
                       onClick={(e) => {
                         e.stopPropagation();
                         handleReattemptHistoryQuiz(hQuiz);
                       }}
-                      style={{
-                        background: '#FFFFFF',
-                        border: '1px solid var(--border)',
-                        borderRadius: 6,
-                        padding: '4px 10px',
-                        fontSize: 11,
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 4
-                      }}
                     >
-                      <RotateCcw size={12} /> Retry
-                    </button>
+                      Retry
+                    </Button>
                     {isExpanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
                   </div>
                 </div>
@@ -290,7 +271,6 @@ export function QuizHistory({
                                 color: isRevealed ? '#065F46' : '#4b5563',
                                 cursor: 'pointer',
                                 userSelect: 'none',
-                                transition: 'all 0.2s ease',
                               }}
                             >
                               <span style={{ filter: isRevealed ? 'none' : 'blur(4px)' }}>

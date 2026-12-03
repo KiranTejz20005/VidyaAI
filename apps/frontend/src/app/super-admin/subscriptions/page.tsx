@@ -13,6 +13,8 @@ import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { formatDate } from '@/utils/format';
 import { motion } from 'framer-motion';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { EmptyState, ErrorState, Input } from '@/design-system';
 
 interface OrgSubscription {
   id: string;
@@ -35,17 +37,21 @@ const PLAN_STYLES: Record<string, { bg: string; color: string; border: string }>
 };
 
 export default function SuperAdminSubscriptions() {
+  const askConfirm = useConfirm();
   const [list, setList] = useState<OrgSubscription[]>([]);
   const [loading, setLoading] = useState(true);
   const [planFilter, setPlanFilter] = useState('');
   const [search, setSearch] = useState('');
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = async () => {
     try {
       setLoading(true);
       const res = await api.get('/admin/billing/subscriptions');
       if (res.data?.success) setList(res.data.data || []);
+      setLoadError(null);
     } catch {
+      setLoadError('Failed to load subscriptions');
       toast.error('Failed to load subscriptions');
     } finally {
       setLoading(false);
@@ -57,7 +63,7 @@ export default function SuperAdminSubscriptions() {
   }, []);
 
   const handleChangePlan = async (orgId: string, orgName: string, newPlan: string) => {
-    if (!confirm(`Change ${orgName}'s tier to ${newPlan}?`)) return;
+    if (!(await askConfirm({ message: `Change ${orgName}'s tier to ${newPlan}?`, danger: false }))) return;
     try {
       const res = await api.put(`/admin/billing/subscriptions/${orgId}`, { plan: newPlan });
       if (res.data?.success) {
@@ -106,7 +112,7 @@ export default function SuperAdminSubscriptions() {
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.04 }}
               onClick={() => setPlanFilter(planFilter === p ? '' : p)}
-              className={`rounded-2xl border p-5 bg-white shadow-xs cursor-pointer transition-all ${
+              className={`rounded-2xl border p-5 bg-white shadow-xs cursor-pointer transition ${
                 planFilter === p ? 'ring-2 ring-[#e05934] border-[#e05934]' : 'border-neutral-200/90 hover:border-neutral-300'
               }`}
             >
@@ -130,20 +136,20 @@ export default function SuperAdminSubscriptions() {
       {/* Filter and Search Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3 justify-between">
         <div className="relative w-full sm:max-w-md">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
+          <Input
             type="text"
+            icon={<Search className="w-4 h-4" />}
+            aria-label="Search subscriptions"
             placeholder="Search tenant name or institutional code..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
           />
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
           <button
             onClick={() => setPlanFilter('')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
               !planFilter
                 ? 'bg-neutral-900 text-white'
                 : 'bg-white border border-neutral-200/90 text-neutral-600 hover:bg-neutral-50'
@@ -155,7 +161,7 @@ export default function SuperAdminSubscriptions() {
             <button
               key={p}
               onClick={() => setPlanFilter(p)}
-              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all ${
+              className={`px-3.5 py-2 rounded-xl text-xs font-bold transition ${
                 planFilter === p
                   ? 'bg-neutral-900 text-white'
                   : 'bg-white border border-neutral-200/90 text-neutral-600 hover:bg-neutral-50'
@@ -175,14 +181,14 @@ export default function SuperAdminSubscriptions() {
               <div key={i} className="skeleton h-14 rounded-xl" />
             ))}
           </div>
+        ) : loadError && list.length === 0 ? (
+          <ErrorState message={loadError} onRetry={load} />
         ) : filtered.length === 0 ? (
-          <div className="p-12 text-center flex flex-col items-center">
-            <CreditCard className="w-10 h-10 text-neutral-300 mb-2" />
-            <h4 className="text-sm font-bold text-neutral-800">No Subscriptions Found</h4>
-            <p className="text-xs text-neutral-400 mt-1 max-w-sm">
-              {planFilter || search ? 'Try resetting your search query or tier filters.' : 'No active subscriptions registered.'}
-            </p>
-          </div>
+          <EmptyState
+            icon={<CreditCard className="w-10 h-10 text-neutral-300" />}
+            title="No Subscriptions Found"
+            description={planFilter || search ? 'Try resetting your search query or tier filters.' : 'No active subscriptions registered.'}
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">

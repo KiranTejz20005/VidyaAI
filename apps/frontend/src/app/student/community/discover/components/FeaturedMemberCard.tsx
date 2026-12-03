@@ -29,12 +29,10 @@ export function FeaturedMemberCard({ onMessageClick, onViewProfileClick }: Featu
   return (
     <div className="col-span-1 sm:col-span-2 bg-gradient-to-br from-[#1d5ce5] via-[#2563eb] to-[#0a389c] rounded-[24px] overflow-hidden flex flex-col md:flex-row shadow-[0_16px_32px_rgba(29,92,229,0.15)] min-h-[250px] relative group select-none border border-blue-400/20">
       {/* Decorative Blur Orbs for SaaS feeling */}
-      <div className="absolute -top-16 -left-16 w-32 h-32 bg-white/10 rounded-full blur-xl pointer-events-none group-hover:scale-110 transition-transform duration-700" />
-      <div className="absolute -bottom-20 -right-20 w-44 h-44 bg-blue-300/20 rounded-full blur-2xl pointer-events-none group-hover:scale-105 transition-transform duration-700" />
 
       <div className="p-8 flex flex-col justify-between flex-1 text-white relative z-10">
         <div>
-          <span className="inline-flex items-center gap-1 text-[9px] font-black tracking-widest uppercase text-blue-200 bg-white/10 px-2.5 py-1 rounded-full backdrop-blur-md border border-white/15">
+          <span className="inline-flex items-center gap-1 text-[10px] font-black tracking-widest uppercase text-blue-200 bg-white/10 px-2.5 py-1 rounded-full backdrop-blur-md border border-white/15">
             <Sparkles className="w-3 h-3 text-blue-300 fill-blue-300" />
             <span>Featured Member</span>
           </span>
@@ -49,14 +47,14 @@ export function FeaturedMemberCard({ onMessageClick, onViewProfileClick }: Featu
         <div className="flex items-center gap-3 mt-6">
           <button
             onClick={handleViewProfile}
-            className="px-5 py-2.5 bg-white hover:bg-blue-50 text-[#1d5ce5] font-extrabold text-xs rounded-xl shadow-sm transition-all duration-200 cursor-pointer active:scale-95 flex items-center gap-1.5"
+            className="px-5 py-2.5 bg-white hover:bg-blue-50 text-[#1d5ce5] font-extrabold text-xs rounded-xl shadow-sm transition duration-200 cursor-pointer active:scale-95 flex items-center gap-1.5"
           >
             <span>View Profile</span>
             <ExternalLink className="w-3.5 h-3.5" />
           </button>
           <button
             onClick={handleSendMessage}
-            className="px-5 py-2.5 bg-white/10 hover:bg-white/15 border border-white/20 hover:border-white/30 text-white font-extrabold text-xs rounded-xl transition-all duration-200 cursor-pointer active:scale-95 flex items-center gap-1.5 backdrop-blur-sm"
+            className="px-5 py-2.5 bg-white/10 hover:bg-white/15 border border-white/20 hover:border-white/30 text-white font-extrabold text-xs rounded-xl transition duration-200 cursor-pointer active:scale-95 flex items-center gap-1.5 backdrop-blur-sm"
           >
             <MessageSquare className="w-3.5 h-3.5" />
             <span>Message</span>
@@ -78,7 +76,7 @@ export function FeaturedMemberCard({ onMessageClick, onViewProfileClick }: Featu
           <rect width="100%" height="100%" fill="url(#grid)" />
         </svg>
 
-        <div className="w-20 h-20 rounded-full border border-white/10 bg-white/5 backdrop-blur-md flex items-center justify-center relative shadow-inner group-hover:scale-105 transition-transform duration-500">
+        <div className="w-20 h-20 rounded-full border border-white/10 bg-white/5 backdrop-blur-md flex items-center justify-center relative shadow-inner duration-500">
           <User className="w-10 h-10 text-white/40 group-hover:text-white/60 transition-colors" />
         </div>
       </div>

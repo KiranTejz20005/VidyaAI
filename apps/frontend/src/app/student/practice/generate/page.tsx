@@ -1,5 +1,6 @@
 'use client';
 
+import { AiThinking } from '@/design-system/AiThinking';
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Sparkles, Loader2, AlertCircle, ImageOff, Paperclip, ChevronLeft, FileText, CheckCircle2, X } from 'lucide-react';
@@ -204,7 +205,7 @@ export default function CustomQuizGenerator() {
                 placeholder="e.g. Machine Learning Basics" 
                 value={formData.topic} 
                 onChange={e => setFormData({...formData, topic: e.target.value})} 
-                className="w-full h-11 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 placeholder:text-slate-400 transition-all shadow-xs"
+                className="w-full h-11 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 placeholder:text-slate-400 transition shadow-xs"
               />
             </div>
             <div className="flex flex-col gap-2">
@@ -215,7 +216,7 @@ export default function CustomQuizGenerator() {
                 placeholder="e.g. Computer Science" 
                 value={formData.subject} 
                 onChange={e => setFormData({...formData, subject: e.target.value})} 
-                className="w-full h-11 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 placeholder:text-slate-400 transition-all shadow-xs"
+                className="w-full h-11 px-4 py-2.5 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 placeholder:text-slate-400 transition shadow-xs"
               />
             </div>
           </div>
@@ -299,9 +300,9 @@ export default function CustomQuizGenerator() {
                   value={formData.context} 
                   onChange={e => setFormData({...formData, context: e.target.value})} 
                   disabled={isUploading}
-                  className="w-full p-4 pb-14 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 placeholder:text-slate-400 transition-all shadow-xs resize-y disabled:opacity-60"
+                  className="w-full p-4 pb-14 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-900 focus:outline-none focus:border-slate-900 focus:ring-2 focus:ring-slate-900/10 placeholder:text-slate-400 transition shadow-xs resize-y disabled:opacity-60"
                 />
-                <label className={`absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 transition-all ${isUploading ? 'cursor-default opacity-70' : 'cursor-pointer'}`}>
+                <label className={`absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 transition ${isUploading ? 'cursor-default opacity-70' : 'cursor-pointer'}`}>
                   {isUploading ? <Loader2 size={13} className="animate-spin text-slate-700" /> : <Paperclip size={13} />}
                   {isUploading ? 'Parsing Document...' : 'Attach Document'}
                   <input type="file" accept=".pdf,.txt,.docx,.md" className="hidden" onChange={handleFileUpload} disabled={isUploading} />
@@ -335,10 +336,9 @@ export default function CustomQuizGenerator() {
             <button 
               type="submit" 
               disabled={loading} 
-              className="w-full h-12 px-6 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 transition-all shadow-sm cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
+              className="w-full h-12 px-6 rounded-xl bg-slate-900 hover:bg-slate-800 active:scale-[0.99] text-white font-bold text-sm flex items-center justify-center gap-2 transition shadow-sm cursor-pointer disabled:opacity-70 disabled:cursor-not-allowed"
             >
-              {loading ? <Loader2 size={18} className="animate-spin" /> : <Sparkles size={18} />}
-              {loading ? 'Generating Quiz...' : 'Generate with AI'}
+              {loading ? <AiThinking label="Generating Quiz..." /> : <><Sparkles size={18} />Generate with AI</>}
             </button>
           )}
 

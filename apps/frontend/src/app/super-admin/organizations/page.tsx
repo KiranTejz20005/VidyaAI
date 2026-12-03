@@ -17,7 +17,8 @@ import toast from 'react-hot-toast';
 import { motion, AnimatePresence } from 'framer-motion';
 import { useAdminAuthStore } from '@/store/admin-auth.store';
 import { useAuthStore } from '@/store/auth.store';
-import { NativeSelect } from '@/components/ui/native-select';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button, Dialog, EmptyState, ErrorState, Input, LoadingState, Select } from '@/design-system';
 
 interface Organization {
   id: string;
@@ -51,8 +52,10 @@ const ROLE_META: Record<string, { label: string; color: string; bg: string }> = 
 };
 
 export default function SuperAdminOrganizations() {
+  const askConfirm = useConfirm();
   const [list, setList] = useState<Organization[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
   const { fetchAvailableOrganizations, switchOrganization, setOriginalAdminToken, originalAdminToken } =
@@ -80,9 +83,11 @@ export default function SuperAdminOrganizations() {
   const load = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const res = await api.get('/super-admin/organizations');
       if (res.data?.success) setList(res.data.data || []);
     } catch {
+      setLoadError('Failed to load organizations');
       toast.error('Failed to load organizations');
     } finally {
       setLoading(false);
@@ -177,7 +182,7 @@ export default function SuperAdminOrganizations() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Permanently delete this organization? This cannot be undone.')) return;
+    if (!(await askConfirm({ message: 'Permanently delete this organization? This cannot be undone.', danger: true }))) return;
     try {
       const res = await api.delete(`/super-admin/organizations/${id}`);
       if (res.data?.success) {
@@ -192,7 +197,7 @@ export default function SuperAdminOrganizations() {
 
   const handleToggleSuspend = async (org: Organization) => {
     const isSuspended = org.status === 'SUSPENDED';
-    if (!confirm(`Are you sure you want to ${isSuspended ? 'activate' : 'suspend'} ${org.name}?`)) return;
+    if (!(await askConfirm({ message: `Are you sure you want to ${isSuspended ? 'activate' : 'suspend'} ${org.name}?`, danger: true }))) return;
     try {
       const res = await api.post(`/super-admin/organizations/${org.id}/suspend`, {
         action: isSuspended ? 'activate' : 'suspend',
@@ -238,13 +243,9 @@ export default function SuperAdminOrganizations() {
         </div>
 
         <div className="flex items-center gap-3">
-          <button
-            onClick={openCreate}
-            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Create Organization</span>
-          </button>
+          <Button variant="primary" icon={<Plus className="w-4 h-4" />} onClick={openCreate}>
+            Create Organization
+          </Button>
         </div>
       </div>
 
@@ -276,49 +277,50 @@ export default function SuperAdminOrganizations() {
 
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3 justify-between">
-        <div className="relative w-full sm:max-w-md">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-          <input
-            type="text"
+        <div className="w-full sm:max-w-md">
+          <Input
+            type="search"
+            aria-label="Search organizations"
+            icon={<Search className="w-4 h-4" />}
             placeholder="Search organizations by name or institutional code..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
           />
         </div>
 
-        <div className="flex items-center gap-2 w-full sm:w-auto">
-          <NativeSelect
+        <div className="flex items-center gap-2 w-full sm:w-44">
+          <Select
+            aria-label="Filter by status"
             value={statusFilter}
             onChange={(e) => setStatusFilter(e.target.value)}
-            className="px-3 py-2 text-xs font-bold bg-white border border-neutral-200/90 rounded-xl text-neutral-700"
-          >
-            <option value="">All Statuses</option>
-            <option value="ACTIVE">Active</option>
-            <option value="SUSPENDED">Suspended</option>
-            <option value="INACTIVE">Inactive</option>
-          </NativeSelect>
+            options={[
+              { value: '', label: 'All Statuses' },
+              { value: 'ACTIVE', label: 'Active' },
+              { value: 'SUSPENDED', label: 'Suspended' },
+              { value: 'INACTIVE', label: 'Inactive' },
+            ]}
+          />
         </div>
       </div>
 
       {/* Main Table Card */}
       <div className="rounded-2xl border border-neutral-200/90 bg-white shadow-xs overflow-hidden">
         {loading ? (
-          <div className="p-8 space-y-3">
-            {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="skeleton h-14 rounded-xl" />
-            ))}
-          </div>
+          <LoadingState lines={6} />
+        ) : loadError ? (
+          <ErrorState message={loadError} onRetry={load} />
         ) : filtered.length === 0 ? (
-          <div className="p-12 text-center flex flex-col items-center">
-            <Building2 className="w-10 h-10 text-neutral-300 mb-2" />
-            <h4 className="text-sm font-bold text-neutral-800">No Organizations Found</h4>
-            <p className="text-xs text-neutral-400 mt-1 max-w-sm">
-              {search || statusFilter
+          <EmptyState
+            icon={<Building2 className="w-10 h-10" />}
+            title="No Organizations Found"
+            description={
+              search || statusFilter
                 ? 'No organizations match the search criteria.'
-                : 'Get started by creating your first tenant organization.'}
-            </p>
-          </div>
+                : 'Get started by creating your first tenant organization.'
+            }
+            action={search || statusFilter ? undefined : openCreate}
+            actionLabel="Create Organization"
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -379,8 +381,10 @@ export default function SuperAdminOrganizations() {
                     </td>
                     <td className="py-3.5 px-6 text-center">
                       <button
+                        type="button"
+                        aria-label={`View members of ${org.name}`}
                         onClick={() => openUsersPanel(org)}
-                        className="px-3 py-1 rounded-full border border-neutral-200 hover:border-neutral-300 bg-neutral-50 text-neutral-700 text-xs font-bold transition-all inline-flex items-center gap-1.5"
+                        className="px-3 py-1 rounded-full border border-neutral-200 hover:border-neutral-300 bg-neutral-50 text-neutral-700 text-xs font-bold transition inline-flex items-center gap-1.5"
                       >
                         <Users className="w-3.5 h-3.5 text-neutral-400" />
                         <span>{org._count?.users ?? 0}</span>
@@ -392,6 +396,8 @@ export default function SuperAdminOrganizations() {
                     <td className="py-3.5 px-6 text-right">
                       <div className="flex items-center justify-end gap-1">
                         <button
+                          type="button"
+                          aria-label={`Edit ${org.name}`}
                           onClick={() => openEdit(org)}
                           className="p-1.5 rounded-lg hover:bg-neutral-100 text-neutral-500 transition-colors"
                           title="Edit"
@@ -399,6 +405,8 @@ export default function SuperAdminOrganizations() {
                           <Edit3 className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
+                          aria-label={`${org.status === 'SUSPENDED' ? 'Activate' : 'Suspend'} ${org.name}`}
                           onClick={() => handleToggleSuspend(org)}
                           className={`p-1.5 rounded-lg transition-colors ${
                             org.status === 'SUSPENDED'
@@ -410,6 +418,8 @@ export default function SuperAdminOrganizations() {
                           <Power className="w-3.5 h-3.5" />
                         </button>
                         <button
+                          type="button"
+                          aria-label={`Delete ${org.name}`}
                           onClick={() => handleDelete(org.id)}
                           className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-500 transition-colors"
                           title="Delete"
@@ -427,116 +437,72 @@ export default function SuperAdminOrganizations() {
       </div>
 
       {/* Create / Edit Modal */}
-      {showModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-lg w-full shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
-              <h3 className="text-base font-bold text-neutral-900">
-                {modalType === 'create' ? 'Provision New Organization' : 'Edit Organization Settings'}
-              </h3>
-              <button onClick={() => setShowModal(false)} className="text-neutral-400 hover:text-neutral-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="space-y-3.5">
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                    Organization Name *
-                  </label>
-                  <input
-                    required
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g., Delhi Public School"
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                    Code *
-                  </label>
-                  <input
-                    required
-                    value={code}
-                    onChange={(e) => setCode(e.target.value)}
-                    placeholder="e.g., DPS-DELHI"
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs uppercase"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  Primary Admin Email
-                </label>
-                <input
-                  type="email"
-                  value={adminEmail}
-                  onChange={(e) => setAdminEmail(e.target.value)}
-                  placeholder="admin@school.edu"
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                    Contact Phone
-                  </label>
-                  <input
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+91 98765 43210"
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                  />
-                </div>
-                <div>
-                  <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                    Contact Email
-                  </label>
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="contact@school.edu"
-                    className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  Address
-                </label>
-                <input
-                  value={address}
-                  onChange={(e) => setAddress(e.target.value)}
-                  placeholder="Institutional campus address..."
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                />
-              </div>
-
-              <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100">
-                <button
-                  type="button"
-                  onClick={() => setShowModal(false)}
-                  className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold text-neutral-600 hover:bg-neutral-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  className="px-4 py-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold"
-                >
-                  {modalType === 'create' ? 'Provision Tenant' : 'Save Changes'}
-                </button>
-              </div>
-            </form>
+      <Dialog
+        open={showModal}
+        onClose={() => setShowModal(false)}
+        title={modalType === 'create' ? 'Provision New Organization' : 'Edit Organization Settings'}
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setShowModal(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="org-form" variant="primary">
+              {modalType === 'create' ? 'Provision Tenant' : 'Save Changes'}
+            </Button>
+          </>
+        }
+      >
+        <form id="org-form" onSubmit={handleSubmit} className="space-y-3.5">
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Organization Name *"
+              required
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              placeholder="e.g., Delhi Public School"
+            />
+            <Input
+              label="Code *"
+              required
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              placeholder="e.g., DPS-DELHI"
+              className="uppercase"
+            />
           </div>
-        </div>
-      )}
+
+          <Input
+            label="Primary Admin Email"
+            type="email"
+            value={adminEmail}
+            onChange={(e) => setAdminEmail(e.target.value)}
+            placeholder="admin@school.edu"
+          />
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Contact Phone"
+              value={phone}
+              onChange={(e) => setPhone(e.target.value)}
+              placeholder="+91 98765 43210"
+            />
+            <Input
+              label="Contact Email"
+              type="email"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="contact@school.edu"
+            />
+          </div>
+
+          <Input
+            label="Address"
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+            placeholder="Institutional campus address..."
+          />
+        </form>
+      </Dialog>
 
       {/* Users Slide-over Panel */}
       <AnimatePresence>
@@ -563,6 +529,8 @@ export default function SuperAdminOrganizations() {
                   <p className="text-xs text-neutral-400">Members & Role Directory</p>
                 </div>
                 <button
+                  type="button"
+                  aria-label="Close members panel"
                   onClick={() => setUsersPanel(null)}
                   className="p-1.5 rounded-lg hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
                 >
@@ -571,33 +539,36 @@ export default function SuperAdminOrganizations() {
               </div>
 
               <div className="p-4 border-b border-neutral-100 flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Search className="w-3.5 h-3.5 text-neutral-400 absolute left-3 top-1/2 -translate-y-1/2" />
-                  <input
-                    type="text"
+                <div className="flex-1 min-w-0">
+                  <Input
+                    type="search"
+                    aria-label="Search members"
+                    icon={<Search className="w-3.5 h-3.5" />}
                     placeholder="Search name or email..."
                     value={userSearch}
                     onChange={(e) => setUserSearch(e.target.value)}
-                    className="w-full pl-9 pr-3 py-1.5 bg-neutral-50 border border-neutral-200 rounded-lg text-xs"
                   />
                 </div>
-                <NativeSelect
-                  value={roleFilter}
-                  onChange={(e) => setRoleFilter(e.target.value)}
-                  className="px-2 py-1.5 bg-neutral-50 border border-neutral-200 rounded-lg text-xs font-bold"
-                >
-                  <option value="">All Roles</option>
-                  <option value="STUDENT">Students</option>
-                  <option value="FACULTY">Faculty</option>
-                  <option value="ADMIN">Admins</option>
-                </NativeSelect>
+                <div className="w-36 shrink-0">
+                  <Select
+                    aria-label="Filter by role"
+                    value={roleFilter}
+                    onChange={(e) => setRoleFilter(e.target.value)}
+                    options={[
+                      { value: '', label: 'All Roles' },
+                      { value: 'STUDENT', label: 'Students' },
+                      { value: 'FACULTY', label: 'Faculty' },
+                      { value: 'ADMIN', label: 'Admins' },
+                    ]}
+                  />
+                </div>
               </div>
 
               <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
                 {orgUsersLoading ? (
-                  <div className="p-8 text-center text-xs text-neutral-400">Loading members...</div>
+                  <LoadingState lines={5} />
                 ) : filteredUsers.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-neutral-400">No members found</div>
+                  <EmptyState icon={<Users className="w-8 h-8" />} title="No members found" />
                 ) : (
                   filteredUsers.map((u) => {
                     const meta = ROLE_META[u.role] || {
@@ -622,7 +593,7 @@ export default function SuperAdminOrganizations() {
                           </div>
                         </div>
 
-                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full border ${meta.bg} ${meta.color} shrink-0`}>
+                        <span className={`text-[11px] font-bold px-2 py-0.5 rounded-full border ${meta.bg} ${meta.color} shrink-0`}>
                           {meta.label}
                         </span>
                       </div>

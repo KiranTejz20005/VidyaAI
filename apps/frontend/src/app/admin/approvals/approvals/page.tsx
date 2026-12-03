@@ -38,6 +38,13 @@ import {
 } from '@/components/ui/sheet';
 import { cn } from '@/lib/utils';
 import Link from 'next/link';
+import {
+  Button as DSButton,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+} from '@/design-system';
 
 // ── Interfaces ──
 interface PaperQuestion {
@@ -106,7 +113,7 @@ function MetricBars({
       {values.map((val, idx) => (
         <span
           key={idx}
-          className="w-1.5 rounded-t-xs transition-all duration-300"
+          className="w-1.5 rounded-t-xs transition-[width,height] duration-300"
           style={{
             height: `${Math.max((val / max) * 100, 15)}%`,
             backgroundColor: color,
@@ -136,7 +143,7 @@ function MetricCard({
   color?: string;
 }) {
   return (
-    <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+    <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
       <div className="flex items-start justify-between gap-3">
         <h3 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
           {title}
@@ -179,6 +186,7 @@ export default function ApprovalsOverview() {
 
   const [approvals, setApprovals] = useState<PendingApproval[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<'ALL' | 'PENDING' | 'PUBLISHED' | 'REJECTED'>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedItem, setSelectedItem] = useState<PendingApproval | null>(null);
@@ -211,6 +219,7 @@ export default function ApprovalsOverview() {
   const fetchApprovals = async () => {
     try {
       setLoading(true);
+      setLoadError(null);
       const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
       const res = await api.get(`/admin/approvals${queryParams}`);
       if (res.data?.success) {
@@ -218,6 +227,7 @@ export default function ApprovalsOverview() {
       }
     } catch (err) {
       toast.error('Failed to load pending approvals');
+      setLoadError('Failed to load approvals. Please try again.');
       console.error(err);
     } finally {
       setLoading(false);
@@ -499,7 +509,7 @@ export default function ApprovalsOverview() {
               type="button"
               onClick={() => { setActiveTab('ALL'); setCurrentPage(1); }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'ALL'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -511,7 +521,7 @@ export default function ApprovalsOverview() {
               type="button"
               onClick={() => { setActiveTab('PENDING'); setCurrentPage(1); }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'PENDING'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -523,7 +533,7 @@ export default function ApprovalsOverview() {
               type="button"
               onClick={() => { setActiveTab('PUBLISHED'); setCurrentPage(1); }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'PUBLISHED'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -535,7 +545,7 @@ export default function ApprovalsOverview() {
               type="button"
               onClick={() => { setActiveTab('REJECTED'); setCurrentPage(1); }}
               className={cn(
-                'px-3 py-1 text-xs font-semibold rounded-lg transition-all',
+                'px-3 py-1 text-xs font-semibold rounded-lg transition',
                 activeTab === 'REJECTED'
                   ? 'bg-white text-neutral-900 shadow-2xs'
                   : 'text-neutral-500 hover:text-neutral-800'
@@ -546,35 +556,34 @@ export default function ApprovalsOverview() {
           </div>
 
           {/* Search Input */}
-          <div className="relative w-full sm:w-64">
-            <Search className="pointer-events-none absolute left-3 top-2.5 size-4 text-neutral-400" />
-            <input
+          <div className="w-full sm:w-64">
+            <Input
               type="text"
+              aria-label="Search approvals"
+              icon={<Search className="size-4" />}
               placeholder="Search assessment or faculty..."
               value={searchQuery}
               onChange={(e) => { setSearchQuery(e.target.value); setCurrentPage(1); }}
-              className="h-9 w-full rounded-xl border border-neutral-200 bg-white pl-9 pr-3 text-xs font-medium text-neutral-800 placeholder-neutral-400 shadow-2xs focus:border-neutral-400 focus:outline-hidden"
             />
           </div>
         </div>
 
         {/* Table Body */}
         {loading ? (
-          <div className="flex flex-1 items-center justify-center py-20 min-h-[500px]">
-            <div className="flex flex-col items-center gap-2.5">
-              <Loader2 size={32} className="animate-spin text-neutral-800" />
-              <span className="text-neutral-500 text-xs font-medium">Loading approval records...</span>
-            </div>
+          <div className="flex-1 p-5 min-h-[500px]">
+            <LoadingState lines={8} />
+          </div>
+        ) : loadError ? (
+          <div className="flex flex-1 items-center justify-center min-h-[500px]">
+            <ErrorState message={loadError} onRetry={() => fetchApprovals()} />
           </div>
         ) : filteredApprovals.length === 0 ? (
-          <div className="flex flex-1 flex-col items-center justify-center py-20 px-6 text-center min-h-[500px]">
-            <div className="size-12 rounded-full bg-neutral-100 text-neutral-400 flex items-center justify-center mx-auto mb-3">
-              <CheckCircle2 className="size-6 text-neutral-400" />
-            </div>
-            <h3 className="text-sm font-bold text-neutral-900">All caught up!</h3>
-            <p className="text-xs text-neutral-500 mt-1 max-w-sm mx-auto">
-              There are no {activeTab !== 'ALL' ? activeTab.toLowerCase() : ''} approvals in the queue right now.
-            </p>
+          <div className="flex flex-1 items-center justify-center min-h-[500px]">
+            <EmptyState
+              icon={<CheckCircle2 className="size-8" />}
+              title="All caught up!"
+              description={`There are no ${activeTab !== 'ALL' ? activeTab.toLowerCase() + ' ' : ''}approvals in the queue right now.`}
+            />
           </div>
         ) : (
           <div className="overflow-x-auto flex-1 flex flex-col justify-between min-h-[520px]">
@@ -632,13 +641,13 @@ export default function ApprovalsOverview() {
                       <td className="px-4 py-2.5">
                         <div className="flex items-center gap-2.5 min-w-0">
                           <Avatar className="size-7 rounded-lg border border-neutral-200 shadow-2xs">
-                            <AvatarFallback className="text-[10px] font-bold bg-neutral-100 text-neutral-700">
+                            <AvatarFallback className="text-[11px] font-bold bg-neutral-100 text-neutral-700">
                               {initials}
                             </AvatarFallback>
                           </Avatar>
                           <div className="min-w-0">
                             <p className="text-xs font-bold text-neutral-800 truncate">{author}</p>
-                            <p className="text-[10px] text-neutral-400 truncate">
+                            <p className="text-[11px] text-neutral-400 truncate">
                               {item.createdBy?.email || 'Teacher'}
                             </p>
                           </div>
@@ -648,7 +657,7 @@ export default function ApprovalsOverview() {
                       {/* Date */}
                       <td className="px-4 py-2.5">
                         <p className="text-xs font-medium text-neutral-800">{formattedDate}</p>
-                        <p className="text-[10px] text-neutral-400 mt-0.5">{formattedTime}</p>
+                        <p className="text-[11px] text-neutral-400 mt-0.5">{formattedTime}</p>
                       </td>
 
                       {/* Status */}
@@ -667,6 +676,7 @@ export default function ApprovalsOverview() {
                             onClick={() => setSelectedItem(item)}
                             className="size-8 rounded-lg p-1 text-neutral-400 hover:text-neutral-800 hover:bg-neutral-100 transition-colors flex items-center justify-center"
                             title="View Details"
+                            aria-label="View Details"
                           >
                             <Eye className="size-4" />
                           </button>
@@ -933,7 +943,7 @@ export default function ApprovalsOverview() {
                       {Object.keys(typeMap).length > 0 && (
                         <div className="flex flex-wrap gap-1.5">
                           {Object.entries(typeMap).map(([type, count]) => (
-                            <span key={type} className="inline-flex items-center gap-1 rounded-full bg-sky-50 border border-sky-100 px-2 py-0.5 text-[10px] font-semibold text-sky-700">
+                            <span key={type} className="inline-flex items-center gap-1 rounded-full bg-sky-50 border border-sky-100 px-2 py-0.5 text-[11px] font-semibold text-sky-700">
                               {type.replace(/_/g, ' ')}: {count}Q
                             </span>
                           ))}
@@ -968,19 +978,15 @@ export default function ApprovalsOverview() {
                     <div className="space-y-3">
                       <div className="flex items-center justify-between">
                         <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-500">Question Paper Preview</h4>
-                        <button
-                          type="button"
-                          disabled={pdfLoading}
+                        <DSButton
+                          variant="secondary"
+                          size="sm"
+                          loading={pdfLoading}
+                          icon={<ExternalLink className="size-3" />}
                           onClick={() => handleViewPdf(selectedItem.id)}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-neutral-200 bg-white px-2.5 py-1 text-xs font-semibold text-neutral-700 shadow-2xs hover:bg-neutral-50 hover:text-neutral-900 transition-colors disabled:opacity-50 cursor-pointer"
                         >
-                          {pdfLoading ? (
-                            <Loader2 className="size-3 animate-spin text-neutral-500" />
-                          ) : (
-                            <ExternalLink className="size-3 text-neutral-500" />
-                          )}
-                          <span>PDF</span>
-                        </button>
+                          PDF
+                        </DSButton>
                       </div>
 
                       {paper.sections.map((section: PaperSection, si: number) => (
@@ -989,12 +995,12 @@ export default function ApprovalsOverview() {
                             <span className="text-xs font-bold text-white tracking-wide">
                               {section.title || `Section ${si + 1}`}
                             </span>
-                            <span className="text-[10px] font-semibold text-neutral-400">
+                            <span className="text-[11px] font-semibold text-neutral-400">
                               {section.questions?.length ?? 0} Questions
                             </span>
                           </div>
                           {section.instructions && (
-                            <div className="bg-amber-50 border-b border-amber-100 px-4 py-2 text-[10px] text-amber-800 font-medium leading-relaxed">
+                            <div className="bg-amber-50 border-b border-amber-100 px-4 py-2 text-[11px] text-amber-800 font-medium leading-relaxed">
                               {section.instructions}
                             </div>
                           )}
@@ -1012,9 +1018,9 @@ export default function ApprovalsOverview() {
                                       {q.question}
                                     </p>
                                     <div className="flex items-center gap-1.5 shrink-0">
-                                      <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[10px] font-bold text-neutral-600">{q.marks}M</span>
+                                      <span className="rounded-full bg-neutral-100 px-1.5 py-0.5 text-[11px] font-bold text-neutral-600">{q.marks}M</span>
                                       {q.difficulty && (
-                                        <span className={`rounded-full px-1.5 py-0.5 text-[10px] font-semibold ${
+                                        <span className={`rounded-full px-1.5 py-0.5 text-[11px] font-semibold ${
                                           String(q.difficulty).toUpperCase() === 'HARD' ? 'bg-red-50 text-red-600'
                                           : String(q.difficulty).toUpperCase() === 'MEDIUM' ? 'bg-amber-50 text-amber-600'
                                           : 'bg-emerald-50 text-emerald-600'}`}>
@@ -1049,12 +1055,12 @@ export default function ApprovalsOverview() {
                                   )}
                                   {!q.options?.length && ansText && (
                                     <div className="rounded-lg bg-emerald-50 border border-emerald-100 px-3 py-2 pl-5">
-                                      <p className="text-[10px] font-bold text-emerald-600 mb-0.5">Answer</p>
+                                      <p className="text-[11px] font-bold text-emerald-600 mb-0.5">Answer</p>
                                       <p className="text-[11px] text-emerald-800 leading-snug">{String(ansText)}</p>
                                     </div>
                                   )}
                                   {q.hint && (
-                                    <p className="pl-5 text-[10px] text-neutral-400 italic">Hint: {String(q.hint)}</p>
+                                    <p className="pl-5 text-[11px] text-neutral-400 italic">Hint: {String(q.hint)}</p>
                                   )}
                                 </div>
                               );

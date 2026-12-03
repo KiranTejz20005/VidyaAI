@@ -1,4 +1,5 @@
 'use client';
+import { isAuthFlowRoute, isMarketingRoute, isOpenRoute } from '@/lib/public-routes';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { usePathname, useRouter } from 'next/navigation';
@@ -21,6 +22,7 @@ import { RouteTransition } from './RouteTransition';
 import { canAccessRoute } from '@/config/route-permissions';
 import { useSystemStore } from '@/store/system.store';
 import { AlertTriangle } from 'lucide-react';
+import { ConfirmProvider } from '@/design-system/ConfirmDialog';
 import { ForcePasswordResetGate } from '@/components/auth/ForcePasswordResetGate';
 
 const loaderMessages = [
@@ -122,7 +124,7 @@ function FullScreenLoader({ isLoading }: { isLoading: boolean }) {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+function AppShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const { user, isAuthenticated, isLoading, initialize, passwordResetRequired } = useAuthStore();
@@ -143,9 +145,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (isLoading) return;
 
-    const publicPages = ['/', '/careers', '/contact', '/privacy', '/terms', '/cookie-policy', '/acceptable-use'];
-    if (publicPages.includes(pathname)) return; // Never redirect from landing and public pages
-    const isPublicPath = pathname === '/login' || pathname === '/register' || pathname === '/accept-invite';
+    if (isMarketingRoute(pathname)) return; // Never redirect from landing and public pages
+    const isPublicPath = isAuthFlowRoute(pathname);
     const isAuthPage = pathname === '/login' || pathname === '/register';
     const isOnboardingPage = pathname === '/onboarding';
 
@@ -180,8 +181,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     }
   }, [isAuthenticated, isLoading, user, pathname, router]);
 
-  const publicPagesList = ['/', '/login', '/register', '/accept-invite', '/forgot-password', '/careers', '/contact', '/privacy', '/terms', '/cookie-policy', '/acceptable-use'];
-  const isPublicPage = publicPagesList.includes(pathname);
+  const isPublicPage = isOpenRoute(pathname);
   const isRedirectingToLogin = !isLoading && !isAuthenticated && !isPublicPage && pathname !== '/onboarding';
 
   if ((isLoading || isRedirectingToLogin) && !isPublicPage) {
@@ -191,20 +191,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     // So we just let the code fall through.
   }
 
-  const chromeExcludedPages = [
-    '/',
-    '/login',
-    '/register',
-    '/accept-invite',
-    '/onboarding',
-    '/careers',
-    '/contact',
-    '/privacy',
-    '/terms',
-    '/cookie-policy',
-    '/acceptable-use'
-  ];
-  const isChromeExcluded = chromeExcludedPages.includes(pathname);
+  // Open routes bring their own header/footer, so they never get the dashboard chrome.
+  const isChromeExcluded = isOpenRoute(pathname) || pathname === '/onboarding';
 
   const mustResetPassword =
     isAuthenticated && (passwordResetRequired || user?.forcePasswordReset === true);
@@ -236,7 +224,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 border: '1px solid #374151',
                 borderRadius: '12px',
                 fontSize: '14px',
-                fontFamily: 'ui-sans-serif, system-ui',
+                fontFamily: 'var(--font-sans)',
               },
               success: { iconTheme: { primary: '#10b981', secondary: '#fff' } },
               error: { iconTheme: { primary: '#EF4444', secondary: '#fff' } },
@@ -317,7 +305,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 border: '1px solid #E5E7EB',
                 borderRadius: '12px',
                 fontSize: '14px',
-                fontFamily: 'ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Helvetica, Arial, sans-serif',
+                fontFamily: 'var(--font-sans)',
                 boxShadow: '0 4px 16px rgba(0,0,0,0.08)',
               },
               success: { iconTheme: { primary: '#10b981', secondary: '#fff' } },
@@ -327,5 +315,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         </ClientOnly>
       </div>
     </>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  return (
+    <ConfirmProvider>
+      <AppShellInner>{children}</AppShellInner>
+    </ConfirmProvider>
   );
 }

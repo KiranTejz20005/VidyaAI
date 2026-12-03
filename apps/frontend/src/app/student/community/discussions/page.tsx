@@ -1,12 +1,13 @@
 'use client';
-import { NativeSelect } from '@/components/ui/native-select';
 
 
 import React, { useEffect, useState, FormEvent } from 'react';
 import { api } from '@/lib/api';
-import { ChevronUp, ChevronDown, MessageCircle, Share2, Bookmark, Plus, X, MoreVertical, Trash, Edit, CheckCircle } from 'lucide-react';
+import { ChevronUp, ChevronDown, MessageCircle, Share2, Bookmark, Plus, MoreVertical, Trash, Edit, CheckCircle } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuthStore } from '@/store/auth.store';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button, Input, Select, Dialog, EmptyState, LoadingState } from '@/design-system';
 
 type Post = {
   id: string;
@@ -49,10 +50,13 @@ const actionBtn: React.CSSProperties = {
   display: 'flex', alignItems: 'center', gap: 5,
   background: 'none', border: 'none', cursor: 'pointer',
   color: '#64748b', fontSize: 12, fontWeight: 700, padding: '4px 8px',
-  borderRadius: 8, transition: 'background .15s',
+  borderRadius: 8, transition: 'background-color .15s',
 };
 
+const textareaStyle: React.CSSProperties = { borderRadius: 'var(--radius-md)', border: '1px solid var(--border)', padding: '10px 14px', fontSize: 'var(--text-base)', color: 'var(--text-primary)', background: 'var(--bg-card)', width: '100%', boxSizing: 'border-box' as const, fontFamily: 'inherit', resize: 'vertical' as const };
+
 function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
+  const askConfirm = useConfirm();
   const { user } = useAuthStore();
   const [votes, setVotes] = useState(post.likesCount ?? 0);
   const [voted, setVoted] = useState<'up' | 'down' | null>(null);
@@ -130,7 +134,7 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
   };
 
   const handleDelete = async () => {
-    if (!confirm('Are you sure you want to delete this discussion?')) return;
+    if (!(await askConfirm({ message: 'Are you sure you want to delete this discussion?', danger: true }))) return;
     try {
       await api.delete(`/community/posts/${post.id}`);
       toast.success('Discussion deleted');
@@ -169,11 +173,11 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
     <article style={{ display: 'flex', flexDirection: 'column', background: '#fff', borderRadius: 20, border: '1px solid #e2e8f0', boxShadow: '0 2px 8px rgba(0,0,0,0.04)', overflow: 'hidden', marginBottom: 16 }}>
       <div style={{ display: 'flex' }}>
         <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'flex-start', gap: 2, padding: '20px 12px 20px 16px', borderRight: '1px solid #e2e8f0', background: '#f8fafc', minWidth: 56 }}>
-          <button onClick={() => castVote('up')} style={{ background: voted === 'up' ? '#2563eb' : 'transparent', border: `1px solid ${voted === 'up' ? '#2563eb' : '#e2e8f0'}`, borderRadius: 8, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: voted === 'up' ? '#fff' : '#64748b', transition: 'all .15s' }}>
+          <button type="button" aria-label="Upvote" aria-pressed={voted === 'up'} onClick={() => castVote('up')} style={{ background: voted === 'up' ? '#2563eb' : 'transparent', border: `1px solid ${voted === 'up' ? '#2563eb' : '#e2e8f0'}`, borderRadius: 8, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: voted === 'up' ? '#fff' : '#64748b', transition: 'background-color .15s, border-color .15s, color .15s' }}>
             <ChevronUp size={16} />
           </button>
           <span style={{ fontWeight: 800, fontSize: 15, color: '#0f172a', lineHeight: 1, padding: '4px 0' }}>{votes}</span>
-          <button onClick={() => castVote('down')} style={{ background: voted === 'down' ? '#64748b' : 'transparent', border: `1px solid ${voted === 'down' ? '#64748b' : '#e2e8f0'}`, borderRadius: 8, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: voted === 'down' ? '#fff' : '#64748b', transition: 'all .15s' }}>
+          <button type="button" aria-label="Downvote" aria-pressed={voted === 'down'} onClick={() => castVote('down')} style={{ background: voted === 'down' ? '#64748b' : 'transparent', border: `1px solid ${voted === 'down' ? '#64748b' : '#e2e8f0'}`, borderRadius: 8, width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', color: voted === 'down' ? '#fff' : '#64748b', transition: 'background-color .15s, border-color .15s, color .15s' }}>
             <ChevronDown size={16} />
           </button>
         </div>
@@ -189,7 +193,7 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
             
             {isAuthor && (
               <div style={{ position: 'relative' }}>
-                <button onClick={() => setShowOptions(!showOptions)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: 4, borderRadius: 8 }}>
+                <button type="button" aria-label="Post options" aria-expanded={showOptions} onClick={() => setShowOptions(!showOptions)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-secondary)', padding: 4, borderRadius: 8 }}>
                   <MoreVertical size={16} />
                 </button>
                 {showOptions && (
@@ -205,11 +209,11 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
           
           {isEditing ? (
             <div style={{ marginBottom: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {post.title !== undefined && <input value={editTitle} onChange={e => setEditTitle(e.target.value)} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 14, fontWeight: 700 }} placeholder="Title" />}
-              <textarea value={editContent} onChange={e => setEditContent(e.target.value)} rows={4} style={{ padding: '8px 12px', borderRadius: 8, border: '1px solid #e2e8f0', fontSize: 13, resize: 'vertical' as const, fontFamily: 'inherit' }} placeholder="Content" />
+              {post.title !== undefined && <Input aria-label="Title" value={editTitle} onChange={e => setEditTitle(e.target.value)} placeholder="Title" />}
+              <textarea aria-label="Content" value={editContent} onChange={e => setEditContent(e.target.value)} rows={4} style={textareaStyle} placeholder="Content" />
               <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
-                <button onClick={() => setIsEditing(false)} style={{ padding: '6px 12px', background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#64748b' }}>Cancel</button>
-                <button onClick={handleEdit} disabled={submittingEdit || !editContent.trim()} style={{ padding: '6px 12px', background: '#2563eb', border: 'none', borderRadius: 6, cursor: 'pointer', fontSize: 13, fontWeight: 600, color: '#fff', opacity: (submittingEdit || !editContent.trim()) ? 0.5 : 1 }}>{submittingEdit ? 'Saving...' : 'Save'}</button>
+                <Button variant="ghost" size="sm" onClick={() => setIsEditing(false)}>Cancel</Button>
+                <Button size="sm" onClick={handleEdit} loading={submittingEdit} disabled={!editContent.trim()}>{submittingEdit ? 'Saving...' : 'Save'}</Button>
               </div>
             </div>
           ) : (
@@ -226,9 +230,9 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
           
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap' as const, gap: 8 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <button style={actionBtn} onClick={handleToggleComments}><MessageCircle size={14} /><span>{post.commentsCount ?? 0} replies</span></button>
-              <button style={actionBtn} onClick={handleShare}><Share2 size={14} /><span>Share</span></button>
-              <button onClick={handleSave} style={{ ...actionBtn, color: saved ? '#2563eb' : '#64748b' }}><Bookmark size={14} fill={saved ? '#2563eb' : 'none'} /><span>Save</span></button>
+              <button type="button" style={actionBtn} onClick={handleToggleComments}><MessageCircle size={14} /><span>{post.commentsCount ?? 0} replies</span></button>
+              <button type="button" style={actionBtn} onClick={handleShare}><Share2 size={14} /><span>Share</span></button>
+              <button type="button" aria-pressed={saved} onClick={handleSave} style={{ ...actionBtn, color: saved ? '#2563eb' : '#64748b' }}><Bookmark size={14} fill={saved ? '#2563eb' : 'none'} /><span>Save</span></button>
             </div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' as const }}>
               {tags.map(tag => <span key={tag} style={{ background: '#eff6ff', color: '#2563eb', borderRadius: 100, padding: '3px 10px', fontSize: 11, fontWeight: 700 }}>{tag}</span>)}
@@ -258,15 +262,17 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
             )}
           </div>
           <form onSubmit={submitComment} style={{ display: 'flex', gap: 8 }}>
-            <input 
-              value={newComment}
-              onChange={e => setNewComment(e.target.value)}
-              placeholder="Write a reply..."
-              style={{ flex: 1, height: 36, borderRadius: 18, border: '1px solid #e2e8f0', padding: '0 16px', fontSize: 13, outline: 'none' }}
-            />
-            <button type="submit" disabled={submittingComment || !newComment.trim()} style={{ background: '#2563eb', color: '#fff', border: 'none', borderRadius: 18, padding: '0 16px', fontSize: 13, fontWeight: 700, cursor: 'pointer', opacity: (!newComment.trim() || submittingComment) ? 0.5 : 1 }}>
+            <div style={{ flex: 1 }}>
+              <Input
+                aria-label="Write a reply"
+                value={newComment}
+                onChange={e => setNewComment(e.target.value)}
+                placeholder="Write a reply..."
+              />
+            </div>
+            <Button type="submit" loading={submittingComment} disabled={!newComment.trim()}>
               Reply
-            </button>
+            </Button>
           </form>
         </div>
       )}
@@ -275,9 +281,7 @@ function PostCard({ post, onUpdate }: { post: Post, onUpdate: () => void }) {
 }
 
 const labelStyle: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6 };
-const labelText: React.CSSProperties = { fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: '#64748b' };
-const inputStyle: React.CSSProperties = { height: 44, borderRadius: 12, border: '1px solid #e2e8f0', padding: '0 14px', fontSize: 13, fontWeight: 500, color: '#0f172a', outline: 'none', background: '#fff', width: '100%', boxSizing: 'border-box' as const, fontFamily: 'inherit' };
-const btnBase: React.CSSProperties = { height: 40, borderRadius: 10, border: 'none', cursor: 'pointer', padding: '0 20px', fontSize: 13, fontWeight: 700, transition: 'all .15s' };
+const labelText: React.CSSProperties = { fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' };
 
 function CreateDiscussionModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
   const [title, setTitle] = useState('');
@@ -302,27 +306,27 @@ function CreateDiscussionModal({ onClose, onCreated }: { onClose: () => void; on
   };
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)', padding: 16 }}>
-      <form onSubmit={submit} style={{ background: '#fff', borderRadius: 24, width: '100%', maxWidth: 560, boxShadow: '0 24px 48px rgba(0,0,0,0.15)', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 24px', borderBottom: '1px solid #e2e8f0' }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0f172a' }}>Start a Discussion</h2>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', borderRadius: 8, padding: 6, color: '#64748b' }}><X size={20} /></button>
+    <Dialog
+      open
+      onClose={onClose}
+      title="Start a Discussion"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="create-discussion-form" loading={submitting} disabled={!body.trim()}>{submitting ? 'Posting…' : 'Post Discussion'}</Button>
+        </>
+      }
+    >
+      <form id="create-discussion-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <Input label="Title" value={title} onChange={e => setTitle(e.target.value)} placeholder="What's on your mind?" />
+        <label style={labelStyle}><span style={labelText}>Body</span><textarea value={body} onChange={e => setBody(e.target.value)} required rows={4} style={textareaStyle} placeholder="Share your question, idea, or insight…" /></label>
+        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+          <Select label="Type" value={type} onChange={e => setType(e.target.value)} options={[{ value: 'DISCUSSION', label: 'Discussion' }, { value: 'PROJECT', label: 'Help Wanted' }, { value: 'ANNOUNCEMENT', label: 'Showcase' }]} />
+          <Select label="Visibility" value={vis} onChange={e => setVis(e.target.value)} options={[{ value: 'PUBLIC', label: 'Public' }, { value: 'ORG_ONLY', label: 'Org Only' }]} />
         </div>
-        <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <label style={labelStyle}><span style={labelText}>Title</span><input value={title} onChange={e => setTitle(e.target.value)} style={inputStyle} placeholder="What's on your mind?" /></label>
-          <label style={labelStyle}><span style={labelText}>Body</span><textarea value={body} onChange={e => setBody(e.target.value)} required rows={4} style={{ ...inputStyle, height: 'auto', padding: '10px 14px', resize: 'vertical' as const }} placeholder="Share your question, idea, or insight…" /></label>
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-            <label style={labelStyle}><span style={labelText}>Type</span><NativeSelect value={type} onChange={e => setType(e.target.value)} style={inputStyle}><option value="DISCUSSION">Discussion</option><option value="PROJECT">Help Wanted</option><option value="ANNOUNCEMENT">Showcase</option></NativeSelect></label>
-            <label style={labelStyle}><span style={labelText}>Visibility</span><NativeSelect value={vis} onChange={e => setVis(e.target.value)} style={inputStyle}><option value="PUBLIC">Public</option><option value="ORG_ONLY">Org Only</option></NativeSelect></label>
-          </div>
-          <label style={labelStyle}><span style={labelText}>Tags (comma-separated)</span><input value={tags} onChange={e => setTags(e.target.value)} style={inputStyle} placeholder="Computer Science, React" /></label>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 24px', borderTop: '1px solid #e2e8f0' }}>
-          <button type="button" onClick={onClose} style={{ ...btnBase, background: 'transparent', color: '#64748b' }}>Cancel</button>
-          <button type="submit" disabled={submitting || !body.trim()} style={{ ...btnBase, background: '#2563eb', color: '#fff', opacity: (submitting || !body.trim()) ? 0.5 : 1 }}>{submitting ? 'Posting…' : 'Post Discussion'}</button>
-        </div>
+        <Input label="Tags (comma-separated)" value={tags} onChange={e => setTags(e.target.value)} placeholder="Computer Science, React" />
       </form>
-    </div>
+    </Dialog>
   );
 }
 
@@ -358,25 +362,25 @@ export default function DiscussionsPage() {
             <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: '#0f172a' }}>Discussions</h1>
             <p style={{ margin: '6px 0 0', fontSize: 13, color: '#64748b', fontWeight: 500 }}>Exchange knowledge, ask for help, and collaborate with your peers.</p>
           </div>
-          <button onClick={() => setModalOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, background: '#2563eb', color: '#fff', border: 'none', borderRadius: 10, padding: '0 20px', height: 42, fontSize: 13, fontWeight: 700, cursor: 'pointer', boxShadow: '0 2px 8px rgba(37,99,235,0.3)', whiteSpace: 'nowrap' as const }}>
-            <Plus size={16} /> Start a Discussion
-          </button>
+          <Button onClick={() => setModalOpen(true)} icon={<Plus size={16} />}>
+            Start a Discussion
+          </Button>
         </div>
         <div style={{ display: 'flex', flexWrap: 'wrap' as const, gap: 8, marginBottom: 28 }}>
           {TOPIC_PILLS.map(topic => (
-            <button key={topic} onClick={() => setActiveTopic(topic)} style={{ borderRadius: 100, padding: '6px 18px', fontSize: 12, fontWeight: 700, cursor: 'pointer', border: activeTopic === topic ? 'none' : '1.5px solid #e2e8f0', background: activeTopic === topic ? '#2563eb' : 'transparent', color: activeTopic === topic ? '#fff' : '#64748b', transition: 'all .15s' }}>{topic}</button>
+            <button type="button" key={topic} aria-pressed={activeTopic === topic} onClick={() => setActiveTopic(topic)} style={{ borderRadius: 100, padding: '6px 18px', fontSize: 12, fontWeight: 700, cursor: 'pointer', border: activeTopic === topic ? 'none' : '1.5px solid #e2e8f0', background: activeTopic === topic ? '#2563eb' : 'transparent', color: activeTopic === topic ? '#fff' : '#64748b', transition: 'background-color .15s, border-color .15s, color .15s' }}>{topic}</button>
           ))}
         </div>
         {loading ? (
-          <div style={{ textAlign: 'center', padding: '60px 0', color: '#64748b', fontSize: 14, fontWeight: 500 }}>Loading discussions…</div>
+          <LoadingState lines={6} />
         ) : displayed.length === 0 ? (
-          <div style={{ textAlign: 'center', padding: '60px 0', color: '#64748b', fontSize: 14, fontWeight: 500 }}>No discussions yet. Be the first to start one!</div>
+          <EmptyState icon={<MessageCircle size={28} />} title="No discussions yet" description="Be the first to start one!" action={() => setModalOpen(true)} actionLabel="Start a Discussion" />
         ) : (
           <>
             {displayed.map(post => <PostCard key={post.id} post={post} onUpdate={fetchFeed} />)}
             {displayed.length < filtered.length && (
               <div style={{ textAlign: 'center', marginTop: 8 }}>
-                <button onClick={() => setPage(p => p + 1)} style={{ background: '#fff', border: '1.5px solid #e2e8f0', borderRadius: 10, padding: '10px 28px', fontSize: 13, fontWeight: 700, color: '#0f172a', cursor: 'pointer' }}>Load Older Discussions</button>
+                <Button variant="secondary" onClick={() => setPage(p => p + 1)}>Load Older Discussions</Button>
               </div>
             )}
           </>

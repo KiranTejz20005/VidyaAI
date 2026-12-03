@@ -5,6 +5,7 @@ import { useState, useEffect, useCallback } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, CheckCircle, AlertCircle, ImageOff, Check, X, Eye, History, Clock, Award } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button, AiThinking, useConfirm } from '@/design-system';
 import { apiClient } from '@/services/api.client';
 import { QuizGeneratorForm, type QuizFormData } from '@/components/generate/QuizGeneratorForm';
 import { QuizHistory } from '@/components/generate/QuizHistory';
@@ -95,6 +96,7 @@ export default function GeneratePage() {
   const [activeTab, setActiveTab] = useState<'generate' | 'history'>('generate');
   const [expandedHistoryId, setExpandedHistoryId] = useState<string | null>(null);
   const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({});
+  const confirm = useConfirm();
 
   // Convert API session to HistoryQuiz
   const mapSessionToHistory = (s: ApiQuizSession): HistoryQuiz => ({
@@ -229,11 +231,16 @@ export default function GeneratePage() {
     return () => clearInterval(timer);
   }, [activeQuiz?.id, activeQuiz?.isSubmitted]);
 
-  const handleSubmitQuiz = () => {
+  const handleSubmitQuiz = async () => {
     if (!activeQuiz) return;
     const unansweredCount = activeQuiz.questions.length - Object.keys(activeQuiz.attempts).length;
     if (unansweredCount > 0) {
-      if (!window.confirm(`You have ${unansweredCount} unanswered questions. Submit anyway?`)) {
+      const ok = await confirm({
+        title: 'Submit quiz?',
+        message: `You have ${unansweredCount} unanswered questions. Submit anyway?`,
+        confirmLabel: 'Submit',
+      });
+      if (!ok) {
         return;
       }
     }
@@ -366,7 +373,12 @@ export default function GeneratePage() {
   };
 
   const handleClearHistory = async () => {
-    if (!window.confirm('Are you sure you want to clear your quiz history?')) return;
+    const ok = await confirm({
+      title: 'Clear quiz history',
+      message: 'Are you sure you want to clear your quiz history?',
+      confirmLabel: 'Clear history',
+    });
+    if (!ok) return;
     try {
       await apiClient.delete('/generate/history');
       setHistory([]);
@@ -452,6 +464,12 @@ export default function GeneratePage() {
             />
           )}
 
+          {loading && (
+            <div style={{ display: 'flex', justifyContent: 'center', marginBottom: 16 }}>
+              <AiThinking label="Generating quiz questions" />
+            </div>
+          )}
+
           {generationError && (
             <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="card" style={{ background: '#FEF2F2', borderColor: '#FECACA', marginBottom: 16 }}>
               <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
@@ -494,14 +512,14 @@ export default function GeneratePage() {
                       <Clock size={16} className={activeQuiz.timeRemainingSeconds < 30 ? 'animate-pulse' : ''} />
                       <span>{formatTime(activeQuiz.timeRemainingSeconds)}</span>
                     </div>
-                    <button 
-                      type="button" 
-                      onClick={handleSubmitQuiz} 
-                      className="btn btn-dark btn-pill" 
-                      style={{ padding: '8px 20px', fontSize: 13, fontWeight: 700 }}
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      onClick={() => void handleSubmitQuiz()}
+                      style={{ borderRadius: 'var(--radius-full, 999px)', fontWeight: 700 }}
                     >
                       Submit Quiz
-                    </button>
+                    </Button>
                   </div>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
@@ -636,7 +654,7 @@ export default function GeneratePage() {
                                   fontSize: 13,
                                   color: optionColor,
                                   cursor: activeQuiz.isSubmitted ? 'default' : 'pointer',
-                                  transition: 'all 0.2s ease',
+                                  transition: 'transform 0.2s ease',
                                   fontWeight: isThisSelected || (activeQuiz.isSubmitted && isThisCorrect) ? 600 : 400,
                                 }}
                                 className={!activeQuiz.isSubmitted ? 'generate-option-btn' : ''}
@@ -670,7 +688,6 @@ export default function GeneratePage() {
                                   color: isRevealed ? '#065F46' : '#4b5563',
                                   cursor: 'pointer',
                                   userSelect: 'none',
-                                  transition: 'all 0.2s ease',
                                 }}
                                 title={isRevealed ? '' : 'Click to reveal answer'}
                               >
@@ -727,6 +744,13 @@ export default function GeneratePage() {
         }
         .generate-option-btn:active {
           transform: translateY(0);
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .generate-option-btn,
+          .generate-option-btn:hover {
+            transition: none !important;
+            transform: none !important;
+          }
         }
       `}</style>
     </div>

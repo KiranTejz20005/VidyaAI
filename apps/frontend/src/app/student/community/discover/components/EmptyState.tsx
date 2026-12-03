@@ -22,7 +22,7 @@ export function EmptyState({ onClearFilters, message, hasFiltersActive = true }:
       {hasFiltersActive && (
         <button
           onClick={onClearFilters}
-          className="px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs rounded-xl shadow-sm hover:shadow transition-all duration-200 cursor-pointer flex items-center gap-2 active:scale-95"
+          className="px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 text-white font-bold text-xs rounded-xl shadow-sm hover:shadow transition duration-200 cursor-pointer flex items-center gap-2 active:scale-95"
         >
           <RefreshCw className="w-3.5 h-3.5" />
           <span>Reset Search & Filters</span>

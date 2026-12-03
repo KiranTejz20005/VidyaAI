@@ -1,5 +1,6 @@
 'use client';
 
+import { AiThinking } from '@/design-system/AiThinking';
 import { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import Link from 'next/link';
@@ -26,6 +27,7 @@ import { useAssignments } from '@/hooks/useAssignments';
 import { deleteAssignment as deleteAssignmentRequest } from '@/services/assignment.service';
 import { api } from '@/lib/api';
 import type { Assignment } from '@/types/assignment.types';
+import { useConfirm } from '@/design-system/ConfirmDialog';
 
 function StatusBadge({ status }: { status: Assignment['status'] }) {
   const config: Record<string, { cls: string; label: string }> = {
@@ -165,8 +167,7 @@ function AssignmentCard({
 
       {isLive && (
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 10, fontSize: 'var(--text-sm)', color: 'var(--brand)', fontWeight: 600 }}>
-          <Loader2 size={12} className="animate-spin" aria-hidden="true" />
-          Generating paper...
+          <AiThinking label="Generating paper..." />
         </div>
       )}
     </motion.div>
@@ -218,6 +219,7 @@ function EmptyState({ isFiltered, assignmentsCount }: { isFiltered: boolean; ass
 }
 
 export default function PapersPage() {
+  const askConfirm = useConfirm();
   const [statusFilter, setStatusFilter] = useState('All');
   const [filterOpen, setFilterOpen] = useState(false);
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
@@ -257,7 +259,7 @@ export default function PapersPage() {
   };
 
   const handleDelete = async (assignmentId: string) => {
-    if (!window.confirm('Delete this assignment? This action cannot be undone.')) return;
+    if (!(await askConfirm({ message: 'Delete this assignment? This action cannot be undone.', danger: true }))) return;
     try {
       setDeletingId(assignmentId);
       await deleteAssignmentRequest(assignmentId);

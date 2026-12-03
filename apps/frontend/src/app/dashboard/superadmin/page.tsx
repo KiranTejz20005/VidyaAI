@@ -1,10 +1,10 @@
 'use client';
-import { NativeSelect } from '@/components/ui/native-select';
 
-
+import { useState } from 'react';
 import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
+import { Select } from '@/design-system/Select';
 import { MetricCard } from '@/design-system/MetricCard';
 import { Building2, DollarSign, Activity, Zap, CheckCircle2, ShieldAlert, Key } from 'lucide-react';
 import toast from 'react-hot-toast';
@@ -17,6 +17,9 @@ const TENANTS = [
 ];
 
 export default function SuperAdminDashboard() {
+  const [tierFilter, setTierFilter] = useState('all');
+  const visibleTenants = tierFilter === 'all' ? TENANTS : TENANTS.filter((t) => t.tier === tierFilter);
+
   const handleProvisionTenant = () => {
     toast.success('Triggering multi-tenant automated onboarding pipeline...');
   };
@@ -29,8 +32,8 @@ export default function SuperAdminDashboard() {
           subtitle="Manage multi-campus organizations, subscriptions, billing, and platform compute limits."
         />
         <div style={{ display: 'flex', gap: 12 }}>
-           <Button variant="outline"><Key size={16} style={{ marginRight: 8 }} /> Master API Keys</Button>
-           <Button variant="primary" onClick={handleProvisionTenant}><Building2 size={16} style={{ marginRight: 8 }} /> Provision New Tenant</Button>
+           <Button variant="outline" icon={<Key size={16} />}>Master API Keys</Button>
+           <Button variant="primary" icon={<Building2 size={16} />} onClick={handleProvisionTenant}>Provision New Tenant</Button>
         </div>
       </div>
 
@@ -48,12 +51,19 @@ export default function SuperAdminDashboard() {
         <Card padding="24px">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
             <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: 0 }}>Institution Subscriptions</h3>
-            <div style={{ display: 'flex', gap: 8 }}>
-              <NativeSelect style={{ padding: '4px 12px', borderRadius: 4, border: '1px solid var(--border)' }}>
-                <option>All Tiers</option>
-                <option>Enterprise</option>
-                <option>Professional</option>
-              </NativeSelect>
+            <div style={{ display: 'flex', gap: 8, minWidth: 180 }}>
+              <Select
+                aria-label="Filter by tier"
+                value={tierFilter}
+                onChange={(e) => setTierFilter(e.target.value)}
+                options={[
+                  { value: 'all', label: 'All Tiers' },
+                  { value: 'Enterprise', label: 'Enterprise' },
+                  { value: 'Professional', label: 'Professional' },
+                  { value: 'Starter', label: 'Starter' },
+                  { value: 'Trial', label: 'Trial' },
+                ]}
+              />
             </div>
           </div>
           
@@ -70,7 +80,7 @@ export default function SuperAdminDashboard() {
                 </tr>
               </thead>
               <tbody>
-                {TENANTS.map(tenant => (
+                {visibleTenants.map(tenant => (
                   <tr key={tenant.id} style={{ borderBottom: '1px solid var(--border-subtle)' }}>
                     <td style={{ padding: '16px', fontWeight: 600 }}>{tenant.name}</td>
                     <td style={{ padding: '16px' }}>

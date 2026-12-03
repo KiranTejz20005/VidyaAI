@@ -3,6 +3,7 @@
 import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
+import { Input } from '@/design-system/Input';
 import { Wrench, Network, TerminalSquare, BrainCircuit, Search, Database, RefreshCw } from 'lucide-react';
 
 const REGISTERED_TOOLS = [
@@ -26,7 +27,7 @@ export default function AIControlCenter() {
           title="AI Control Center (MCP)"
           subtitle="Manage the Model Context Protocol server, dynamic tool registries, and prompt versioning."
         />
-        <Button variant="outline"><RefreshCw size={16} style={{ marginRight: 8 }} /> Restart MCP Server</Button>
+        <Button variant="outline" icon={<RefreshCw size={16} />}>Restart MCP Server</Button>
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 3fr', gap: 24 }}>
@@ -72,13 +73,17 @@ export default function AIControlCenter() {
               <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
                 <Wrench size={20} color="var(--text-primary)" /> Dynamic Tool Registry
               </h3>
-              <div style={{ position: 'relative', width: 250 }}>
-                <Search size={16} color="var(--text-muted)" style={{ position: 'absolute', left: 12, top: 8 }} />
-                <input placeholder="Search registered tools..." style={{ width: '100%', padding: '6px 12px 6px 36px', border: '1px solid var(--border)', borderRadius: 6, fontSize: 'var(--text-sm)' }} />
+              <div style={{ width: 250 }}>
+                <Input
+                  type="search"
+                  aria-label="Search registered tools"
+                  icon={<Search size={16} />}
+                  placeholder="Search registered tools..."
+                />
               </div>
             </div>
 
-            <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-sm)' }}>
+            <div style={{ overflowX: 'auto' }}><table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'var(--text-sm)' }}>
               <thead>
                 <tr style={{ borderBottom: '1px solid var(--border-subtle)', color: 'var(--text-secondary)', textAlign: 'left' }}>
                   <th style={{ padding: '12px 0', fontWeight: 600 }}>Tool Capability</th>
@@ -101,7 +106,7 @@ export default function AIControlCenter() {
                   </tr>
                 ))}
               </tbody>
-            </table>
+            </table></div>
           </Card>
 
           <Card padding="24px">

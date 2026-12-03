@@ -20,7 +20,7 @@ export default function AIWorkflowDesignerPage() {
         />
         <div style={{ display: 'flex', gap: 12 }}>
            <Button variant="outline">Save Template</Button>
-           <Button variant="primary" onClick={handleExecuteWorkflow}><Play size={16} style={{ marginRight: 8 }} /> Test Workflow</Button>
+           <Button variant="primary" icon={<Play size={16} />} onClick={handleExecuteWorkflow}>Test Workflow</Button>
         </div>
       </div>
 

@@ -5,10 +5,12 @@ import { api } from '@/lib/api';
 import { useParams, useRouter } from 'next/navigation';
 import {
   Building2, Users, BookOpen, GraduationCap, FileText, Edit3, Power, Trash2,
-  ShieldCheck, Mail, Phone, MapPin, Calendar, CreditCard, ChevronLeft, X
+  ShieldCheck, Mail, Phone, MapPin, Calendar, CreditCard, ChevronLeft
 } from 'lucide-react';
 import Link from 'next/link';
 import toast from 'react-hot-toast';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button, Dialog, EmptyState, Input, LoadingState } from '@/design-system';
 
 interface OrgDetail {
   id: string;
@@ -44,6 +46,7 @@ interface OrgStats {
 type Tab = 'overview' | 'users' | 'departments' | 'classes' | 'subscriptions';
 
 export default function OrganizationDetail() {
+  const askConfirm = useConfirm();
   const params = useParams();
   const router = useRouter();
   const id = params.id as string;
@@ -103,7 +106,7 @@ export default function OrganizationDetail() {
   const handleSuspend = async () => {
     if (!org) return;
     const isSuspended = org.status === 'SUSPENDED';
-    if (!confirm(`${isSuspended ? 'Activate' : 'Suspend'} ${org.name}?`)) return;
+    if (!(await askConfirm({ message: `${isSuspended ? 'Activate' : 'Suspend'} ${org.name}?`, danger: true }))) return;
     try {
       const res = await api.post(`/super-admin/organizations/${id}/suspend`, {
         action: isSuspended ? 'activate' : 'suspend',
@@ -114,7 +117,7 @@ export default function OrganizationDetail() {
 
   const handleDelete = async () => {
     if (!org) return;
-    if (!confirm(`Permanently delete ${org.name} and all its data?`)) return;
+    if (!(await askConfirm({ message: `Permanently delete ${org.name} and all its data?`, danger: true }))) return;
     try {
       const res = await api.delete(`/super-admin/organizations/${id}`);
       if (res.data?.success) { toast.success('Organization deleted'); router.push('/super-admin/organizations'); }
@@ -131,7 +134,7 @@ export default function OrganizationDetail() {
   };
 
   const handleChangePlan = async (plan: string) => {
-    if (!confirm(`Change plan to ${plan}?`)) return;
+    if (!(await askConfirm({ message: `Change plan to ${plan}?`, danger: false }))) return;
     try {
       const res = await api.put(`/super-admin/organizations/${id}/plan`, { plan });
       if (res.data?.success) { toast.success(`Plan changed to ${plan}`); loadOrg(); }
@@ -140,14 +143,22 @@ export default function OrganizationDetail() {
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="w-8 h-8 border-4 border-blue-600 border-t-transparent rounded-full animate-spin" />
+      <div className="min-h-[400px]">
+        <LoadingState lines={6} />
       </div>
     );
   }
 
   if (!org) {
-    return <div className="text-center py-16 text-gray-400 text-xs">Organization not found.</div>;
+    return (
+      <EmptyState
+        icon={<Building2 size={32} />}
+        title="Organization not found"
+        description="It may have been deleted, or the link is incorrect."
+        action={() => router.push('/super-admin/organizations')}
+        actionLabel="Back to organizations"
+      />
+    );
   }
 
   const tabs: { key: Tab; label: string }[] = [
@@ -186,20 +197,20 @@ export default function OrganizationDetail() {
               <h2 className="text-xl font-bold text-gray-900">{org.name}</h2>
               <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
                 <span className="font-semibold">Code: {org.code}</span>
-                <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold border ${org.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${org.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
                   {org.status}
                 </span>
-                <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold ${planColorMap[org.subscriptionPlan] || 'bg-gray-100 text-gray-700'}`}>
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${planColorMap[org.subscriptionPlan] || 'bg-gray-100 text-gray-700'}`}>
                   {org.subscriptionPlan}
                 </span>
               </div>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <button onClick={() => setShowEdit(true)} className="bg-white hover:bg-gray-50 border border-gray-200 text-gray-700 font-semibold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1"><Edit3 size={13} /> Edit</button>
-            <button onClick={handleSuspend} className={`${org.status === 'ACTIVE' ? 'bg-orange-50 hover:bg-orange-100 text-orange-700 border-orange-200' : 'bg-green-50 hover:bg-green-100 text-green-700 border-green-200'} border font-semibold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1`}><Power size={13} /> {org.status === 'ACTIVE' ? 'Suspend' : 'Activate'}</button>
-            <button onClick={() => setShowAssign(true)} className="bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200 font-semibold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1"><ShieldCheck size={13} /> Assign Admin</button>
-            <button onClick={handleDelete} className="bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-semibold py-1.5 px-3 rounded-lg text-xs flex items-center gap-1"><Trash2 size={13} /> Delete</button>
+            <Button variant="secondary" size="sm" icon={<Edit3 size={13} />} onClick={() => setShowEdit(true)}>Edit</Button>
+            <Button variant="secondary" size="sm" icon={<Power size={13} />} onClick={handleSuspend}>{org.status === 'ACTIVE' ? 'Suspend' : 'Activate'}</Button>
+            <Button variant="outline" size="sm" icon={<ShieldCheck size={13} />} onClick={() => setShowAssign(true)}>Assign Admin</Button>
+            <Button variant="danger" size="sm" icon={<Trash2 size={13} />} onClick={handleDelete}>Delete</Button>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-4 mt-4 text-xs text-gray-500 border-t border-gray-100 pt-4">
@@ -213,7 +224,7 @@ export default function OrganizationDetail() {
       {/* Tabs */}
       <div className="flex items-center gap-1 border-b border-gray-200">
         {tabs.map(tab => (
-          <button key={tab.key} onClick={() => setActiveTab(tab.key)}
+          <button key={tab.key} type="button" aria-pressed={activeTab === tab.key} onClick={() => setActiveTab(tab.key)}
             className={`px-4 py-2.5 text-xs font-bold transition-colors border-b-2 -mb-[1px] ${activeTab === tab.key ? 'text-blue-600 border-blue-600' : 'text-gray-500 border-transparent hover:text-gray-700'}`}>
             {tab.label}
           </button>
@@ -259,13 +270,13 @@ export default function OrganizationDetail() {
                   <tr key={u.id} className="hover:bg-gray-50/50">
                     <td className="py-3 font-semibold text-gray-800">{u.firstName} {u.lastName}</td>
                     <td className="py-3 text-gray-500">{u.email}</td>
-                    <td className="py-3"><span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[9px] font-bold">{u.role}</span></td>
+                    <td className="py-3"><span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-bold">{u.role}</span></td>
                     <td className="py-3">
-                      <span className={`px-2 py-0.5 rounded-full text-[9px] font-extrabold border ${u.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{u.status}</span>
+                      <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${u.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{u.status}</span>
                     </td>
                   </tr>
                 ))}
-                {users.length === 0 && <tr><td colSpan={4} className="py-8 text-center text-gray-400">No users found.</td></tr>}
+                {users.length === 0 && <tr><td colSpan={4}><EmptyState icon={<Users size={28} />} title="No users found" description="This organization has no users yet." /></td></tr>}
               </tbody>
             </table>
           </div>
@@ -294,55 +305,42 @@ export default function OrganizationDetail() {
               <CreditCard size={20} className="text-blue-600" />
               <div>
                 <span className="text-lg font-bold text-gray-900">{org.subscriptionPlan}</span>
-                <span className={`ml-2 px-2 py-0.5 rounded-full text-[9px] font-extrabold border ${org.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{org.status}</span>
+                <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${org.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{org.status}</span>
               </div>
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-3">
             <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3">Change Plan</h3>
             {['FREE', 'STARTER', 'PRO', 'ENTERPRISE'].filter(p => p !== org.subscriptionPlan).map(plan => (
-              <button key={plan} onClick={() => handleChangePlan(plan)}
-                className="w-full bg-gray-50 hover:bg-gray-100 border border-gray-200 text-gray-700 font-semibold py-1.5 px-3 rounded-lg text-xs transition-colors">
+              <Button key={plan} variant="secondary" size="sm" className="w-full" onClick={() => handleChangePlan(plan)}>
                 Switch to {plan}
-              </button>
+              </Button>
             ))}
           </div>
         </div>
       )}
 
       {/* Edit Modal */}
-      {showEdit && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-gray-100 p-6 relative">
-            <button onClick={() => setShowEdit(false)} className="absolute right-4 top-4 text-gray-400 hover:text-gray-600"><X size={18} /></button>
-            <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider mb-4">Edit Organization</h3>
-            <form onSubmit={handleEdit} className="space-y-4">
-              <div><label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Name *</label><input type="text" required value={editName} onChange={e => setEditName(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500" /></div>
-              <div><label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Code *</label><input type="text" required value={editCode} onChange={e => setEditCode(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500" /></div>
-              <div className="grid grid-cols-2 gap-4">
-                <div><label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Email</label><input type="email" value={editEmail} onChange={e => setEditEmail(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500" /></div>
-                <div><label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Phone</label><input type="text" value={editPhone} onChange={e => setEditPhone(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500" /></div>
-              </div>
-              <div><label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">Address</label><input type="text" value={editAddress} onChange={e => setEditAddress(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500" /></div>
-              <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-all shadow-sm text-xs">Update</button>
-            </form>
+      <Dialog open={showEdit} onClose={() => setShowEdit(false)} title="Edit Organization">
+        <form onSubmit={handleEdit} className="space-y-4">
+          <Input label="Name *" type="text" required value={editName} onChange={e => setEditName(e.target.value)} />
+          <Input label="Code *" type="text" required value={editCode} onChange={e => setEditCode(e.target.value)} />
+          <div className="grid grid-cols-2 gap-4">
+            <Input label="Email" type="email" value={editEmail} onChange={e => setEditEmail(e.target.value)} />
+            <Input label="Phone" type="text" value={editPhone} onChange={e => setEditPhone(e.target.value)} />
           </div>
-        </div>
-      )}
+          <Input label="Address" type="text" value={editAddress} onChange={e => setEditAddress(e.target.value)} />
+          <Button type="submit" variant="primary" className="w-full">Update</Button>
+        </form>
+      </Dialog>
 
       {/* Assign Admin Modal */}
-      {showAssign && (
-        <div className="fixed inset-0 bg-black/50 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-          <div className="max-w-md w-full bg-white rounded-2xl shadow-xl border border-gray-100 p-6 relative">
-            <button onClick={() => setShowAssign(false)} className="absolute right-4 top-4 text-gray-400 hover:text-gray-600"><X size={18} /></button>
-            <h3 className="text-sm font-bold text-gray-900 uppercase tracking-wider mb-4">Assign Organization Admin</h3>
-            <form onSubmit={handleAssignAdmin} className="space-y-4">
-              <div><label className="block text-[10px] font-bold text-gray-700 uppercase mb-1">User Email *</label><input type="email" required value={assignEmail} onChange={e => setAssignEmail(e.target.value)} className="w-full bg-gray-50 border border-gray-200 rounded-xl px-3 py-2 text-xs focus:outline-none focus:border-blue-500" placeholder="admin@example.com" /></div>
-              <button type="submit" className="w-full bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 rounded-xl transition-all shadow-sm text-xs">Assign Admin</button>
-            </form>
-          </div>
-        </div>
-      )}
+      <Dialog open={showAssign} onClose={() => setShowAssign(false)} title="Assign Organization Admin">
+        <form onSubmit={handleAssignAdmin} className="space-y-4">
+          <Input label="User Email *" type="email" required value={assignEmail} onChange={e => setAssignEmail(e.target.value)} placeholder="admin@example.com" />
+          <Button type="submit" variant="primary" className="w-full">Assign Admin</Button>
+        </form>
+      </Dialog>
 
     </div>
   );

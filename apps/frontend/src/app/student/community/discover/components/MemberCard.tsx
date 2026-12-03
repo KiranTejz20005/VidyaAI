@@ -32,7 +32,7 @@ export function MemberCard({ member, isFollowing, onToggleFollow }: MemberCardPr
 
   return (
     <div
-      className="bg-white border border-neutral-150 rounded-[20px] p-6 transition-all duration-300 hover:shadow-[0_12px_24px_rgba(0,0,0,0.04)] hover:-translate-y-0.5 hover:scale-[1.01] flex flex-col items-center justify-between shadow-[0_4px_12px_rgba(0,0,0,0.015)] relative group select-none"
+      className="bg-white border border-neutral-150 rounded-[20px] p-6 transition duration-200 hover:shadow-[0_12px_24px_rgba(0,0,0,0.04)] hover:scale-[1.01] flex flex-col items-center justify-between shadow-[0_4px_12px_rgba(0,0,0,0.015)] relative group select-none"
       style={{ minHeight: '270px' }}
     >
       <div className="flex flex-col items-center w-full">
@@ -45,7 +45,7 @@ export function MemberCard({ member, isFollowing, onToggleFollow }: MemberCardPr
           />
           
           {/* Top Right Role Capsule Badge */}
-          <span className={`absolute -top-1.5 -right-3 text-[9px] font-bold uppercase px-2 py-0.5 rounded-full border tracking-wide shadow-sm ${badgeStyles}`}>
+          <span className={`absolute -top-1.5 -right-3 text-[10px] font-bold uppercase px-2 py-0.5 rounded-full border tracking-wide shadow-sm ${badgeStyles}`}>
             {member.role === 'SUPER_ADMIN' ? 'SUPER ADMIN' : member.role}
           </span>
           
@@ -79,7 +79,7 @@ export function MemberCard({ member, isFollowing, onToggleFollow }: MemberCardPr
         {isStudent ? (
           <button
             onClick={() => onToggleFollow(member.id)}
-            className={`w-full py-2 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer outline-none focus:ring-2 focus:ring-neutral-100 ${
+            className={`w-full py-2 rounded-xl font-bold text-xs transition duration-200 cursor-pointer outline-none focus:ring-2 focus:ring-neutral-100 ${
               isFollowing
                 ? 'bg-neutral-50 text-neutral-450 border border-neutral-200 hover:bg-neutral-100/60'
                 : 'bg-white text-neutral-900 border-2 border-neutral-900 hover:bg-neutral-900 hover:text-white'
@@ -90,7 +90,7 @@ export function MemberCard({ member, isFollowing, onToggleFollow }: MemberCardPr
         ) : (
           <button
             onClick={() => onToggleFollow(member.id)}
-            className={`w-full py-2 rounded-xl font-bold text-xs transition-all duration-200 cursor-pointer outline-none focus:ring-2 focus:ring-blue-100 ${
+            className={`w-full py-2 rounded-xl font-bold text-xs transition duration-200 cursor-pointer outline-none focus:ring-2 focus:ring-blue-100 ${
               isFollowing
                 ? 'bg-neutral-50 text-neutral-600 border border-neutral-200 hover:bg-neutral-100'
                 : 'bg-neutral-900 text-white border border-transparent hover:bg-neutral-800'

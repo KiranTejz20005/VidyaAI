@@ -20,12 +20,10 @@ import {
   FileCheck,
   Bell,
   ExternalLink,
-  X,
-  Loader2,
   Lock,
 } from 'lucide-react';
 import Link from 'next/link';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion } from 'framer-motion';
 import {
   ResponsiveContainer,
   AreaChart,
@@ -39,6 +37,7 @@ import {
 } from 'recharts';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
+import { Button, Dialog, Input, Select } from '@/design-system';
 
 interface SuperAdminDashboardData {
   totalOrganizations: number;
@@ -277,35 +276,38 @@ export default function SuperAdminDashboard() {
           <div className="flex flex-wrap items-center gap-3">
             <button
               onClick={handleRefresh}
-              className="p-2.5 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-700 transition-all shadow-2xs"
+              className="p-2.5 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-700 transition shadow-2xs"
               title="Refresh Telemetry"
+              aria-label="Refresh telemetry"
             >
               <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
             </button>
 
-            <button
+            <Button
+              variant="secondary"
+              size="sm"
               onClick={() => setIsBroadcastModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-800 text-xs font-bold transition-all shadow-2xs flex items-center gap-2"
+              icon={<Bell className="w-4 h-4 text-amber-600" />}
             >
-              <Bell className="w-4 h-4 text-amber-600" />
-              <span>Broadcast</span>
-            </button>
+              Broadcast
+            </Button>
 
             <Link
               href="/super-admin/system-health"
-              className="px-4 py-2.5 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-800 text-xs font-bold transition-all shadow-2xs flex items-center gap-2"
+              className="px-4 py-2.5 rounded-xl bg-neutral-50 hover:bg-neutral-100 border border-neutral-200 text-neutral-800 text-xs font-bold transition shadow-2xs flex items-center gap-2"
             >
               <Activity className="w-4 h-4 text-emerald-600" />
               <span>Telemetry</span>
             </Link>
 
-            <button
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setIsProvisionModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
+              icon={<Plus className="w-4 h-4" />}
             >
-              <Plus className="w-4 h-4" />
-              <span>Provision Org</span>
-            </button>
+              Provision Org
+            </Button>
           </div>
         </div>
 
@@ -314,9 +316,9 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <Server className="w-4 h-4 text-blue-600 shrink-0" />
             <div>
-              <div className="text-[10px] text-neutral-400 uppercase font-bold">Active Tenants</div>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">Active Tenants</div>
               <div className="font-extrabold text-neutral-900 text-sm">
-                {stats.activeOrganizations} <span className="text-[10px] text-neutral-500 font-medium">/ {stats.totalOrganizations} Total</span>
+                {stats.activeOrganizations} <span className="text-[11px] text-neutral-500 font-medium">/ {stats.totalOrganizations} Total</span>
               </div>
             </div>
           </div>
@@ -324,9 +326,9 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <Zap className="w-4 h-4 text-amber-600 shrink-0" />
             <div>
-              <div className="text-[10px] text-neutral-400 uppercase font-bold">Live Sessions</div>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">Live Sessions</div>
               <div className="font-extrabold text-neutral-900 text-sm">
-                {stats.activeSessions} <span className="text-[10px] text-emerald-600 font-medium">Active Now</span>
+                {stats.activeSessions} <span className="text-[11px] text-emerald-600 font-medium">Active Now</span>
               </div>
             </div>
           </div>
@@ -334,9 +336,9 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <Cpu className="w-4 h-4 text-purple-600 shrink-0" />
             <div>
-              <div className="text-[10px] text-neutral-400 uppercase font-bold">Cluster Memory</div>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">Cluster Memory</div>
               <div className="font-extrabold text-neutral-900 text-sm">
-                {stats.memory.usedMb} MB <span className="text-[10px] text-neutral-500 font-medium">({stats.memory.percent}%)</span>
+                {stats.memory.usedMb} MB <span className="text-[11px] text-neutral-500 font-medium">({stats.memory.percent}%)</span>
               </div>
             </div>
           </div>
@@ -344,9 +346,9 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <div>
-              <div className="text-[10px] text-neutral-400 uppercase font-bold">Security Posture</div>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">Security Posture</div>
               <div className="font-extrabold text-emerald-700 text-sm">
-                0 Threats <span className="text-[10px] text-neutral-500 font-medium">Guard Active</span>
+                0 Threats <span className="text-[11px] text-neutral-500 font-medium">Guard Active</span>
               </div>
             </div>
           </div>
@@ -430,10 +432,10 @@ export default function SuperAdminDashboard() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.03 }}
-              className="rounded-2xl border border-neutral-200/90 bg-white p-4.5 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group"
+              className="rounded-2xl border border-neutral-200/90 bg-white p-4.5 shadow-xs flex flex-col justify-between hover:shadow-md transition group"
             >
               <div className="flex items-center justify-between mb-2">
-                <span className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
+                <span className="text-[11px] font-bold tracking-wider text-neutral-400 uppercase">
                   {kpi.title}
                 </span>
                 <div className={`w-7 h-7 rounded-lg ${kpi.bg} ${kpi.color} flex items-center justify-center`}>
@@ -448,7 +450,7 @@ export default function SuperAdminDashboard() {
                   <span className="text-[11px] text-neutral-500 font-medium truncate">
                     {kpi.sub}
                   </span>
-                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md shrink-0 border border-neutral-100 ${kpi.badgeColor}`}>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 border border-neutral-100 ${kpi.badgeColor}`}>
                     {kpi.badge}
                   </span>
                 </div>
@@ -476,7 +478,7 @@ export default function SuperAdminDashboard() {
             <div className="flex items-center bg-neutral-100 p-1 rounded-xl gap-1">
               <button
                 onClick={() => setActiveChartTab('ai')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeChartTab === 'ai'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -486,7 +488,7 @@ export default function SuperAdminDashboard() {
               </button>
               <button
                 onClick={() => setActiveChartTab('users')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeChartTab === 'users'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -496,7 +498,7 @@ export default function SuperAdminDashboard() {
               </button>
               <button
                 onClick={() => setActiveChartTab('assessments')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeChartTab === 'assessments'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -638,7 +640,7 @@ export default function SuperAdminDashboard() {
                 >
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-neutral-900">{model.model}</span>
-                    <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                    <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
                       model.status === 'HEALTHY' 
                         ? 'bg-emerald-100 text-emerald-800' 
                         : 'bg-amber-100 text-amber-800'
@@ -691,7 +693,7 @@ export default function SuperAdminDashboard() {
               </div>
               <Link
                 href="/super-admin/organizations"
-                className="px-3.5 py-1.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs font-bold text-neutral-800 transition-all shadow-2xs flex items-center gap-1.5"
+                className="px-3.5 py-1.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs font-bold text-neutral-800 transition shadow-2xs flex items-center gap-1.5"
               >
                 <span>View All ({stats.totalOrganizations})</span>
                 <ArrowRight className="w-3 h-3" />
@@ -706,7 +708,7 @@ export default function SuperAdminDashboard() {
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs">
                   <thead>
-                    <tr className="border-b border-neutral-100 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                    <tr className="border-b border-neutral-100 text-[11px] font-bold uppercase tracking-wider text-neutral-400">
                       <th className="pb-3 px-2">Institution</th>
                       <th className="pb-3 px-2">Code</th>
                       <th className="pb-3 px-2">Plan</th>
@@ -721,17 +723,17 @@ export default function SuperAdminDashboard() {
                       <tr key={org.id} className="hover:bg-neutral-50/60 transition-colors">
                         <td className="py-3 px-2">
                           <div className="font-bold text-neutral-900 text-xs">{org.name}</div>
-                          <div className="text-[10px] text-neutral-400">
+                          <div className="text-[11px] text-neutral-400">
                             Provisioned {org.createdAt ? format(new Date(org.createdAt), 'dd MMM yyyy') : 'Recently'}
                           </div>
                         </td>
                         <td className="py-3 px-2">
-                          <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700">
+                          <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700">
                             {org.code}
                           </span>
                         </td>
                         <td className="py-3 px-2">
-                          <span className="font-bold text-[10px] px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+                          <span className="font-bold text-[11px] px-2 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
                             {org.plan}
                           </span>
                         </td>
@@ -742,7 +744,7 @@ export default function SuperAdminDashboard() {
                           {org.classroomCount}
                         </td>
                         <td className="py-3 px-2">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
                             org.status === 'ACTIVE'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-rose-50 text-rose-700 border border-rose-200'
@@ -753,7 +755,7 @@ export default function SuperAdminDashboard() {
                         <td className="py-3 px-2 text-right">
                           <Link
                             href={`/super-admin/organizations/${org.id}`}
-                            className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 inline-flex items-center transition-all"
+                            className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 inline-flex items-center transition"
                             title="Manage Organization"
                           >
                             <ExternalLink className="w-3.5 h-3.5" />
@@ -808,14 +810,14 @@ export default function SuperAdminDashboard() {
                   >
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-neutral-900 truncate">{log.action}</span>
-                      <span className="text-[10px] text-neutral-400 shrink-0">
+                      <span className="text-[11px] text-neutral-400 shrink-0">
                         {log.createdAt ? format(new Date(log.createdAt), 'HH:mm') : 'Just now'}
                       </span>
                     </div>
 
                     <div className="flex items-center justify-between text-[11px] text-neutral-500">
                       <span className="truncate">{log.user} ({log.userRole})</span>
-                      <span className="font-mono text-[9px] text-neutral-400 bg-neutral-200/60 px-1.5 py-0.5 rounded">
+                      <span className="font-mono text-[10px] text-neutral-400 bg-neutral-200/60 px-1.5 py-0.5 rounded">
                         {log.ipAddress}
                       </span>
                     </div>
@@ -894,13 +896,13 @@ export default function SuperAdminDashboard() {
             <Link
               key={item.title}
               href={item.href}
-              className="p-4 rounded-2xl border border-neutral-200/90 bg-white shadow-xs hover:border-[#e05934]/40 hover:shadow-md transition-all flex flex-col justify-between group"
+              className="p-4 rounded-2xl border border-neutral-200/90 bg-white shadow-xs hover:border-[#e05934]/40 hover:shadow-md transition flex flex-col justify-between group"
             >
               <div className="flex items-center justify-between mb-3">
                 <div className={`w-8 h-8 rounded-xl ${item.bg} ${item.color} flex items-center justify-center`}>
                   <Icon className="w-4 h-4" />
                 </div>
-                <ArrowRight className="w-3.5 h-3.5 text-neutral-300 group-hover:text-[#e05934] group-hover:translate-x-0.5 transition-all" />
+                <ArrowRight className="w-3.5 h-3.5 text-neutral-300 group-hover:text-[#e05934] group-hover:translate-x-0.5 transition" />
               </div>
               <div>
                 <h4 className="text-xs font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors">
@@ -914,216 +916,121 @@ export default function SuperAdminDashboard() {
       </div>
 
       {/* ── 6. Quick Provision Organization Modal ── */}
-      <AnimatePresence>
-        {isProvisionModalOpen && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl border border-neutral-200 shadow-2xl max-w-lg w-full p-6 flex flex-col gap-5"
-            >
-              <div className="flex justify-between items-start pb-3 border-b border-neutral-100">
-                <div>
-                  <h3 className="text-lg font-extrabold text-neutral-900">Provision New Organization</h3>
-                  <p className="text-xs text-neutral-500 mt-0.5">
-                    Instantly deploy an isolated educational institution environment
-                  </p>
-                </div>
-                <button
-                  onClick={() => setIsProvisionModalOpen(false)}
-                  className="p-1.5 rounded-xl hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <Dialog
+        open={isProvisionModalOpen}
+        onClose={() => setIsProvisionModalOpen(false)}
+        title="Provision New Organization"
+      >
+        <p className="text-xs text-neutral-500 -mt-2 mb-4">
+          Instantly deploy an isolated educational institution environment
+        </p>
+        <form onSubmit={handleQuickProvision} className="space-y-4">
+          <Input
+            label="Institution Name *"
+            type="text"
+            value={orgName}
+            onChange={(e) => setOrgName(e.target.value)}
+            placeholder="e.g. Stanford University School of Engineering"
+            required
+          />
 
-              <form onSubmit={handleQuickProvision} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                    Institution Name <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={orgName}
-                    onChange={(e) => setOrgName(e.target.value)}
-                    placeholder="e.g. Stanford University School of Engineering"
-                    required
-                    className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                  />
-                </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Organization Code *"
+              type="text"
+              value={orgCode}
+              onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
+              placeholder="e.g. STANFORD-ENG"
+              required
+              className="uppercase"
+              style={{ fontFamily: 'var(--font-mono)' }}
+            />
 
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                      Organization Code <span className="text-rose-500">*</span>
-                    </label>
-                    <input
-                      type="text"
-                      value={orgCode}
-                      onChange={(e) => setOrgCode(e.target.value.toUpperCase())}
-                      placeholder="e.g. STANFORD-ENG"
-                      required
-                      className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-mono font-bold text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all uppercase"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                      Licensing Plan
-                    </label>
-                    <select
-                      value={orgPlan}
-                      onChange={(e) => setOrgPlan(e.target.value)}
-                      className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                    >
-                      <option value="ENTERPRISE">Enterprise Tier</option>
-                      <option value="GROWTH">Growth Tier</option>
-                      <option value="PRO">Professional</option>
-                      <option value="STARTER">Starter / Pilot</option>
-                    </select>
-                  </div>
-                </div>
-
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                      Contact Email
-                    </label>
-                    <input
-                      type="email"
-                      value={orgEmail}
-                      onChange={(e) => setOrgEmail(e.target.value)}
-                      placeholder="contact@institution.edu"
-                      className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                      Admin Email (Optional)
-                    </label>
-                    <input
-                      type="email"
-                      value={orgAdminEmail}
-                      onChange={(e) => setOrgAdminEmail(e.target.value)}
-                      placeholder="admin@institution.edu"
-                      className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                    />
-                  </div>
-                </div>
-
-                <div className="flex gap-2 justify-end pt-3 border-t border-neutral-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsProvisionModalOpen(false)}
-                    className="px-4 py-2.5 bg-white hover:bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-700 transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isCreatingOrg}
-                    className="px-5 py-2.5 bg-[#e05934] hover:bg-[#c94a2a] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-2"
-                  >
-                    {isCreatingOrg ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Provisioning...</span>
-                      </>
-                    ) : (
-                      <span>Deploy Institution</span>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
+            <Select
+              label="Licensing Plan"
+              value={orgPlan}
+              onChange={(e) => setOrgPlan(e.target.value)}
+              options={[
+                { value: 'ENTERPRISE', label: 'Enterprise Tier' },
+                { value: 'GROWTH', label: 'Growth Tier' },
+                { value: 'PRO', label: 'Professional' },
+                { value: 'STARTER', label: 'Starter / Pilot' },
+              ]}
+            />
           </div>
-        )}
-      </AnimatePresence>
+
+          <div className="grid grid-cols-2 gap-3">
+            <Input
+              label="Contact Email"
+              type="email"
+              value={orgEmail}
+              onChange={(e) => setOrgEmail(e.target.value)}
+              placeholder="contact@institution.edu"
+            />
+            <Input
+              label="Admin Email (Optional)"
+              type="email"
+              value={orgAdminEmail}
+              onChange={(e) => setOrgAdminEmail(e.target.value)}
+              placeholder="admin@institution.edu"
+            />
+          </div>
+
+          <div className="flex gap-2 justify-end pt-3 border-t border-neutral-100">
+            <Button variant="secondary" size="sm" onClick={() => setIsProvisionModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={isCreatingOrg}>
+              {isCreatingOrg ? 'Provisioning...' : 'Deploy Institution'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
 
       {/* ── 7. Global Broadcast Announcement Modal ── */}
-      <AnimatePresence>
-        {isBroadcastModalOpen && (
-          <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="bg-white rounded-3xl border border-neutral-200 shadow-2xl max-w-lg w-full p-6 flex flex-col gap-5"
-            >
-              <div className="flex justify-between items-start pb-3 border-b border-neutral-100">
-                <div>
-                  <h3 className="text-lg font-extrabold text-neutral-900">Broadcast System Announcement</h3>
-                  <p className="text-xs text-neutral-500 mt-0.5">
-                    Send an instantaneous operational notice to all registered organization administrators
-                  </p>
-                </div>
-                <button
-                  onClick={() => setIsBroadcastModalOpen(false)}
-                  className="p-1.5 rounded-xl hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+      <Dialog
+        open={isBroadcastModalOpen}
+        onClose={() => setIsBroadcastModalOpen(false)}
+        title="Broadcast System Announcement"
+      >
+        <p className="text-xs text-neutral-500 -mt-2 mb-4">
+          Send an instantaneous operational notice to all registered organization administrators
+        </p>
+        <form onSubmit={handleSendBroadcast} className="space-y-4">
+          <Input
+            label="Announcement Subject *"
+            type="text"
+            value={broadcastTitle}
+            onChange={(e) => setBroadcastTitle(e.target.value)}
+            placeholder="e.g. Scheduled AI Engine Maintenance Window"
+            required
+          />
 
-              <form onSubmit={handleSendBroadcast} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                    Announcement Subject <span className="text-rose-500">*</span>
-                  </label>
-                  <input
-                    type="text"
-                    value={broadcastTitle}
-                    onChange={(e) => setBroadcastTitle(e.target.value)}
-                    placeholder="e.g. Scheduled AI Engine Maintenance Window"
-                    required
-                    className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                    Broadcast Message Details <span className="text-rose-500">*</span>
-                  </label>
-                  <textarea
-                    value={broadcastMessage}
-                    onChange={(e) => setBroadcastMessage(e.target.value)}
-                    placeholder="Provide full announcement details, timeline, and recommended actions..."
-                    rows={4}
-                    required
-                    className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all resize-none"
-                  />
-                </div>
-
-                <div className="flex gap-2 justify-end pt-3 border-t border-neutral-100">
-                  <button
-                    type="button"
-                    onClick={() => setIsBroadcastModalOpen(false)}
-                    className="px-4 py-2.5 bg-white hover:bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold text-neutral-700 transition-all"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={isBroadcasting}
-                    className="px-5 py-2.5 bg-neutral-900 hover:bg-neutral-800 disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-2"
-                  >
-                    {isBroadcasting ? (
-                      <>
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                        <span>Broadcasting...</span>
-                      </>
-                    ) : (
-                      <span>Broadcast to All Tenants</span>
-                    )}
-                  </button>
-                </div>
-              </form>
-            </motion.div>
+          <div>
+            <label htmlFor="broadcast-message" className="block text-xs font-bold text-neutral-700 mb-1.5">
+              Broadcast Message Details <span className="text-rose-500">*</span>
+            </label>
+            <textarea
+              id="broadcast-message"
+              value={broadcastMessage}
+              onChange={(e) => setBroadcastMessage(e.target.value)}
+              placeholder="Provide full announcement details, timeline, and recommended actions..."
+              rows={4}
+              required
+              className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition resize-none"
+            />
           </div>
-        )}
-      </AnimatePresence>
+
+          <div className="flex gap-2 justify-end pt-3 border-t border-neutral-100">
+            <Button variant="secondary" size="sm" onClick={() => setIsBroadcastModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={isBroadcasting}>
+              {isBroadcasting ? 'Broadcasting...' : 'Broadcast to All Tenants'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

@@ -275,7 +275,7 @@ export default function TeacherDashboard() {
                     <div className="flex items-center gap-4">
                       <div className="text-right">
                         <div className="text-sm font-extrabold text-neutral-900">{student.average}%</div>
-                        <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">Score</span>
+                        <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">Score</span>
                       </div>
                       <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
                         Grade A
@@ -358,7 +358,7 @@ export default function TeacherDashboard() {
                   <Link
                     key={action.label}
                     href={action.href}
-                    className="p-3.5 rounded-xl border border-neutral-100 bg-neutral-50/50 hover:bg-neutral-50 hover:border-neutral-200 transition-all flex items-center justify-between group"
+                    className="p-3.5 rounded-xl border border-neutral-100 bg-neutral-50/50 hover:bg-neutral-50 hover:border-neutral-200 transition flex items-center justify-between group"
                   >
                     <div className="flex items-center gap-3">
                       <div

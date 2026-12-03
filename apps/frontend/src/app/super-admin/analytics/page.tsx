@@ -16,6 +16,7 @@ import {
   Download,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button } from '@/design-system';
 import { motion } from 'framer-motion';
 import {
   AreaChart,
@@ -178,19 +179,21 @@ export default function SuperAdminAnalytics() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleRefresh}
-            className="p-2.5 rounded-xl bg-white border border-neutral-200/90 hover:bg-neutral-50 text-neutral-700 transition-all shadow-2xs"
+            className="p-2.5 rounded-xl bg-white border border-neutral-200/90 hover:bg-neutral-50 text-neutral-700 transition shadow-2xs"
             title="Refresh Analytics"
+            aria-label="Refresh analytics"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
 
-          <button
+          <Button
+            variant="secondary"
+            size="sm"
             onClick={handleExport}
-            className="px-4 py-2.5 rounded-xl bg-white hover:bg-neutral-50 border border-neutral-200/90 text-neutral-800 text-xs font-bold transition-all shadow-2xs flex items-center gap-2"
+            icon={<Download className="w-4 h-4 text-neutral-500" />}
           >
-            <Download className="w-4 h-4 text-neutral-500" />
-            <span>Export CSV</span>
-          </button>
+            Export CSV
+          </Button>
         </div>
       </div>
 
@@ -249,10 +252,10 @@ export default function SuperAdminAnalytics() {
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.04 }}
-              className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs flex flex-col justify-between hover:shadow-md transition-all group"
+              className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs flex flex-col justify-between hover:shadow-md transition group"
             >
               <div className="flex items-center justify-between mb-3">
-                <span className="text-[10px] font-bold tracking-wider text-neutral-400 uppercase">
+                <span className="text-[11px] font-bold tracking-wider text-neutral-400 uppercase">
                   {item.title}
                 </span>
                 <div className={`w-8 h-8 rounded-xl ${item.bg} ${item.color} flex items-center justify-center`}>
@@ -267,7 +270,7 @@ export default function SuperAdminAnalytics() {
                   <span className="text-[11px] text-neutral-500 font-medium truncate">
                     {item.sub}
                   </span>
-                  <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded-md shrink-0 border border-neutral-100 ${item.badgeColor}`}>
+                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 border border-neutral-100 ${item.badgeColor}`}>
                     {item.badge}
                   </span>
                 </div>
@@ -298,7 +301,7 @@ export default function SuperAdminAnalytics() {
             <div className="flex items-center bg-neutral-100 p-1 rounded-xl gap-1">
               <button
                 onClick={() => setActiveMetric('all')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeMetric === 'all'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -308,7 +311,7 @@ export default function SuperAdminAnalytics() {
               </button>
               <button
                 onClick={() => setActiveMetric('papers')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeMetric === 'papers'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -318,7 +321,7 @@ export default function SuperAdminAnalytics() {
               </button>
               <button
                 onClick={() => setActiveMetric('users')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeMetric === 'users'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -328,7 +331,7 @@ export default function SuperAdminAnalytics() {
               </button>
               <button
                 onClick={() => setActiveMetric('assessments')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
                   activeMetric === 'assessments'
                     ? 'bg-white text-neutral-900 shadow-xs'
                     : 'text-neutral-500 hover:text-neutral-900'
@@ -493,7 +496,7 @@ export default function SuperAdminAnalytics() {
 
             <Link
               href="/super-admin/organizations"
-              className="px-4 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs font-bold text-neutral-800 transition-all shadow-2xs flex items-center gap-1.5 self-start sm:self-auto"
+              className="px-4 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs font-bold text-neutral-800 transition shadow-2xs flex items-center gap-1.5 self-start sm:self-auto"
             >
               <span>Manage All Organizations</span>
               <ArrowUpRight className="w-3.5 h-3.5" />
@@ -508,7 +511,7 @@ export default function SuperAdminAnalytics() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-xs">
                 <thead>
-                  <tr className="border-b border-neutral-100 text-[10px] font-bold uppercase tracking-wider text-neutral-400">
+                  <tr className="border-b border-neutral-100 text-[11px] font-bold uppercase tracking-wider text-neutral-400">
                     <th className="pb-3 px-3">Rank</th>
                     <th className="pb-3 px-3">Institution Name</th>
                     <th className="pb-3 px-3">Code</th>
@@ -538,15 +541,15 @@ export default function SuperAdminAnalytics() {
                       </td>
                       <td className="py-3.5 px-3">
                         <div className="font-bold text-neutral-900 text-xs">{org.name}</div>
-                        <div className="text-[10px] text-neutral-400">Activity Score: {org.activityScore}</div>
+                        <div className="text-[11px] text-neutral-400">Activity Score: {org.activityScore}</div>
                       </td>
                       <td className="py-3.5 px-3">
-                        <span className="font-mono text-[10px] font-bold px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700">
+                        <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700">
                           {org.code}
                         </span>
                       </td>
                       <td className="py-3.5 px-3">
-                        <span className="font-bold text-[10px] px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
+                        <span className="font-bold text-[11px] px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
                           {org.plan}
                         </span>
                       </td>
@@ -560,7 +563,7 @@ export default function SuperAdminAnalytics() {
                         {org.assessmentCount}
                       </td>
                       <td className="py-3.5 px-3">
-                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold ${
                           org.status === 'ACTIVE'
                             ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                             : 'bg-rose-50 text-rose-700 border border-rose-200'
@@ -571,7 +574,7 @@ export default function SuperAdminAnalytics() {
                       <td className="py-3.5 px-3 text-right">
                         <Link
                           href={`/super-admin/organizations/${org.id}`}
-                          className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 inline-flex items-center transition-all"
+                          className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 inline-flex items-center transition"
                           title="Open Organization Profile"
                         >
                           <ExternalLink className="w-3.5 h-3.5" />

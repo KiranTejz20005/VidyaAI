@@ -51,13 +51,13 @@ export function BloomClassificationBadge({
         {level}
       </span>
       {confidencePercent !== null && (
-        <span className={`text-[10px] ${confidenceColor}`}>
+        <span className={`text-[11px] ${confidenceColor}`}>
           {confidencePercent}%
         </span>
       )}
       {isOverride && (
         <span
-          className="ml-0.5 px-1 bg-amber-100 text-amber-800 rounded text-[9px] font-bold uppercase"
+          className="ml-0.5 px-1 bg-amber-100 text-amber-800 rounded text-[10px] font-bold uppercase"
           title="Faculty manual override applied"
         >
           Override

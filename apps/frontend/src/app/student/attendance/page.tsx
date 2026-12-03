@@ -1,7 +1,6 @@
 'use client';
 
 import React, { useState, useEffect, useCallback } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   getStudentAttendance,
   listStudentLeaves,
@@ -14,7 +13,6 @@ import toast from 'react-hot-toast';
 import {
   ChevronLeft,
   ChevronRight,
-  X,
   CheckCircle2,
   AlertCircle,
   Clock,
@@ -24,7 +22,7 @@ import {
 } from 'lucide-react';
 import { LoadingState } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
-import { Button } from '@/components/ui/button';
+import { Button, Input, Dialog } from '@/design-system';
 
 // ── SVG Micro Bar Chart ──
 function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: string }) {
@@ -37,7 +35,7 @@ function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: s
           <span
             key={i}
             style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition-all duration-300 opacity-80 hover:opacity-100"
+            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
           />
         );
       })}
@@ -174,7 +172,7 @@ export default function AttendanceDashboardPage() {
     return (
       <div
         key={`${isCurrentMonth ? 'curr' : 'prev'}-${day}`}
-        className={`h-12 sm:h-14 p-2 rounded-xl border flex flex-col justify-between items-center transition-all ${cellClasses}`}
+        className={`h-12 sm:h-14 p-2 rounded-xl border flex flex-col justify-between items-center transition ${cellClasses}`}
       >
         <span className="text-xs font-semibold">{day}</span>
         {badge}
@@ -214,13 +212,8 @@ export default function AttendanceDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            onClick={() => setIsModalOpen(true)}
-            className="h-9.5 rounded-xl px-4 text-xs font-semibold bg-[#e05934] hover:bg-[#c94a2a] text-white shadow-xs flex items-center gap-1.5"
-          >
-            <Plus className="size-4" />
-            <span>Apply for Leave</span>
+          <Button type="button" onClick={() => setIsModalOpen(true)} icon={<Plus className="size-4" />}>
+            Apply for Leave
           </Button>
         </div>
       </section>
@@ -228,7 +221,7 @@ export default function AttendanceDashboardPage() {
       {/* ── 2. Top Stats Grid ── */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Attendance Rate */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Attendance Rate
@@ -258,7 +251,7 @@ export default function AttendanceDashboardPage() {
         </article>
 
         {/* Card 2: Classes Attended */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Classes Attended
@@ -281,7 +274,7 @@ export default function AttendanceDashboardPage() {
         </article>
 
         {/* Card 3: Total Absences */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Recorded Absences
@@ -304,7 +297,7 @@ export default function AttendanceDashboardPage() {
         </article>
 
         {/* Card 4: Leave Balance */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Leave Requests
@@ -341,6 +334,7 @@ export default function AttendanceDashboardPage() {
             <div className="flex items-center gap-2">
               <button
                 type="button"
+                aria-label="Previous month"
                 onClick={() =>
                   setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))
                 }
@@ -350,6 +344,7 @@ export default function AttendanceDashboardPage() {
               </button>
               <button
                 type="button"
+                aria-label="Next month"
                 onClick={() =>
                   setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))
                 }
@@ -409,7 +404,7 @@ export default function AttendanceDashboardPage() {
                     </div>
                     <div className="w-full h-1.5 bg-neutral-200 rounded-full overflow-hidden">
                       <div
-                        className="h-full bg-neutral-900 rounded-full transition-all"
+                        className="h-full bg-neutral-900 rounded-full transition-[width,height]"
                         style={{ width: `${sub.percentage}%` }}
                       />
                     </div>
@@ -435,7 +430,7 @@ export default function AttendanceDashboardPage() {
                     <div key={i} className="p-3 rounded-xl bg-neutral-50 border border-neutral-100">
                       <div className="flex items-center justify-between mb-1">
                         <span className="text-xs font-bold text-neutral-900">{l.title}</span>
-                        <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
+                        <span className="text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
                           {l.status}
                         </span>
                       </div>
@@ -452,9 +447,9 @@ export default function AttendanceDashboardPage() {
 
             <Button
               type="button"
-              variant="outline"
+              variant="secondary"
               onClick={() => setIsModalOpen(true)}
-              className="w-full h-9.5 rounded-xl border-dashed border-neutral-300 hover:border-neutral-400 text-neutral-700 text-xs font-bold transition-all"
+              style={{ width: '100%', borderStyle: 'dashed' }}
             >
               + Submit New Leave Application
             </Button>
@@ -463,96 +458,60 @@ export default function AttendanceDashboardPage() {
       </div>
 
       {/* ── 4. Leave Application Modal ── */}
-      <AnimatePresence>
-        {isModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/40 backdrop-blur-xs">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-2xl max-w-md w-full p-6 shadow-xl border border-neutral-200 relative"
-            >
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-lg font-bold text-neutral-900">Submit Leave Application</h3>
-                <button
-                  type="button"
-                  onClick={() => setIsModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center text-neutral-500 cursor-pointer"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              <form onSubmit={handleSubmitLeave} className="space-y-4">
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1">Reason / Title</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., Medical Leave, Family Event"
-                    value={leaveForm.title}
-                    onChange={(e) => setLeaveForm({ ...leaveForm, title: e.target.value })}
-                    className="w-full p-2.5 text-xs border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#e05934] focus:outline-none bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1">Subject / Department</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., All Classes or Specific Course"
-                    value={leaveForm.subject}
-                    onChange={(e) => setLeaveForm({ ...leaveForm, subject: e.target.value })}
-                    className="w-full p-2.5 text-xs border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#e05934] focus:outline-none bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1">Duration</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="e.g., 2 Days (Feb 25 - Feb 26)"
-                    value={leaveForm.duration}
-                    onChange={(e) => setLeaveForm({ ...leaveForm, duration: e.target.value })}
-                    className="w-full p-2.5 text-xs border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#e05934] focus:outline-none bg-white"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1">Details &amp; Remarks</label>
-                  <textarea
-                    rows={3}
-                    placeholder="Provide additional details for the department head..."
-                    value={leaveForm.body}
-                    onChange={(e) => setLeaveForm({ ...leaveForm, body: e.target.value })}
-                    className="w-full p-2.5 text-xs border border-neutral-200 rounded-xl focus:ring-2 focus:ring-[#e05934] focus:outline-none resize-none bg-white"
-                  />
-                </div>
-
-                <div className="flex gap-2 pt-2">
-                  <Button
-                    type="submit"
-                    disabled={submittingLeave}
-                    className="flex-1 h-9.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-colors"
-                  >
-                    {submittingLeave ? 'Submitting...' : 'Send Application'}
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    onClick={() => setIsModalOpen(false)}
-                    className="h-9.5 px-4 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-700 text-xs font-semibold"
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              </form>
-            </motion.div>
+      <Dialog
+        open={isModalOpen}
+        onClose={() => setIsModalOpen(false)}
+        title="Submit Leave Application"
+        footer={
+          <>
+            <Button type="button" variant="secondary" onClick={() => setIsModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" form="leave-application-form" loading={submittingLeave}>
+              {submittingLeave ? 'Submitting...' : 'Send Application'}
+            </Button>
+          </>
+        }
+      >
+        <form id="leave-application-form" onSubmit={handleSubmitLeave} className="space-y-4">
+          <Input
+            label="Reason / Title"
+            type="text"
+            required
+            placeholder="e.g., Medical Leave, Family Event"
+            value={leaveForm.title}
+            onChange={(e) => setLeaveForm({ ...leaveForm, title: e.target.value })}
+          />
+          <Input
+            label="Subject / Department"
+            type="text"
+            required
+            placeholder="e.g., All Classes or Specific Course"
+            value={leaveForm.subject}
+            onChange={(e) => setLeaveForm({ ...leaveForm, subject: e.target.value })}
+          />
+          <Input
+            label="Duration"
+            type="text"
+            required
+            placeholder="e.g., 2 Days (Feb 25 - Feb 26)"
+            value={leaveForm.duration}
+            onChange={(e) => setLeaveForm({ ...leaveForm, duration: e.target.value })}
+          />
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            <label htmlFor="leave-details" style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' }}>Details &amp; Remarks</label>
+            <textarea
+              id="leave-details"
+              rows={3}
+              placeholder="Provide additional details for the department head..."
+              value={leaveForm.body}
+              onChange={(e) => setLeaveForm({ ...leaveForm, body: e.target.value })}
+              className="w-full resize-none focus:outline-none"
+              style={{ padding: '9px 14px', border: '1px solid var(--border)', borderRadius: 'var(--radius-md)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontSize: 'var(--text-base)', fontFamily: 'inherit', boxSizing: 'border-box' }}
+            />
           </div>
-        )}
-      </AnimatePresence>
+        </form>
+      </Dialog>
     </div>
   );
 }

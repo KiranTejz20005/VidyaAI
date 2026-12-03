@@ -12,6 +12,7 @@ import {
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
+import { useConfirm } from '@/design-system/ConfirmDialog';
 
 interface Group {
   id: string;
@@ -24,6 +25,7 @@ interface Group {
 }
 
 export default function GroupsListingPage() {
+  const askConfirm = useConfirm();
   const router = useRouter();
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
@@ -46,7 +48,7 @@ export default function GroupsListingPage() {
   }, []);
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this group?')) return;
+    if (!(await askConfirm({ message: 'Are you sure you want to delete this group?', danger: true }))) return;
     try {
       await api.delete(`/groups/${id}`);
       toast.success('Group deleted successfully');
@@ -85,7 +87,7 @@ export default function GroupsListingPage() {
         <div className="flex items-center gap-3">
           <Link
             href="/teacher/groups/create"
-            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
+            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition shadow-xs flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
             <span>Create New Group</span>
@@ -119,7 +121,7 @@ export default function GroupsListingPage() {
           placeholder="Search groups by name, subject, or class..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-full pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
+          className="w-full pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition"
         />
       </div>
 
@@ -141,7 +143,7 @@ export default function GroupsListingPage() {
           </p>
           <Link
             href="/teacher/groups/create"
-            className="mt-5 px-5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold transition-all flex items-center gap-2"
+            className="mt-5 px-5 py-2.5 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold transition flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
             <span>Create Study Group</span>
@@ -155,7 +157,7 @@ export default function GroupsListingPage() {
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: idx * 0.03 }}
-              className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs hover:border-neutral-300 transition-all flex flex-col justify-between gap-4"
+              className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs hover:border-neutral-300 transition flex flex-col justify-between gap-4"
             >
               <div>
                 <div className="flex items-center justify-between gap-2 mb-3">

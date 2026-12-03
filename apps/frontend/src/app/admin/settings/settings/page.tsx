@@ -114,7 +114,7 @@ export default function SettingsPage() {
               <button
                 key={tab.id}
                 onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-bold transition-all ${
+                className={`flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-bold transition ${
                   activeTab === tab.id
                     ? 'bg-gray-100/80 text-gray-900'
                     : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'

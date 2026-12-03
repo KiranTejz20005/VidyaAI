@@ -8,11 +8,11 @@ import {
   RefreshCw,
   Plus,
   Sparkles,
-  X,
   Sliders,
 } from 'lucide-react';
 import { adminService } from '@/services/admin.service';
 import toast from 'react-hot-toast';
+import { Button, Dialog, EmptyState, ErrorState, Input, LoadingState } from '@/design-system';
 
 interface ProviderKPIs {
   activeModels: number;
@@ -89,18 +89,20 @@ export default function ProvidersPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleRefresh}
-            className="p-2 rounded-xl bg-white border border-neutral-200 hover:bg-neutral-50 text-neutral-700 transition-all shadow-2xs"
+            className="p-2 rounded-xl bg-white border border-neutral-200 hover:bg-neutral-50 text-neutral-700 transition shadow-2xs"
             title="Refresh Provider Telemetry"
+            aria-label="Refresh provider telemetry"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
-          <button
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => setIsConfigureModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>Configure Model Provider</span>
-          </button>
+            Configure Model Provider
+          </Button>
         </div>
       </div>
 
@@ -138,11 +140,21 @@ export default function ProvidersPage() {
 
       {/* Providers Grid */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        {providers.length === 0 ? (
-          <div className="col-span-3 p-12 text-center rounded-2xl border border-neutral-200/90 bg-white shadow-xs">
-            <Sparkles className="w-10 h-10 text-neutral-300 mx-auto mb-2" />
-            <h4 className="text-sm font-bold text-neutral-800">No Providers Configured</h4>
-            <p className="text-xs text-neutral-400 mt-1">Add your API credentials to enable model inference.</p>
+        {isLoading && !data ? (
+          <div className="col-span-3 rounded-2xl border border-neutral-200/90 bg-white shadow-xs">
+            <LoadingState lines={5} />
+          </div>
+        ) : error && !data ? (
+          <div className="col-span-3 rounded-2xl border border-neutral-200/90 bg-white shadow-xs">
+            <ErrorState message={error} onRetry={handleRefresh} />
+          </div>
+        ) : providers.length === 0 ? (
+          <div className="col-span-3 rounded-2xl border border-neutral-200/90 bg-white shadow-xs">
+            <EmptyState
+              icon={<Sparkles className="w-10 h-10 text-neutral-300" />}
+              title="No Providers Configured"
+              description="Add your API credentials to enable model inference."
+            />
           </div>
         ) : (
           providers.map((p) => (
@@ -162,7 +174,7 @@ export default function ProvidersPage() {
                     </div>
                   </div>
                   <span
-                    className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border ${
+                    className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full border ${
                       p.status === 'ACTIVE'
                         ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                         : 'bg-neutral-100 text-neutral-600 border-neutral-200'
@@ -192,13 +204,14 @@ export default function ProvidersPage() {
                 <span className="text-[11px] font-mono text-neutral-400">
                   {p.apiKey ? `Key: ${p.apiKey.substring(0, 6)}...` : 'Using env secret'}
                 </span>
-                <button
+                <Button
+                  variant="secondary"
+                  size="sm"
                   onClick={() => toast.success(`Configuration opened for ${p.name}`)}
-                  className="px-3 py-1.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-xs font-bold text-neutral-700 inline-flex items-center gap-1.5"
+                  icon={<Sliders className="w-3.5 h-3.5" />}
                 >
-                  <Sliders className="w-3.5 h-3.5" />
-                  <span>Configure</span>
-                </button>
+                  Configure
+                </Button>
               </div>
             </div>
           ))
@@ -206,71 +219,45 @@ export default function ProvidersPage() {
       </div>
 
       {/* Configure Modal */}
-      {isConfigureModalOpen && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-xl space-y-4">
-            <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
-              <h3 className="text-base font-bold text-neutral-900">Configure AI Provider</h3>
-              <button onClick={() => setIsConfigureModalOpen(false)} className="text-neutral-400 hover:text-neutral-700">
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="space-y-3">
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  Provider
-                </label>
-                <select className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold">
-                  <option value="google">Google Gemini (Default Primary)</option>
-                  <option value="openai">OpenAI GPT-4o / O1</option>
-                  <option value="anthropic">Anthropic Claude 3.5 Sonnet</option>
-                </select>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  API Key / Access Token
-                </label>
-                <input
-                  type="password"
-                  placeholder="AIzaSy... or sk-ant-..."
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                />
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
-                  Rate Limit (Requests per min)
-                </label>
-                <input
-                  type="number"
-                  defaultValue={120}
-                  className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs"
-                />
-              </div>
-            </div>
-
-            <div className="flex items-center justify-end gap-2 pt-3 border-t border-neutral-100">
-              <button
-                onClick={() => setIsConfigureModalOpen(false)}
-                className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold text-neutral-600 hover:bg-neutral-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={() => {
-                  toast.success('Provider credentials saved & verified');
-                  setIsConfigureModalOpen(false);
-                }}
-                className="px-4 py-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold"
-              >
-                Save & Connect
-              </button>
-            </div>
+      <Dialog
+        open={isConfigureModalOpen}
+        onClose={() => setIsConfigureModalOpen(false)}
+        title="Configure AI Provider"
+        footer={
+          <>
+            <Button variant="secondary" size="sm" onClick={() => setIsConfigureModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => {
+                toast.success('Provider credentials saved & verified');
+                setIsConfigureModalOpen(false);
+              }}
+            >
+              Save &amp; Connect
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-3">
+          <div>
+            <label htmlFor="provider-select" className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1">
+              Provider
+            </label>
+            <select id="provider-select" className="w-full px-3 py-2 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-bold">
+              <option value="google">Google Gemini (Default Primary)</option>
+              <option value="openai">OpenAI GPT-4o / O1</option>
+              <option value="anthropic">Anthropic Claude 3.5 Sonnet</option>
+            </select>
           </div>
+
+          <Input label="API Key / Access Token" type="password" placeholder="AIzaSy... or sk-ant-..." />
+
+          <Input label="Rate Limit (Requests per min)" type="number" defaultValue={120} />
         </div>
-      )}
+      </Dialog>
     </div>
   );
 }

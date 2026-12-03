@@ -2,10 +2,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { useRouter } from 'next/navigation';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sparkles,
-  X,
   Calculator,
   Thermometer,
   Globe,
@@ -20,7 +18,7 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '@/services/api.client';
-import { Button } from '@/components/ui/button';
+import { Button, Dialog, EmptyState, LoadingState, AiThinking } from '@/design-system';
 
 interface GeneratedQuestion {
   id: string;
@@ -127,7 +125,7 @@ function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: s
           <span
             key={i}
             style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition-all duration-300 opacity-80 hover:opacity-100"
+            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
           />
         );
       })}
@@ -139,7 +137,7 @@ export default function PracticeDashboard() {
   const router = useRouter();
 
   const [history, setHistory] = useState<HistoryQuiz[]>([]);
-  const [loading, setLoading] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(true);
   const [generatingTemplateId, setGeneratingTemplateId] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
 
@@ -229,6 +227,8 @@ export default function PracticeDashboard() {
       calculateStats(mapped);
     } catch {
       setHistory([]);
+    } finally {
+      setHistoryLoading(false);
     }
   }, []);
 
@@ -292,19 +292,17 @@ export default function PracticeDashboard() {
         <div className="flex flex-wrap items-center gap-2.5">
           <Button
             type="button"
-            variant="outline"
+            variant="secondary"
             onClick={() => setIsTemplateModalOpen(true)}
-            className="h-9.5 rounded-xl px-3.5 text-xs font-semibold border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 shadow-xs"
+            icon={<BookOpen className="size-4" />}
           >
-            <BookOpen className="size-4 mr-1.5 text-neutral-500" />
             Topic Templates
           </Button>
           <Button
             type="button"
             onClick={() => router.push('/student/practice/generate')}
-            className="h-9.5 rounded-xl px-4 text-xs font-semibold bg-[#e05934] hover:bg-[#c94a2a] text-white shadow-xs"
+            icon={<Sparkles className="size-4" />}
           >
-            <Sparkles className="size-4 mr-1" />
             Generate Custom Quiz
           </Button>
         </div>
@@ -313,7 +311,7 @@ export default function PracticeDashboard() {
       {/* ── 2. Top Stats Grid (4 Cards matching Admin Layout) ── */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Avg Accuracy */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Average Accuracy
@@ -334,7 +332,7 @@ export default function PracticeDashboard() {
         </article>
 
         {/* Card 2: Speed / Question */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Avg Speed
@@ -355,7 +353,7 @@ export default function PracticeDashboard() {
         </article>
 
         {/* Card 3: Practice Streak */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Study Streak
@@ -376,7 +374,7 @@ export default function PracticeDashboard() {
         </article>
 
         {/* Card 4: Quizzes Completed */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Completed Quizzes
@@ -411,14 +409,14 @@ export default function PracticeDashboard() {
             {TEMPLATES.map((t) => (
               <div
                 key={t.id}
-                className="p-5 rounded-xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition-all flex flex-col justify-between shadow-2xs group"
+                className="p-5 rounded-xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition flex flex-col justify-between shadow-2xs group"
               >
                 <div>
                   <div className="flex items-center justify-between mb-3">
                     <div className="w-10 h-10 rounded-xl bg-neutral-100 flex items-center justify-center shadow-2xs">
                       {t.icon}
                     </div>
-                    <span className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${t.badgeBg}`}>
+                    <span className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${t.badgeBg}`}>
                       {t.subject}
                     </span>
                   </div>
@@ -435,13 +433,13 @@ export default function PracticeDashboard() {
                   <span className="text-xs font-semibold text-neutral-500 flex items-center gap-1">
                     <BarChart2 className="w-3.5 h-3.5" /> {t.qCount} Questions
                   </span>
-                  <button
-                    onClick={() => handleStartPractice(t)}
-                    disabled={generatingTemplateId === t.id}
-                    className="px-3 py-1.5 rounded-lg bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold transition-colors disabled:opacity-50"
-                  >
-                    {generatingTemplateId === t.id ? 'Generating...' : 'Start Set'}
-                  </button>
+                  {generatingTemplateId === t.id ? (
+                    <AiThinking label="Generating" />
+                  ) : (
+                    <Button size="sm" onClick={() => handleStartPractice(t)}>
+                      Start Set
+                    </Button>
+                  )}
                 </div>
               </div>
             ))}
@@ -457,17 +455,20 @@ export default function PracticeDashboard() {
             </div>
 
             <div className="space-y-3 mb-4">
-              {history.length > 0 ? (
+              {historyLoading ? (
+                <LoadingState lines={3} />
+              ) : history.length > 0 ? (
                 history.slice(0, 5).map((session) => {
                   const pct =
                     session.questions.length > 0
                       ? Math.round((session.score / session.questions.length) * 100)
                       : 0;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={session.id}
                       onClick={() => router.push(`/student/practice/attempt?sessionId=${session.id}`)}
-                      className="p-3.5 rounded-xl border border-neutral-100 hover:border-neutral-200 bg-neutral-50/60 hover:bg-white transition-all cursor-pointer shadow-2xs group flex items-center justify-between"
+                      className="w-full text-left p-3.5 rounded-xl border border-neutral-100 hover:border-neutral-200 bg-neutral-50/60 hover:bg-white transition-colors cursor-pointer shadow-2xs group flex items-center justify-between"
                     >
                       <div className="min-w-0">
                         <h4 className="text-xs font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors truncate">
@@ -488,76 +489,57 @@ export default function PracticeDashboard() {
                       >
                         {pct}%
                       </span>
-                    </div>
+                    </button>
                   );
                 })
               ) : (
-                <div className="text-center py-8 text-xs text-neutral-400">
-                  No practice history recorded yet.
-                </div>
+                <EmptyState
+                  icon={<Award size={28} />}
+                  title="No attempts yet"
+                  description="No practice history recorded yet."
+                />
               )}
             </div>
           </div>
 
-          <button
+          <Button
+            variant="secondary"
             onClick={() => router.push('/student/practice/generate')}
-            className="w-full py-2.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-700 text-xs font-bold text-center transition-colors shadow-2xs block"
+            style={{ width: '100%' }}
           >
             Create New Practice Set
-          </button>
+          </Button>
         </div>
       </div>
 
       {/* ── 4. Template Selection Modal ── */}
-      <AnimatePresence>
-        {isTemplateModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50 backdrop-blur-xs">
-            <motion.div
-              initial={{ scale: 0.95, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              exit={{ scale: 0.95, opacity: 0 }}
-              className="bg-white rounded-2xl max-w-xl w-full p-6 shadow-xl border border-neutral-200 relative"
+      <Dialog open={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="Quiz Templates">
+        <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)', marginTop: 0 }}>Select a pre-calibrated syllabus module to start</p>
+        <div className="space-y-3">
+          {TEMPLATES.map((t) => (
+            <button
+              type="button"
+              key={`modal-${t.id}`}
+              onClick={() => {
+                setIsTemplateModalOpen(false);
+                handleStartPractice(t);
+              }}
+              className="w-full text-left flex items-center gap-3.5 p-3.5 rounded-xl border border-neutral-200 bg-neutral-50 hover:bg-white hover:border-neutral-300 transition-colors cursor-pointer group"
             >
-              <div className="flex items-center justify-between mb-4">
-                <div>
-                  <h3 className="text-lg font-bold text-neutral-900">Quiz Templates</h3>
-                  <p className="text-xs text-neutral-500">Select a pre-calibrated syllabus module to start</p>
-                </div>
-                <button
-                  onClick={() => setIsTemplateModalOpen(false)}
-                  className="w-8 h-8 rounded-full bg-neutral-100 hover:bg-neutral-200 flex items-center justify-center text-neutral-500"
-                >
-                  <X className="w-4 h-4" />
-                </button>
+              <div className="w-10 h-10 rounded-xl bg-white border border-neutral-200 flex items-center justify-center shrink-0">
+                {t.icon}
               </div>
-
-              <div className="space-y-3">
-                {TEMPLATES.map((t) => (
-                  <div
-                    key={`modal-${t.id}`}
-                    onClick={() => {
-                      setIsTemplateModalOpen(false);
-                      handleStartPractice(t);
-                    }}
-                    className="flex items-center gap-3.5 p-3.5 rounded-xl border border-neutral-200 bg-neutral-50 hover:bg-white hover:border-neutral-300 transition-all cursor-pointer group"
-                  >
-                    <div className="w-10 h-10 rounded-xl bg-white border border-neutral-200 flex items-center justify-center shrink-0">
-                      {t.icon}
-                    </div>
-                    <div className="flex-1 min-w-0">
-                      <h4 className="text-sm font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors">
-                        {t.title}
-                      </h4>
-                      <p className="text-xs text-neutral-500 truncate">{t.description}</p>
-                    </div>
-                    <ChevronRight className="w-4 h-4 text-neutral-400 group-hover:text-neutral-900" />
-                  </div>
-                ))}
+              <div className="flex-1 min-w-0">
+                <h4 className="text-sm font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors">
+                  {t.title}
+                </h4>
+                <p className="text-xs text-neutral-500 truncate">{t.description}</p>
               </div>
-            </motion.div>
-          </div>
-        )}
-      </AnimatePresence>
+              <ChevronRight className="w-4 h-4 text-neutral-400 group-hover:text-neutral-900" />
+            </button>
+          ))}
+        </div>
+      </Dialog>
     </div>
   );
 }

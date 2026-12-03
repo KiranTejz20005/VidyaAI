@@ -18,6 +18,7 @@ import { MetricCard } from '@/design-system/MetricCard';
 import { ErrorState } from '@/design-system/ErrorState';
 import { EmptyState } from '@/design-system/EmptyState';
 import { Skeleton } from '@/design-system/LoadingState';
+import { Input } from '@/design-system/Input';
 import { useAuthStore } from '@/store/auth.store';
 import type { Assignment } from '@/types/assignment.types';
 
@@ -128,14 +129,13 @@ export default function AssignmentsPage() {
       {/* Search & Filter Bar */}
       <div className="flex flex-col sm:flex-row items-center gap-3 justify-between">
         <div className="relative w-full sm:max-w-md">
-          <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" aria-hidden />
-          <input
+          <Input
             type="search"
             aria-label="Search assignments"
             placeholder="Search by title, subject, or class..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full min-h-10 pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
+            icon={<Search className="w-4 h-4" aria-hidden />}
           />
         </div>
 
@@ -183,7 +183,7 @@ export default function AssignmentsPage() {
                 initial={{ opacity: 0, y: 10 }}
                 animate={{ opacity: 1, y: 0 }}
                 transition={{ delay: idx * 0.03 }}
-                className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs hover:border-neutral-300 hover:shadow-sm transition-all flex flex-col justify-between gap-4"
+                className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs hover:border-neutral-300 hover:shadow-sm transition flex flex-col justify-between gap-4"
               >
                 <div>
                   <div className="flex items-center justify-between gap-2 mb-3">

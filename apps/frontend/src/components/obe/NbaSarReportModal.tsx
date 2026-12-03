@@ -159,19 +159,19 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-neutral-200 text-left text-xs">
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Course Code & Title</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Course Code & Title</span>
                 <p className="font-extrabold text-neutral-900">{courseCode}: {courseName}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Department</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Department</span>
                 <p className="font-extrabold text-neutral-900">{department}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Academic Session</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Academic Session</span>
                 <p className="font-extrabold text-neutral-900">{academicYear}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Compliance Status</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Compliance Status</span>
                 <p className="font-extrabold text-emerald-600 flex items-center gap-1">
                   <CheckCircle2 className="size-3.5" /> Verified Compliant
                 </p>
@@ -223,7 +223,7 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
               <div className="overflow-x-auto">
                 <table className="w-full text-center text-xs border border-neutral-300 border-collapse">
                   <thead>
-                    <tr className="bg-neutral-100 text-neutral-700 uppercase font-bold text-[10px]">
+                    <tr className="bg-neutral-100 text-neutral-700 uppercase font-bold text-[11px]">
                       <th className="p-2 border border-neutral-300 text-left">Course Outcome</th>
                       {matrixData.pos.map((po) => (
                         <th key={po.id} className="p-2 border border-neutral-300">{po.code}</th>
@@ -260,7 +260,7 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
                       );
                     })}
                     <tr className="bg-neutral-100 font-extrabold text-neutral-900">
-                      <td className="p-2 border border-neutral-300 text-left uppercase text-[10px]">Average Correlation</td>
+                      <td className="p-2 border border-neutral-300 text-left uppercase text-[11px]">Average Correlation</td>
                       {poCorrelations.map((avgVal, idx) => (
                         <td key={idx} className="p-2 border border-neutral-300 text-orange-600">
                           {avgVal}

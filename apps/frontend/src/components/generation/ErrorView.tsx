@@ -74,7 +74,7 @@ export function ErrorView({ error, onRetry, isRetrying }: ErrorViewProps) {
         <button
           onClick={onRetry}
           disabled={isRetrying}
-          className="flex items-center justify-center gap-3 w-full bg-gray-900 text-white rounded-xl px-6 py-4 text-lg sm:text-xl font-bold shadow-xl shadow-gray-900/25 hover:bg-gray-800 transition-all duration-300 disabled:opacity-50"
+          className="flex items-center justify-center gap-3 w-full bg-gray-900 text-white rounded-xl px-6 py-4 text-lg sm:text-xl font-bold shadow-xl shadow-gray-900/25 hover:bg-gray-800 transition duration-200 disabled:opacity-50"
         >
           <RefreshCw className={`w-8 h-8 ${isRetrying ? 'animate-spin' : ''}`} />
           {isRetrying ? 'Retrying...' : 'Try Again'}

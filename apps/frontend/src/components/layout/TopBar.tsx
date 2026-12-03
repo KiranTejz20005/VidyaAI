@@ -164,7 +164,7 @@ export function Topbar() {
                   onClick={(e) => e.stopPropagation()}
                   className="absolute right-0 mt-2 w-56 rounded-2xl bg-white border border-neutral-200 p-1.5 shadow-xl z-50 animate-in fade-in zoom-in-95 duration-150"
                 >
-                  <div className="px-3 py-1.5 text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                  <div className="px-3 py-1.5 text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
                     Switch Organization
                   </div>
                   <div className="space-y-0.5 max-h-48 overflow-y-auto">
@@ -203,7 +203,7 @@ export function Topbar() {
             >
               <Bell className="w-4 h-4" />
               {unreadNotificationCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-orange-500 text-white text-[10px] font-black flex items-center justify-center ring-2 ring-white tabular-nums leading-none">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 rounded-full bg-orange-500 text-white text-[11px] font-black flex items-center justify-center ring-2 ring-white tabular-nums leading-none">
                   {unreadNotificationCount > 9 ? '9+' : unreadNotificationCount}
                 </span>
               )}
@@ -226,7 +226,7 @@ export function Topbar() {
                 e.stopPropagation();
                 setIsDropdownOpen(!isDropdownOpen);
               }}
-              className="relative p-0.5 rounded-full border border-neutral-200/80 hover:border-neutral-300 hover:ring-2 hover:ring-neutral-200/60 transition-all cursor-pointer group"
+              className="relative p-0.5 rounded-full border border-neutral-200/80 hover:border-neutral-300 hover:ring-2 hover:ring-neutral-200/60 transition-colors cursor-pointer group"
               aria-label="User Profile Menu"
               title={displayName}
             >
@@ -261,7 +261,7 @@ export function Topbar() {
                     {user?.email || 'user@vidyaai.com'}
                   </p>
                   {user?.role && (
-                    <span className="inline-block mt-1 text-[9px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">
+                    <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">
                       {user.role}
                     </span>
                   )}

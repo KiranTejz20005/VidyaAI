@@ -201,7 +201,7 @@ function AttemptPageContent() {
   return (
     <div className="w-full max-w-3xl mx-auto py-2 sm:py-4 px-2 sm:px-4 flex flex-col gap-6">
       {/* Quiz Header Bar */}
-      <div className="sticky top-20 z-20 bg-white/95 backdrop-blur-md rounded-2xl border border-neutral-200/90 p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-4 transition-all">
+      <div className="sticky top-20 z-20 bg-white/95 backdrop-blur-md rounded-2xl border border-neutral-200/90 p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-4 transition">
         <div className="flex items-center gap-3.5 min-w-0">
           <button
             type="button"

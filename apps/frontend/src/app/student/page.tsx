@@ -48,7 +48,7 @@ function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: s
           <span
             key={i}
             style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition-all duration-300 opacity-80 hover:opacity-100"
+            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
           />
         );
       })}
@@ -154,7 +154,7 @@ export default function StudentDashboard() {
       {/* ── 2. Top 4 Metric Cards (Clean, exact Admin layout) ── */}
       <section className="ds-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Attendance */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Monthly Attendance
@@ -187,7 +187,7 @@ export default function StudentDashboard() {
         </article>
 
         {/* Card 2: Class Standing */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Class Standing
@@ -213,7 +213,7 @@ export default function StudentDashboard() {
         </article>
 
         {/* Card 3: Study Streak */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Study Streak
@@ -243,7 +243,7 @@ export default function StudentDashboard() {
         </article>
 
         {/* Card 4: Weekly Mastery */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Weekly Mastery
@@ -294,7 +294,7 @@ export default function StudentDashboard() {
                 dash.activeAssignments.slice(0, 4).map((assignment, idx) => (
                   <div
                     key={assignment.id || idx}
-                    className="flex flex-col justify-between p-4 rounded-xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition-all shadow-2xs group"
+                    className="flex flex-col justify-between p-4 rounded-xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition shadow-2xs group"
                   >
                     <div>
                       <div className="flex items-center justify-between mb-3">
@@ -302,7 +302,7 @@ export default function StudentDashboard() {
                           {idx % 2 === 0 ? <Zap className="w-4 h-4 text-amber-500" /> : <Calculator className="w-4 h-4 text-indigo-500" />}
                         </div>
                         <span
-                          className={`text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
+                          className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
                             assignment.dueDateStatus === 'DUE TODAY'
                               ? 'bg-red-50 text-red-600 border-red-200'
                               : 'bg-neutral-100 text-neutral-600 border-neutral-200'
@@ -327,7 +327,7 @@ export default function StudentDashboard() {
                       </div>
                       <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
                         <div
-                          className="h-full bg-neutral-900 rounded-full transition-all duration-300"
+                          className="h-full bg-neutral-900 rounded-full transition-[width,height] duration-300"
                           style={{ width: `${assignment.progress || 0}%` }}
                         />
                       </div>
@@ -350,9 +350,9 @@ export default function StudentDashboard() {
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
               <Link
                 href="/student/practice"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-orange-200 hover:bg-orange-50/20 transition-all text-center group"
+                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-orange-200 hover:bg-orange-50/20 transition text-center group"
               >
-                <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#e05934] flex items-center justify-center mb-2 group-hover:scale-105 transition-transform">
+                <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#e05934] flex items-center justify-center mb-2">
                   <BookOpen className="w-5 h-5" />
                 </div>
                 <span className="text-xs font-bold text-neutral-800">Practice Quiz</span>
@@ -361,9 +361,9 @@ export default function StudentDashboard() {
 
               <Link
                 href="/student/mastery"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-indigo-200 hover:bg-indigo-50/20 transition-all text-center group"
+                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-indigo-200 hover:bg-indigo-50/20 transition text-center group"
               >
-                <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-2 group-hover:scale-105 transition-transform">
+                <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-2">
                   <Target className="w-5 h-5" />
                 </div>
                 <span className="text-xs font-bold text-neutral-800">Topic Mastery</span>
@@ -372,9 +372,9 @@ export default function StudentDashboard() {
 
               <Link
                 href="/student/community"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-emerald-200 hover:bg-emerald-50/20 transition-all text-center group"
+                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-emerald-200 hover:bg-emerald-50/20 transition text-center group"
               >
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2 group-hover:scale-105 transition-transform">
+                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2">
                   <Users className="w-5 h-5" />
                 </div>
                 <span className="text-xs font-bold text-neutral-800">Peer Hub</span>
@@ -383,9 +383,9 @@ export default function StudentDashboard() {
 
               <Link
                 href="/student/results"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-blue-200 hover:bg-blue-50/20 transition-all text-center group"
+                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-blue-200 hover:bg-blue-50/20 transition text-center group"
               >
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2 group-hover:scale-105 transition-transform">
+                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2">
                   <TrendingUp className="w-5 h-5" />
                 </div>
                 <span className="text-xs font-bold text-neutral-800">Exam Results</span>
@@ -413,7 +413,7 @@ export default function StudentDashboard() {
                       className="flex items-center gap-3.5 p-3 rounded-xl border border-neutral-100 bg-neutral-50/50"
                     >
                       <div className="w-12 h-12 rounded-xl bg-white border border-neutral-200 flex flex-col items-center justify-center shrink-0 shadow-2xs">
-                        <span className="text-[10px] font-bold text-neutral-400 uppercase leading-tight">
+                        <span className="text-[11px] font-bold text-neutral-400 uppercase leading-tight">
                           {test.dateStr ? test.dateStr.split('\n')[0] : 'AUG'}
                         </span>
                         <span className="text-base font-extrabold text-neutral-900 leading-tight">

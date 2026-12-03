@@ -1,4 +1,5 @@
 'use client';
+import { AiThinking } from '@/design-system/AiThinking';
 import { NativeSelect } from '@/components/ui/native-select';
 
 
@@ -585,7 +586,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                       onClick={handleRegenerateQuestion}
                       disabled={regeneratingQ}
                     >
-                      {regeneratingQ ? <Loader2 size={13} className="animate-spin" /> : <Sparkles size={13} />}
+                      {regeneratingQ ? <AiThinking label="" /> : <Sparkles size={13} />}
                       Swap now
                     </button>
                   </div>

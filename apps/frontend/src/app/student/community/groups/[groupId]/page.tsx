@@ -8,6 +8,8 @@ import toast from 'react-hot-toast';
 import { ArrowLeft, Send, Users, Loader2, UserPlus, X, Search, Sparkles, MoreVertical, MessageSquare, Ban, UserCheck } from 'lucide-react';
 import { useGroupSocket } from '@/hooks/useGroupSocket';
 import { useSocketStore } from '@/store/socket.store';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button, Input, Dialog, LoadingState } from '@/design-system';
 
 type GroupMember = {
   user: {
@@ -20,6 +22,7 @@ type GroupMember = {
 };
 
 export default function GroupChatPage() {
+  const askConfirm = useConfirm();
   const router = useRouter();
   const params = useParams();
   const groupId = params.groupId as string;
@@ -166,7 +169,7 @@ export default function GroupChatPage() {
   };
 
   const handleKick = async (userId: string) => {
-    if (!confirm('Are you sure you want to kick this member from the group?')) return;
+    if (!(await askConfirm({ message: 'Are you sure you want to kick this member from the group?', danger: true }))) return;
     try {
       await api.post(`/community/groups/${groupId}/kick`, { memberId: userId });
       toast.success('Member removed successfully');
@@ -178,8 +181,8 @@ export default function GroupChatPage() {
 
   if (loading) {
     return (
-      <div className="flex h-full w-full items-center justify-center bg-slate-50/50">
-        <Loader2 size={40} className="animate-spin text-blue-500" />
+      <div className="w-full p-6">
+        <LoadingState lines={6} />
       </div>
     );
   }
@@ -192,8 +195,10 @@ export default function GroupChatPage() {
         
         {/* Header */}
         <div className="h-16 border-b border-slate-100 flex items-center px-6 gap-4 bg-white/80 backdrop-blur-md sticky top-0 z-20">
-          <button 
-            onClick={() => router.push('/student/community/groups')} 
+          <button
+            type="button"
+            aria-label="Back to groups"
+            onClick={() => router.push('/student/community/groups')}  
             className="p-2 -ml-2 rounded-full hover:bg-slate-100 text-slate-500 hover:text-slate-800 transition-colors"
           >
             <ArrowLeft size={20} />
@@ -233,7 +238,7 @@ export default function GroupChatPage() {
                   <div className={`flex flex-col max-w-[75%] ${isMe ? 'items-end' : 'items-start'}`}>
                     <div className={`flex items-baseline gap-2 mb-1.5 px-1 ${isMe ? 'flex-row-reverse' : 'flex-row'}`}>
                       <span className="text-[12px] font-bold text-slate-700">{isMe ? 'You' : `${msg.sender?.firstName || 'Unknown'} ${msg.sender?.lastName || ''}`}</span>
-                      <span className="text-[10px] text-slate-400 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
+                      <span className="text-[11px] text-slate-400 font-medium opacity-0 group-hover:opacity-100 transition-opacity">
                         {new Date(msg.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
                       </span>
                     </div>
@@ -271,9 +276,10 @@ export default function GroupChatPage() {
           )}
 
           <form onSubmit={handleSendMessage} className="flex gap-3 items-end relative max-w-4xl mx-auto">
-            <div className="flex-1 bg-slate-50 border border-slate-200 rounded-[24px] focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-500/10 transition-all flex flex-col justify-end min-h-[48px] px-4 py-1.5 shadow-sm">
-              <input 
-                value={newMessage} 
+            <div className="flex-1 bg-slate-50 border border-slate-200 rounded-[24px] focus-within:border-blue-400 focus-within:ring-4 focus-within:ring-blue-500/10 transition flex flex-col justify-end min-h-[48px] px-4 py-1.5 shadow-sm">
+              <input
+                aria-label="Message"
+                value={newMessage}  
                 onChange={handleTyping} 
                 placeholder="Type a message..."
                 className="w-full bg-transparent border-none outline-none text-[14px] text-slate-800 placeholder-slate-400 py-2 h-full"
@@ -281,10 +287,11 @@ export default function GroupChatPage() {
                 autoFocus
               />
             </div>
-            <button 
-              type="submit" 
-              disabled={sending || !newMessage.trim()} 
-              className="w-12 h-12 shrink-0 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md hover:shadow-lg hover:-translate-y-0.5 active:translate-y-0 transition-all"
+            <button
+              type="submit"
+              aria-label="Send message"
+              disabled={sending || !newMessage.trim()}  
+              className="w-12 h-12 shrink-0 rounded-full bg-blue-600 hover:bg-blue-700 text-white flex items-center justify-center cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-md hover:shadow-lg active:translate-y-0 transition"
             >
               {sending ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} className="ml-1" />}
             </button>
@@ -293,13 +300,15 @@ export default function GroupChatPage() {
       </div>
 
       {/* Right Sidebar - Members */}
-      <div className="w-[300px] shrink-0 flex flex-col bg-white border border-slate-200/60 shadow-sm rounded-2xl overflow-hidden">
+      <div className="hidden lg:flex w-[300px] shrink-0 flex-col bg-white border border-slate-200/60 shadow-sm rounded-2xl overflow-hidden">
         <div className="p-6 border-b border-slate-200/60 flex items-center justify-between">
           <h3 className="m-0 text-sm font-extrabold text-slate-800 flex items-center gap-2 tracking-tight">
             <Users size={16} className="text-slate-400" /> Members
           </h3>
           {isOwner && (
-            <button 
+            <button
+              type="button"
+              aria-label="Invite members"
               onClick={() => setShowInviteModal(true)}
               className="w-7 h-7 flex items-center justify-center rounded-full bg-blue-50 text-blue-600 hover:bg-blue-100 transition-colors tooltip"
               title="Invite Members"
@@ -313,12 +322,12 @@ export default function GroupChatPage() {
           
           {/* Online Section */}
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-green-600/80 mb-3 flex items-center gap-2">
-              Online <span className="px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[9px]">{onlineMembers.length}</span>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-green-600/80 mb-3 flex items-center gap-2">
+              Online <span className="px-1.5 py-0.5 rounded-full bg-green-100 text-green-700 text-[10px]">{onlineMembers.length}</span>
             </div>
             <div className="flex flex-col gap-1">
               {onlineMembers.map(m => (
-                <div key={m.user.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-white hover:shadow-sm transition-all cursor-default group">
+                <div key={m.user.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-white hover:shadow-sm transition cursor-default group">
                   <div className="relative shrink-0">
                     <div className="w-9 h-9 rounded-full bg-gradient-to-br from-slate-200 to-slate-300 flex items-center justify-center overflow-hidden border border-slate-200 group-hover:border-slate-300 transition-colors">
                       <img 
@@ -340,8 +349,11 @@ export default function GroupChatPage() {
                   {m.user.id !== user?.id && (
                     <div className="relative">
                       <button
+                        type="button"
+                        aria-label="Member options"
+                        aria-expanded={openMenuId === m.user.id}
                         onClick={() => setOpenMenuId(openMenuId === m.user.id ? null : m.user.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1.5 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-600 rounded-lg transition-all"
+                        className="opacity-0 group-hover:opacity-100 p-1.5 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-600 rounded-lg transition"
                         title="Member Options"
                       >
                         <MoreVertical size={14} />
@@ -386,13 +398,13 @@ export default function GroupChatPage() {
 
           {/* Offline Section */}
           <div>
-            <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
-              Offline <span className="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[9px]">{offlineMembers.length}</span>
+            <div className="text-[11px] font-bold uppercase tracking-wider text-slate-400 mb-3 flex items-center gap-2">
+              Offline <span className="px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-600 text-[10px]">{offlineMembers.length}</span>
             </div>
             <div className="flex flex-col gap-1">
               {offlineMembers.map(m => (
-                <div key={m.user.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-white hover:shadow-sm transition-all cursor-default opacity-60 hover:opacity-100 group">
-                  <div className="relative shrink-0 grayscale group-hover:grayscale-0 transition-all">
+                <div key={m.user.id} className="flex items-center gap-3 p-2 rounded-xl hover:bg-white hover:shadow-sm transition cursor-default opacity-60 hover:opacity-100 group">
+                  <div className="relative shrink-0 grayscale group-hover:grayscale-0 transition">
                     <div className="w-9 h-9 rounded-full bg-slate-200 flex items-center justify-center overflow-hidden border border-slate-200">
                       <img 
                         src={`https://api.dicebear.com/7.x/notionists/svg?seed=${m.user.id}&backgroundColor=e2e8f0`} 
@@ -412,8 +424,11 @@ export default function GroupChatPage() {
                   {m.user.id !== user?.id && (
                     <div className="relative">
                       <button
+                        type="button"
+                        aria-label="Member options"
+                        aria-expanded={openMenuId === m.user.id}
                         onClick={() => setOpenMenuId(openMenuId === m.user.id ? null : m.user.id)}
-                        className="opacity-0 group-hover:opacity-100 p-1.5 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-600 rounded-lg transition-all"
+                        className="opacity-0 group-hover:opacity-100 p-1.5 text-xs text-slate-400 hover:bg-slate-100 hover:text-slate-600 rounded-lg transition"
                         title="Member Options"
                       >
                         <MoreVertical size={14} />
@@ -460,75 +475,56 @@ export default function GroupChatPage() {
       </div>
 
       {/* Invite Modal */}
-      {showInviteModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-sm">
-          <div className="bg-white w-[90%] max-w-md rounded-2xl shadow-xl flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-200">
-            <div className="p-5 border-b border-slate-100 flex items-center justify-between bg-slate-50/50">
-              <h2 className="text-lg font-bold text-slate-800 flex items-center gap-2">
-                <UserPlus size={18} className="text-blue-500" /> Invite Members
-              </h2>
-              <button 
-                onClick={() => setShowInviteModal(false)}
-                className="w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-200 text-slate-500 transition-colors"
-              >
-                <X size={18} />
-              </button>
-            </div>
-            
-            <div className="p-5">
-              <div className="relative mb-4">
-                <Search size={16} className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" />
-                <input 
-                  type="text" 
-                  value={searchQuery}
-                  onChange={e => setSearchQuery(e.target.value)}
-                  placeholder="Search users by name or email..."
-                  className="w-full bg-slate-50 border border-slate-200 rounded-xl pl-9 pr-4 py-2.5 text-sm focus:border-blue-400 focus:ring-4 focus:ring-blue-500/10 transition-all outline-none"
-                  autoFocus
-                />
-              </div>
-
-              <div className="flex flex-col gap-2 min-h-[150px] max-h-[300px] overflow-y-auto custom-scrollbar">
-                {isSearching ? (
-                  <div className="flex items-center justify-center h-20">
-                    <Loader2 size={24} className="animate-spin text-blue-500" />
-                  </div>
-                ) : searchResults.length === 0 ? (
-                  <div className="text-center text-slate-500 text-sm mt-4">
-                    No matching users found.
-                  </div>
-                ) : (
-                  searchResults.map(u => (
-                    <div key={u.id} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100">
-                      <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">
-                          <img 
-                            src={`https://api.dicebear.com/7.x/notionists/svg?seed=${u.id}&backgroundColor=e2e8f0`} 
-                            alt="" 
-                            className="w-full h-full object-cover" 
-                          />
-                        </div>
-                        <div>
-                          <div className="text-sm font-bold text-slate-800 leading-none">{u.firstName} {u.lastName}</div>
-                          <div className="text-xs text-slate-500 mt-1">{u.email}</div>
-                        </div>
-                      </div>
-                      <button 
-                        onClick={() => handleInvite(u.id)}
-                        disabled={invitingUserId === u.id}
-                        className="px-3 py-1.5 bg-blue-50 text-blue-600 hover:bg-blue-600 hover:text-white text-xs font-bold rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center gap-1.5"
-                      >
-                        {invitingUserId === u.id ? <Loader2 size={12} className="animate-spin" /> : <UserPlus size={12} />} 
-                        Invite
-                      </button>
-                    </div>
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
+      <Dialog open={showInviteModal} onClose={() => setShowInviteModal(false)} title="Invite Members">
+        <div className="mb-4">
+          <Input
+            type="text"
+            aria-label="Search users"
+            icon={<Search size={16} />}
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            placeholder="Search users by name or email..."
+            autoFocus
+          />
         </div>
-      )}
+
+        <div className="flex flex-col gap-2 min-h-[150px] max-h-[300px] overflow-y-auto custom-scrollbar">
+          {isSearching ? (
+            <LoadingState lines={3} />
+          ) : searchResults.length === 0 ? (
+            <div className="text-center text-sm mt-4" style={{ color: 'var(--text-secondary)' }}>
+              No matching users found.
+            </div>
+          ) : (
+            searchResults.map(u => (
+              <div key={u.id} className="flex items-center justify-between p-2 hover:bg-slate-50 rounded-xl transition-colors border border-transparent hover:border-slate-100">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-full bg-slate-200 overflow-hidden shrink-0">
+                    <img
+                      src={`https://api.dicebear.com/7.x/notionists/svg?seed=${u.id}&backgroundColor=e2e8f0`}
+                      alt=""
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div>
+                    <div className="text-sm font-bold text-slate-800 leading-none">{u.firstName} {u.lastName}</div>
+                    <div className="text-xs text-slate-500 mt-1">{u.email}</div>
+                  </div>
+                </div>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => handleInvite(u.id)}
+                  loading={invitingUserId === u.id}
+                  icon={<UserPlus size={12} />}
+                >
+                  Invite
+                </Button>
+              </div>
+            ))
+          )}
+        </div>
+      </Dialog>
 
     </div>
   );

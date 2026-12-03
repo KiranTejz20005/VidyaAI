@@ -20,6 +20,7 @@ import { ActionCard } from '@/design-system/ActionCard';
 import { Card } from '@/design-system/Card';
 import { LoadingState } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
+import { Button } from '@/design-system/Button';
 import { useAdminAuthStore } from '@/store/admin-auth.store';
 import { useAuthStore } from '@/store/auth.store';
 
@@ -48,6 +49,7 @@ export default function AdminDashboard() {
   const [data, setData] = useState<DashboardData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const activeOrganizationId = useAdminAuthStore((s) => s.activeOrganizationId);
   const user = useAuthStore((s) => s.user);
   
@@ -78,10 +80,10 @@ export default function AdminDashboard() {
         setLoading(false);
       }
     })();
-  }, [activeOrganizationId, isAdmin, user, router]);
+  }, [activeOrganizationId, isAdmin, user, router, reloadKey]);
 
   if (loading) return <LoadingState lines={8} />;
-  if (error) return <ErrorState message={error} onRetry={() => { setLoading(true); setError(null); }} />;
+  if (error) return <ErrorState message={error} onRetry={() => setReloadKey((k) => k + 1)} />;
 
   // Non-admin roles are redirected to their own dashboard in the effect above.
   if (!isAdmin) return <LoadingState lines={4} />;
@@ -232,12 +234,14 @@ export default function AdminDashboard() {
                   <span style={{ color: item.valueColor || 'var(--text-primary)', fontSize: 'var(--text-base)' }}>{item.value}</span>
                 </div>
                 <div style={{ width: '100%', height: 8, background: 'var(--bg-hover)', borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
-                  <div style={{
+                  <div className="motion-reduce:transition-none" style={{
+                    width: '100%',
                     height: '100%',
                     background: item.color,
                     borderRadius: 'var(--radius-pill)',
-                    width: `${typeof item.value === 'number' ? Math.min(item.value * 10, 100) : summary.submissionRate}%`,
-                    transition: 'width 0.3s ease',
+                    transform: `scaleX(${(typeof item.value === 'number' ? Math.min(item.value * 10, 100) : summary.submissionRate) / 100})`,
+                    transformOrigin: 'left',
+                    transition: 'transform var(--dur-base) var(--ease-out)',
                   }} />
                 </div>
               </div>
@@ -264,36 +268,23 @@ export default function AdminDashboard() {
         </Card>
       </div>
 
-      <button style={{
-        position: 'fixed',
-        bottom: 32,
-        right: 32,
-        background: '#111827',
-        color: 'white',
-        padding: '12px 24px',
-        borderRadius: 'var(--radius-pill)',
-        display: 'flex',
-        alignItems: 'center',
-        gap: 8,
-        fontSize: 'var(--text-sm)',
-        fontWeight: 600,
-        boxShadow: 'var(--shadow-lg)',
-        border: 'none',
-        cursor: 'pointer',
-        zIndex: 50,
-        transition: 'transform 0.2s, box-shadow 0.2s'
-      }}
-      onMouseEnter={(e) => {
-        e.currentTarget.style.transform = 'translateY(-2px)';
-        e.currentTarget.style.boxShadow = '0 12px 40px rgba(0,0,0,0.15)';
-      }}
-      onMouseLeave={(e) => {
-        e.currentTarget.style.transform = 'none';
-        e.currentTarget.style.boxShadow = 'var(--shadow-lg)';
-      }}
+      <Button
+        icon={<span aria-hidden="true" style={{ color: 'var(--brand)' }}>✨</span>}
+        style={{
+          position: 'fixed',
+          bottom: 32,
+          right: 32,
+          zIndex: 50,
+          background: 'var(--text-primary)',
+          color: 'white',
+          padding: '12px 24px',
+          borderRadius: 'var(--radius-pill)',
+          fontSize: 'var(--text-sm)',
+          boxShadow: 'var(--shadow-lg)',
+        }}
       >
-        <span style={{ color: 'var(--brand)' }}>✨</span> Launch AI Assistant
-      </button>
+        Launch AI Assistant
+      </Button>
     </div>
   );
 }

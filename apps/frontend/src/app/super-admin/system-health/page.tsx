@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { adminService } from '@/services/admin.service';
 import { format } from 'date-fns';
+import { ErrorState, LoadingState } from '@/design-system';
 
 interface SystemHealthData {
   uptime: number;
@@ -147,8 +148,10 @@ export default function SystemHealthPage() {
             <span>Operational (All Systems)</span>
           </div>
           <button
+            type="button"
+            aria-label="Refresh metrics"
             onClick={handleManualRefresh}
-            className="p-2 rounded-xl bg-white border border-neutral-200 hover:bg-neutral-50 text-neutral-700 transition-all shadow-2xs"
+            className="p-2 rounded-xl bg-white border border-neutral-200 hover:bg-neutral-50 text-neutral-700 transition shadow-2xs"
             title="Refresh Metrics"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
@@ -156,6 +159,12 @@ export default function SystemHealthPage() {
         </div>
       </div>
 
+      {isLoading && !health ? (
+        <LoadingState lines={8} />
+      ) : error && !health ? (
+        <ErrorState message={error} onRetry={handleManualRefresh} />
+      ) : (
+      <>
       {/* 4 Telemetry Metrics */}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
         <div className="p-5 rounded-2xl border border-neutral-200/90 bg-white shadow-xs flex flex-col justify-between">
@@ -223,10 +232,10 @@ export default function SystemHealthPage() {
               return (
                 <div
                   key={i}
-                  className="flex-1 bg-neutral-900 hover:bg-[#e05934] rounded-t-sm transition-all cursor-pointer group relative"
+                  className="flex-1 bg-neutral-900 hover:bg-[#e05934] rounded-t-sm transition cursor-pointer group relative"
                   style={{ height: `${heightPct}%` }}
                 >
-                  <div className="opacity-0 group-hover:opacity-100 absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-neutral-900 text-white text-[10px] py-0.5 px-1.5 rounded whitespace-nowrap pointer-events-none transition-opacity">
+                  <div className="opacity-0 group-hover:opacity-100 absolute bottom-full mb-1 left-1/2 -translate-x-1/2 bg-neutral-900 text-white text-[11px] py-0.5 px-1.5 rounded whitespace-nowrap pointer-events-none transition-opacity">
                     {val} req/s
                   </div>
                 </div>
@@ -276,7 +285,7 @@ export default function SystemHealthPage() {
                     <div className="text-sm font-extrabold text-neutral-900">
                       {formatLatency(provider.latencyMs)}
                     </div>
-                    <span className="text-[10px] font-bold text-emerald-600">Optimal</span>
+                    <span className="text-[11px] font-bold text-emerald-600">Optimal</span>
                   </div>
                 </div>
               ))
@@ -331,6 +340,8 @@ export default function SystemHealthPage() {
           )}
         </div>
       </div>
+      </>
+      )}
     </div>
   );
 }

@@ -25,8 +25,9 @@ import {
 import { api } from '@/lib/api';
 import { adminService } from '@/services/admin.service';
 import { format } from 'date-fns';
-import { NativeSelect } from '@/components/ui/native-select';
 import toast from 'react-hot-toast';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { Button, Dialog, EmptyState, ErrorState, Input, Select } from '@/design-system';
 
 interface KnowledgeStats {
   totalArticles: number;
@@ -58,6 +59,7 @@ const CATEGORY_PILLS = [
 ];
 
 export default function KnowledgePage() {
+  const askConfirm = useConfirm();
   const [data, setData] = useState<KnowledgeStats | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -157,7 +159,7 @@ export default function KnowledgePage() {
   };
 
   const handleDeleteResource = async (id: string, name: string) => {
-    if (!confirm(`Are you sure you want to delete "${name}" from the repository?`)) return;
+    if (!(await askConfirm({ message: `Are you sure you want to delete "${name}" from the repository?`, danger: true }))) return;
     try {
       setDeletingId(id);
       await api.delete(`/admin/knowledge/resources/${id}`);
@@ -248,46 +250,47 @@ export default function KnowledgePage() {
         <div className="flex items-center gap-3">
           <button
             onClick={handleRefresh}
-            className="p-2 rounded-xl bg-white border border-neutral-200/90 hover:bg-neutral-50 text-neutral-700 transition-all shadow-2xs"
+            className="p-2 rounded-xl bg-white border border-neutral-200/90 hover:bg-neutral-50 text-neutral-700 transition shadow-2xs"
             title="Refresh Knowledge Base"
+            aria-label="Refresh knowledge base"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin' : ''}`} />
           </button>
-          <button
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => setIsAddResourceModalOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
+            icon={<Plus className="w-4 h-4" />}
           >
-            <Plus className="w-4 h-4" />
-            <span>Add Resource</span>
-          </button>
+            Add Resource
+          </Button>
         </div>
       </div>
 
       {/* Search and Category Filters */}
       <div className="flex flex-col gap-4">
-        <div className="flex items-center bg-white border border-neutral-200/90 rounded-2xl px-4 py-1.5 shadow-2xs focus-within:ring-2 focus-within:ring-[#e05934] transition-all">
+        <div className="flex items-center bg-white border border-neutral-200/90 rounded-2xl px-4 py-1.5 shadow-2xs focus-within:ring-2 focus-within:ring-[#e05934] transition">
           <Search className="w-4 h-4 text-neutral-400 shrink-0 mr-3" />
           <input 
             type="text" 
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search documentation, articles, or training modules..." 
+            placeholder="Search documentation, articles, or training modules..."
+            aria-label="Search knowledge base"
             className="w-full bg-transparent border-none outline-none py-2 text-xs md:text-sm text-neutral-900 placeholder:text-neutral-400 font-medium"
           />
           {searchQuery && (
             <button 
               onClick={() => setSearchQuery('')}
+              aria-label="Clear search"
               className="p-1 hover:bg-neutral-100 rounded-lg text-neutral-400 mr-2"
             >
               <X className="w-3.5 h-3.5" />
             </button>
           )}
-          <button 
-            onClick={() => {}}
-            className="bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold px-4 py-2 rounded-xl transition-all shadow-xs"
-          >
+          <Button variant="primary" size="sm" onClick={() => {}}>
             Search
-          </button>
+          </Button>
         </div>
 
         {/* Category Filter Pills */}
@@ -298,7 +301,7 @@ export default function KnowledgePage() {
               <button 
                 key={pill} 
                 onClick={() => setActiveCategory(pill)}
-                className={`whitespace-nowrap px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
+                className={`whitespace-nowrap px-4 py-2 rounded-xl text-xs font-bold transition border ${
                   isActive 
                     ? 'bg-neutral-900 text-white border-neutral-900 shadow-xs' 
                     : 'bg-white text-neutral-600 border-neutral-200/90 hover:bg-neutral-50 hover:text-neutral-900'
@@ -374,7 +377,7 @@ export default function KnowledgePage() {
                     <div 
                       key={idx} 
                       onClick={() => setActiveCategory(cat.name)}
-                      className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition-all border ${
+                      className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition border ${
                         isSelected 
                           ? 'bg-neutral-900 text-white border-neutral-900 shadow-xs' 
                           : 'bg-neutral-50 hover:bg-neutral-100 border-neutral-200/60 text-neutral-900'
@@ -400,12 +403,14 @@ export default function KnowledgePage() {
           </div>
 
           <div className="pt-4 mt-auto border-t border-neutral-100">
-            <button 
+            <Button
+              variant="secondary"
+              size="sm"
+              className="w-full"
               onClick={() => setIsCategoriesModalOpen(true)}
-              className="w-full py-2.5 px-4 bg-white hover:bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-bold text-neutral-800 transition-all shadow-2xs text-center"
             >
               View All Categories
-            </button>
+            </Button>
           </div>
         </div>
 
@@ -419,13 +424,14 @@ export default function KnowledgePage() {
                 Live database resources, handouts, whitepapers, and guides
               </p>
             </div>
-            <button 
+            <Button
+              variant="primary"
+              size="sm"
               onClick={() => setIsAddResourceModalOpen(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-xs font-bold transition-all shadow-xs"
+              icon={<Plus className="w-3.5 h-3.5" />}
             >
-              <Plus className="w-3.5 h-3.5" /> 
-              <span>Add Resource</span>
-            </button>
+              Add Resource
+            </Button>
           </div>
 
           {/* Table Container (flex-1 so table fills space and footer stays static at the bottom) */}
@@ -434,16 +440,18 @@ export default function KnowledgePage() {
               <div className="p-6 space-y-3 flex-1">
                 {[1, 2, 3, 4, 5].map(i => <div key={i} className="skeleton h-12 rounded-xl" />)}
               </div>
+            ) : error && !data ? (
+              <ErrorState message={error} onRetry={handleRefresh} />
             ) : filteredActivities.length === 0 ? (
-              <div className="flex-1 flex flex-col items-center justify-center p-12 text-center">
-                <FileText className="w-10 h-10 text-neutral-300 mb-2" />
-                <h4 className="text-sm font-bold text-neutral-800">No Resources Found</h4>
-                <p className="text-xs text-neutral-400 mt-1 max-w-sm">
-                  {searchQuery 
-                    ? `No resources matching "${searchQuery}" in ${activeCategory}.` 
-                    : `No items in ${activeCategory}. Click "+ Add Resource" to upload materials.`}
-                </p>
-              </div>
+              <EmptyState
+                icon={<FileText className="w-10 h-10 text-neutral-300" />}
+                title="No Resources Found"
+                description={
+                  searchQuery
+                    ? `No resources matching "${searchQuery}" in ${activeCategory}.`
+                    : `No items in ${activeCategory}. Click "+ Add Resource" to upload materials.`
+                }
+              />
             ) : (
               <table className="w-full text-left text-xs">
                 <thead>
@@ -480,7 +488,7 @@ export default function KnowledgePage() {
                           </div>
                         </td>
                         <td className="py-3.5 px-4">
-                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold border ${typeStyle}`}>
+                          <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold border ${typeStyle}`}>
                             {act.type}
                           </span>
                         </td>
@@ -497,7 +505,7 @@ export default function KnowledgePage() {
                                 href={act.fileUrl.startsWith('http') ? act.fileUrl : act.fileUrl}
                                 target="_blank"
                                 rel="noopener noreferrer"
-                                className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 transition-all"
+                                className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-100 text-neutral-600 hover:text-neutral-900 transition"
                                 title="Open or Download Resource"
                               >
                                 <Download className="w-3.5 h-3.5" />
@@ -506,8 +514,9 @@ export default function KnowledgePage() {
                             <button
                               onClick={() => handleDeleteResource(act.id, act.resourceName)}
                               disabled={deletingId === act.id}
-                              className="p-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 transition-all disabled:opacity-50"
+                              className="p-1.5 rounded-lg border border-rose-200 hover:bg-rose-50 text-rose-600 transition disabled:opacity-50"
                               title="Delete Resource"
+                              aria-label={`Delete ${act.resourceName}`}
                             >
                               {deletingId === act.id ? (
                                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -527,214 +536,153 @@ export default function KnowledgePage() {
 
           {/* Static Anchored Bottom Footer */}
           <div className="p-4 text-center border-t border-neutral-100 bg-neutral-50/60 mt-auto">
-            <button 
-              onClick={() => router.push('/super-admin/system-health')}
-              className="text-xs font-bold text-neutral-600 hover:text-neutral-900 transition-colors"
-            >
+            <Button variant="ghost" size="sm" onClick={() => router.push('/super-admin/system-health')}>
               See full activity log
-            </button>
+            </Button>
           </div>
         </div>
       </div>
 
       {/* View All Categories Modal */}
-      {isCategoriesModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 shadow-xl max-w-md w-full p-6 flex flex-col gap-4 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex justify-between items-start">
-              <div>
-                <h3 className="text-base font-extrabold text-neutral-900">All Knowledge Categories</h3>
-                <p className="text-xs text-neutral-500 mt-0.5">Browse all categories in the central repository</p>
-              </div>
-              <button 
-                onClick={() => setIsCategoriesModalOpen(false)}
-                className="p-1.5 rounded-xl hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
-              {categories.map((cat, idx) => (
-                <div 
-                  key={idx} 
-                  onClick={() => {
-                    setActiveCategory(cat.name);
-                    setIsCategoriesModalOpen(false);
-                  }}
-                  className="flex items-center justify-between p-3 rounded-xl border border-neutral-100 hover:bg-neutral-50 cursor-pointer transition-all"
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-neutral-100 flex items-center justify-center">
-                      {getCategoryIcon(cat.name)}
-                    </div>
-                    <span className="text-xs font-bold text-neutral-900">{cat.name}</span>
-                  </div>
-                  <span className="text-xs font-semibold text-neutral-500 bg-neutral-100 px-2.5 py-0.5 rounded-full">
-                    {cat.count}
-                  </span>
+      <Dialog
+        open={isCategoriesModalOpen}
+        onClose={() => setIsCategoriesModalOpen(false)}
+        title="All Knowledge Categories"
+        size="sm"
+        footer={
+          <Button variant="primary" size="sm" onClick={() => setIsCategoriesModalOpen(false)}>
+            Close
+          </Button>
+        }
+      >
+        <p className="text-xs text-neutral-500 -mt-2 mb-4">Browse all categories in the central repository</p>
+        <div className="flex flex-col gap-2 max-h-72 overflow-y-auto pr-1">
+          {categories.map((cat, idx) => (
+            <div 
+              key={idx} 
+              onClick={() => {
+                setActiveCategory(cat.name);
+                setIsCategoriesModalOpen(false);
+              }}
+              className="flex items-center justify-between p-3 rounded-xl border border-neutral-100 hover:bg-neutral-50 cursor-pointer transition"
+            >
+              <div className="flex items-center gap-3">
+                <div className="w-8 h-8 rounded-lg bg-neutral-100 flex items-center justify-center">
+                  {getCategoryIcon(cat.name)}
                 </div>
-              ))}
+                <span className="text-xs font-bold text-neutral-900">{cat.name}</span>
+              </div>
+              <span className="text-xs font-semibold text-neutral-500 bg-neutral-100 px-2.5 py-0.5 rounded-full">
+                {cat.count}
+              </span>
             </div>
-
-            <div className="flex justify-end pt-2 border-t border-neutral-100">
-              <button
-                onClick={() => setIsCategoriesModalOpen(false)}
-                className="px-4 py-2 bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold rounded-xl transition-all"
-              >
-                Close
-              </button>
-            </div>
-          </div>
+          ))}
         </div>
-      )}
+      </Dialog>
 
       {/* Add Resource Modal */}
-      {isAddResourceModalOpen && (
-        <div className="fixed inset-0 bg-black/40 backdrop-blur-xs z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 shadow-xl max-w-lg w-full p-6 flex flex-col gap-5 animate-in fade-in zoom-in-95 duration-150">
-            <div className="flex justify-between items-start pb-3 border-b border-neutral-100">
-              <div>
-                <h3 className="text-base font-extrabold text-neutral-900">Add New Knowledge Resource</h3>
-                <p className="text-xs text-neutral-500 mt-0.5">Upload a document to blob storage or link external materials</p>
-              </div>
-              <button 
-                onClick={closeAddResourceModal}
-                className="p-1.5 rounded-xl hover:bg-neutral-100 text-neutral-400 hover:text-neutral-700"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
+      <Dialog
+        open={isAddResourceModalOpen}
+        onClose={closeAddResourceModal}
+        title="Add New Knowledge Resource"
+      >
+        <p className="text-xs text-neutral-500 -mt-2 mb-4">Upload a document to blob storage or link external materials</p>
+        <form onSubmit={handleCreateResource} className="space-y-4">
+          <Input
+            label="Resource Title *"
+            type="text"
+            value={resourceTitle}
+            onChange={(e) => setResourceTitle(e.target.value)}
+            placeholder="e.g. Q3 Security & Audit Guidelines"
+            required
+          />
 
-            <form onSubmit={handleCreateResource} className="space-y-4">
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                  Resource Title <span className="text-rose-500">*</span>
-                </label>
-                <input 
-                  type="text" 
-                  value={resourceTitle}
-                  onChange={(e) => setResourceTitle(e.target.value)}
-                  placeholder="e.g. Q3 Security & Audit Guidelines" 
-                  required
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                />
-              </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Select
+              label="Category *"
+              value={resourceCategory}
+              onChange={(e) => setResourceCategory(e.target.value)}
+              options={[
+                { value: 'Architecture', label: 'Architecture' },
+                { value: 'Compliance & Security', label: 'Compliance & Security' },
+                { value: 'Integration APIs', label: 'Integration APIs' },
+                { value: 'User Training', label: 'User Training' },
+                { value: 'Organization Flow', label: 'Organization Flow' },
+                { value: 'Security Docs', label: 'Security Docs' },
+                { value: 'System Admin', label: 'System Admin' },
+              ]}
+            />
 
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                    Category <span className="text-rose-500">*</span>
-                  </label>
-                  <NativeSelect
-                    value={resourceCategory}
-                    onChange={(e) => setResourceCategory(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                  >
-                    <option value="Architecture">Architecture</option>
-                    <option value="Compliance & Security">Compliance & Security</option>
-                    <option value="Integration APIs">Integration APIs</option>
-                    <option value="User Training">User Training</option>
-                    <option value="Organization Flow">Organization Flow</option>
-                    <option value="Security Docs">Security Docs</option>
-                    <option value="System Admin">System Admin</option>
-                  </NativeSelect>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                    Resource Type
-                  </label>
-                  <NativeSelect
-                    value={resourceType}
-                    onChange={(e) => setResourceType(e.target.value)}
-                    className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                  >
-                    <option value="DOCUMENT">Document (PDF / Text)</option>
-                    <option value="MEDIA">Media / Video</option>
-                    <option value="CODE">Code / JSON / API</option>
-                    <option value="GUIDELINE">Policy / Guideline</option>
-                  </NativeSelect>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                  Description / Overview
-                </label>
-                <textarea
-                  value={resourceDescription}
-                  onChange={(e) => setResourceDescription(e.target.value)}
-                  placeholder="Summary of document purpose and guidelines..."
-                  rows={2}
-                  className="w-full px-3.5 py-2 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all resize-none"
-                />
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                  Upload File (Stored in Blob Storage)
-                </label>
-                <div className="border border-dashed border-neutral-300 rounded-xl p-4 bg-neutral-50/50 hover:bg-neutral-50 text-center flex flex-col items-center justify-center cursor-pointer relative">
-                  <input 
-                    type="file"
-                    onChange={(e) => {
-                      if (e.target.files && e.target.files[0]) {
-                        setSelectedFile(e.target.files[0]);
-                      }
-                    }}
-                    className="absolute inset-0 opacity-0 cursor-pointer"
-                  />
-                  <Upload className="w-5 h-5 text-neutral-400 mb-1.5" />
-                  <span className="text-xs font-bold text-neutral-700">
-                    {selectedFile ? selectedFile.name : 'Click or drop file to upload'}
-                  </span>
-                  <span className="text-[10px] text-neutral-400 mt-0.5">
-                    {selectedFile ? `${formatFileSize(selectedFile.size)} • Ready to store` : 'PDF, DOCX, MP4, JSON, TXT up to 50MB'}
-                  </span>
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-bold text-neutral-700 mb-1.5">
-                  Or External Link URL
-                </label>
-                <input 
-                  type="url" 
-                  value={externalUrl}
-                  onChange={(e) => setExternalUrl(e.target.value)}
-                  placeholder="https://docs.example.com/spec or https://youtube.com/..." 
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
-                />
-              </div>
-
-              <div className="flex gap-2 justify-end pt-3 border-t border-neutral-100">
-                <button 
-                  type="button"
-                  onClick={closeAddResourceModal}
-                  className="px-4 py-2.5 bg-white hover:bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-bold text-neutral-700 transition-all"
-                >
-                  Cancel
-                </button>
-                <button 
-                  type="submit"
-                  disabled={isSubmitting}
-                  className="px-5 py-2.5 bg-[#e05934] hover:bg-[#c94a2a] disabled:opacity-50 text-white text-xs font-bold rounded-xl transition-all shadow-xs flex items-center gap-2"
-                >
-                  {isSubmitting ? (
-                    <>
-                      <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      <span>Saving...</span>
-                    </>
-                  ) : (
-                    <span>Save Resource</span>
-                  )}
-                </button>
-              </div>
-            </form>
+            <Select
+              label="Resource Type"
+              value={resourceType}
+              onChange={(e) => setResourceType(e.target.value)}
+              options={[
+                { value: 'DOCUMENT', label: 'Document (PDF / Text)' },
+                { value: 'MEDIA', label: 'Media / Video' },
+                { value: 'CODE', label: 'Code / JSON / API' },
+                { value: 'GUIDELINE', label: 'Policy / Guideline' },
+              ]}
+            />
           </div>
-        </div>
-      )}
+
+          <div>
+            <label htmlFor="resource-description" className="block text-xs font-bold text-neutral-700 mb-1.5">
+              Description / Overview
+            </label>
+            <textarea
+              id="resource-description"
+              value={resourceDescription}
+              onChange={(e) => setResourceDescription(e.target.value)}
+              placeholder="Summary of document purpose and guidelines..."
+              rows={2}
+              className="w-full px-3.5 py-2 bg-neutral-50 border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition resize-none"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-bold text-neutral-700 mb-1.5">
+              Upload File (Stored in Blob Storage)
+            </label>
+            <div className="border border-dashed border-neutral-300 rounded-xl p-4 bg-neutral-50/50 hover:bg-neutral-50 text-center flex flex-col items-center justify-center cursor-pointer relative">
+              <input 
+                type="file"
+                aria-label="Upload resource file"
+                onChange={(e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    setSelectedFile(e.target.files[0]);
+                  }
+                }}
+                className="absolute inset-0 opacity-0 cursor-pointer"
+              />
+              <Upload className="w-5 h-5 text-neutral-400 mb-1.5" />
+              <span className="text-xs font-bold text-neutral-700">
+                {selectedFile ? selectedFile.name : 'Click or drop file to upload'}
+              </span>
+              <span className="text-[11px] text-neutral-400 mt-0.5">
+                {selectedFile ? `${formatFileSize(selectedFile.size)} • Ready to store` : 'PDF, DOCX, MP4, JSON, TXT up to 50MB'}
+              </span>
+            </div>
+          </div>
+
+          <Input
+            label="Or External Link URL"
+            type="url"
+            value={externalUrl}
+            onChange={(e) => setExternalUrl(e.target.value)}
+            placeholder="https://docs.example.com/spec or https://youtube.com/..."
+          />
+
+          <div className="flex gap-2 justify-end pt-3 border-t border-neutral-100">
+            <Button variant="secondary" size="sm" onClick={closeAddResourceModal}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={isSubmitting}>
+              {isSubmitting ? 'Saving...' : 'Save Resource'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </div>
   );
 }

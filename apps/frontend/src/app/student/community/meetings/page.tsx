@@ -1,10 +1,11 @@
 'use client';
 
 import { FormEvent, useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, List, Mic, MicOff, MonitorUp, PhoneOff, PlayCircle, Plus, Settings, Users, Video, VideoOff, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Clock, List, Mic, MicOff, MonitorUp, PhoneOff, PlayCircle, Plus, Settings, Users, Video, VideoOff } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
+import { Button, Input, Dialog, EmptyState, ErrorState, LoadingState } from '@/design-system';
 
 type Meeting = {
   id: string;
@@ -31,7 +32,7 @@ function InMeetingView({ meeting, user, onLeave }: { meeting: Meeting; user: any
   const [videoOff, setVideoOff] = useState(false);
   const hostName = meeting.host ? `${meeting.host.firstName} ${meeting.host.lastName}` : user ? `${user.firstName} ${user.lastName}` : 'Host';
   const selfName = user ? `${user.firstName} ${user.lastName}` : 'You';
-  const camBtn = (active: boolean): React.CSSProperties => ({ width: 48, height: 48, borderRadius: 14, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: active ? '#fee2e2' : '#fff', color: active ? '#dc2626' : '#0f172a', transition: 'all .15s' });
+  const camBtn = (active: boolean): React.CSSProperties => ({ width: 48, height: 48, borderRadius: 14, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: active ? '#fee2e2' : '#fff', color: active ? '#dc2626' : '#0f172a', transition: 'background-color .15s, color .15s' });
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '100vh', background: '#0b1020', color: '#fff', padding: 20 }}>
@@ -40,7 +41,7 @@ function InMeetingView({ meeting, user, onLeave }: { meeting: Meeting; user: any
           <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{meeting.title}</h1>
           <p style={{ margin: '4px 0 0', fontSize: 13, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>Hosted by {hostName}</p>
         </div>
-        <button onClick={onLeave} style={{ background: '#dc2626', border: 'none', borderRadius: 12, padding: '10px 20px', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer' }}>Leave</button>
+        <Button variant="danger" onClick={onLeave}>Leave</Button>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, flex: 1, minHeight: 280 }}>
         <div style={{ background: '#1e293b', borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', minHeight: 240 }}>
@@ -55,11 +56,11 @@ function InMeetingView({ meeting, user, onLeave }: { meeting: Meeting; user: any
         </div>
       </div>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 20, background: 'rgba(255,255,255,0.08)', borderRadius: 20, padding: 16 }}>
-        <button onClick={() => setMicMuted(v => !v)} style={camBtn(micMuted)}>{micMuted ? <MicOff size={20} /> : <Mic size={20} />}</button>
-        <button onClick={() => setVideoOff(v => !v)} style={camBtn(videoOff)}>{videoOff ? <VideoOff size={20} /> : <Video size={20} />}</button>
-        <button style={camBtn(false)}><MonitorUp size={20} /></button>
-        <button style={camBtn(false)}><Settings size={20} /></button>
-        <button onClick={onLeave} style={{ ...camBtn(false), background: '#dc2626', color: '#fff' }}><PhoneOff size={20} /></button>
+        <button type="button" aria-label={micMuted ? 'Unmute microphone' : 'Mute microphone'} aria-pressed={micMuted} onClick={() => setMicMuted(v => !v)} style={camBtn(micMuted)}>{micMuted ? <MicOff size={20} /> : <Mic size={20} />}</button>
+        <button type="button" aria-label={videoOff ? 'Turn camera on' : 'Turn camera off'} aria-pressed={videoOff} onClick={() => setVideoOff(v => !v)} style={camBtn(videoOff)}>{videoOff ? <VideoOff size={20} /> : <Video size={20} />}</button>
+        <button type="button" aria-label="Share screen" style={camBtn(false)}><MonitorUp size={20} /></button>
+        <button type="button" aria-label="Settings" style={camBtn(false)}><Settings size={20} /></button>
+        <button type="button" aria-label="Leave meeting" onClick={onLeave} style={{ ...camBtn(false), background: '#dc2626', color: '#fff' }}><PhoneOff size={20} /></button>
       </div>
     </div>
   );
@@ -70,9 +71,6 @@ function ScheduleModal({ onClose, onCreated }: { onClose: () => void; onCreated:
   const [scheduledAt, setAt] = useState('');
   const [meetingLink, setLink] = useState('');
   const [creating, setCreating] = useState(false);
-  const inp: React.CSSProperties = { height: 44, borderRadius: 12, border: '1px solid #e2e8f0', padding: '0 14px', fontSize: 13, fontWeight: 500, color: '#0f172a', outline: 'none', width: '100%', boxSizing: 'border-box' as const, background: '#fff', fontFamily: 'inherit' };
-  const lbl: React.CSSProperties = { display: 'flex', flexDirection: 'column', gap: 6 };
-  const lt: React.CSSProperties = { fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: '#64748b' };
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -89,23 +87,23 @@ function ScheduleModal({ onClose, onCreated }: { onClose: () => void; onCreated:
   };
 
   return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)', padding: 16 }}>
-      <form onSubmit={submit} style={{ background: '#fff', borderRadius: 24, width: '100%', maxWidth: 520, boxShadow: '0 24px 48px rgba(0,0,0,0.15)', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 24px', borderBottom: '1px solid #e2e8f0' }}>
-          <h2 style={{ margin: 0, fontSize: 18, fontWeight: 800, color: '#0f172a' }}>Schedule Meeting</h2>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', borderRadius: 8, padding: 6, color: '#64748b' }}><X size={20} /></button>
-        </div>
-        <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <label style={lbl}><span style={lt}>Title</span><input value={title} onChange={e => setTitle(e.target.value)} style={inp} placeholder="Advanced Algorithm Models" required /></label>
-          <label style={lbl}><span style={lt}>Date and Time</span><input type="datetime-local" value={scheduledAt} onChange={e => setAt(e.target.value)} style={inp} required /></label>
-          <label style={lbl}><span style={lt}>Meeting Link</span><input value={meetingLink} onChange={e => setLink(e.target.value)} style={inp} placeholder="https://meet.example.com/…" /></label>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 24px', borderTop: '1px solid #e2e8f0' }}>
-          <button type="button" onClick={onClose} style={{ height: 40, borderRadius: 10, border: 'none', background: 'transparent', color: '#64748b', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 20px' }}>Cancel</button>
-          <button type="submit" disabled={creating || !title.trim() || !scheduledAt} style={{ height: 40, borderRadius: 10, border: 'none', background: '#2563eb', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 20px', opacity: (creating || !title.trim() || !scheduledAt) ? 0.5 : 1 }}>{creating ? 'Scheduling…' : 'Schedule'}</button>
-        </div>
+    <Dialog
+      open
+      onClose={onClose}
+      title="Schedule Meeting"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="schedule-meeting-form" loading={creating} disabled={!title.trim() || !scheduledAt}>{creating ? 'Scheduling…' : 'Schedule'}</Button>
+        </>
+      }
+    >
+      <form id="schedule-meeting-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <Input label="Title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Advanced Algorithm Models" required />
+        <Input label="Date and Time" type="datetime-local" value={scheduledAt} onChange={e => setAt(e.target.value)} required />
+        <Input label="Meeting Link" value={meetingLink} onChange={e => setLink(e.target.value)} placeholder="https://meet.example.com/…" />
       </form>
-    </div>
+    </Dialog>
   );
 }
 
@@ -119,8 +117,8 @@ function MiniCalendar({ highlightedDays }: { highlightedDays: number[] }) {
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
         <span style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>{month}</span>
         <div style={{ display: 'flex', gap: 4 }}>
-          <button onClick={() => setOffset(o => o - 1)} style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}><ChevronLeft size={14} /></button>
-          <button onClick={() => setOffset(o => o + 1)} style={{ background: 'none', border: '1px solid #e2e8f0', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}><ChevronRight size={14} /></button>
+          <button type="button" aria-label="Previous month" onClick={() => setOffset(o => o - 1)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}><ChevronLeft size={14} /></button>
+          <button type="button" aria-label="Next month" onClick={() => setOffset(o => o + 1)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}><ChevronRight size={14} /></button>
         </div>
       </div>
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, textAlign: 'center' as const }}>
@@ -142,6 +140,7 @@ export default function MeetingsPage() {
   const { user } = useAuthStore();
   const [meetings, setMeetings] = useState<Meeting[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
   const [activeMeeting, setActiveMeeting] = useState<Meeting | null>(null);
   const [view, setView] = useState<'list' | 'calendar'>('list');
@@ -150,8 +149,8 @@ export default function MeetingsPage() {
     try {
       if (!silent) setLoading(true);
       const res = await api.get('/meetings');
-      if (res.data?.status === 'success') setMeetings(res.data.data || []);
-    } catch { if (!silent) toast.error('Could not load meetings'); }
+      if (res.data?.status === 'success') { setMeetings(res.data.data || []); setLoadError(false); }
+    } catch { if (!silent) { setLoadError(true); toast.error('Could not load meetings'); } }
     finally { if (!silent) setLoading(false); }
   };
 
@@ -178,27 +177,25 @@ export default function MeetingsPage() {
           <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
             <div style={{ display: 'flex', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 10, padding: 3, gap: 2 }}>
               {(['list', 'calendar'] as const).map((v) => (
-                <button key={v} onClick={() => setView(v)} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 34, padding: '0 14px', borderRadius: 8, border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', transition: 'all .15s', background: view === v ? '#fff' : 'transparent', color: view === v ? '#2563eb' : '#64748b', boxShadow: view === v ? '0 1px 4px rgba(0,0,0,0.08)' : 'none' }}>
+                <button type="button" key={v} aria-pressed={view === v} onClick={() => setView(v)} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 34, padding: '0 14px', borderRadius: 8, border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', transition: 'background-color .15s, color .15s', background: view === v ? '#fff' : 'transparent', color: view === v ? '#2563eb' : '#64748b', boxShadow: view === v ? '0 1px 4px rgba(0,0,0,0.08)' : 'none' }}>
                   {v === 'list' ? <><List size={13} /> List View</> : <><CalendarDays size={13} /> Calendar</>}
                 </button>
               ))}
             </div>
-            <button onClick={() => setModalOpen(true)} style={{ display: 'flex', alignItems: 'center', gap: 8, height: 42, borderRadius: 10, border: 'none', background: '#2563eb', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 20px', boxShadow: '0 2px 8px rgba(37,99,235,0.3)', whiteSpace: 'nowrap' as const }}>
-              <Plus size={15} /> Schedule Meeting
-            </button>
+            <Button onClick={() => setModalOpen(true)} icon={<Plus size={15} />}>
+              Schedule Meeting
+            </Button>
           </div>
         </div>
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 24, alignItems: 'start' }}>
           <div>
             {loading ? (
-              <div style={{ textAlign: 'center', padding: '60px 0', color: '#64748b', fontSize: 14 }}>Loading meetings…</div>
+              <LoadingState lines={5} />
+            ) : loadError && meetings.length === 0 ? (
+              <ErrorState message="Could not load meetings" onRetry={() => fetchMeetings()} />
             ) : meetings.length === 0 ? (
-              <div style={{ border: '2px dashed #e2e8f0', borderRadius: 20, padding: 64, textAlign: 'center', background: '#fff' }}>
-                <CalendarDays size={40} style={{ color: '#2563eb', marginBottom: 16 }} />
-                <p style={{ fontSize: 16, fontWeight: 800, color: '#0f172a', margin: 0 }}>No meetings scheduled</p>
-                <p style={{ fontSize: 13, color: '#64748b', margin: '8px 0 0' }}>Schedule a meeting and it will appear here.</p>
-              </div>
+              <EmptyState icon={<CalendarDays size={28} />} title="No meetings scheduled" description="Schedule a meeting and it will appear here." action={() => setModalOpen(true)} actionLabel="Schedule Meeting" />
             ) : (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
                 {meetings.map((meeting, idx) => {
@@ -225,7 +222,7 @@ export default function MeetingsPage() {
                           <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Users size={13} style={{ color: '#94a3b8' }} /> Host and attendees</span>
                         </div>
                       </div>
-                      <button onClick={() => setActiveMeeting(meeting)} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 40, borderRadius: 10, border: 'none', cursor: 'pointer', padding: '0 18px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' as const, background: live ? '#2563eb' : '#f1f5f9', color: live ? '#fff' : '#0f172a', boxShadow: live ? '0 2px 8px rgba(37,99,235,0.25)' : 'none', transition: 'all .15s' }}>
+                      <button type="button" onClick={() => setActiveMeeting(meeting)} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 40, borderRadius: 10, border: 'none', cursor: 'pointer', padding: '0 18px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' as const, background: live ? '#2563eb' : '#f1f5f9', color: live ? '#fff' : '#0f172a', boxShadow: live ? '0 2px 8px rgba(37,99,235,0.25)' : 'none', transition: 'background-color .15s, color .15s' }}>
                         {live ? <PlayCircle size={15} /> : <Clock size={15} />}
                         {live ? 'Join Meeting' : tmrw ? 'Tomorrow' : `Join at ${date.time}`}
                       </button>
@@ -270,7 +267,7 @@ export default function MeetingsPage() {
         </div>
       </div>
 
-      <button onClick={() => setModalOpen(true)} style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 30, width: 56, height: 56, borderRadius: '50%', border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 16px rgba(37,99,235,0.4)' }} aria-label="Schedule meeting">
+      <button type="button" onClick={() => setModalOpen(true)} style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 30, width: 56, height: 56, borderRadius: '50%', border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 16px rgba(37,99,235,0.4)' }} aria-label="Schedule meeting">
         <Plus size={24} />
       </button>
 

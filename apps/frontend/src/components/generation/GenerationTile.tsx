@@ -68,7 +68,7 @@ export function GenerationTile({ tile, state, message, index }: GenerationTilePr
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.9 }}
       transition={{ delay: index * 0.06, duration: 0.4, ease: 'easeOut' }}
-      className={`relative rounded-2xl border ${s.border} ${s.bg} ${s.shadow} p-4 transition-all duration-500`}
+      className={`relative rounded-2xl border ${s.border} ${s.bg} ${s.shadow} p-4 transition duration-300`}
     >
       {state === 'active' && (
         <motion.div
@@ -83,7 +83,7 @@ export function GenerationTile({ tile, state, message, index }: GenerationTilePr
       )}
 
       <div className="flex items-start gap-3">
-        <div className={`relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-gray-50 text-base transition-all duration-500 ${s.iconFilter}`}>
+        <div className={`relative flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg bg-gray-50 text-base transition duration-300 ${s.iconFilter}`}>
           {state === 'completed' ? (
             <motion.div
               initial={{ scale: 0, rotate: -45 }}
@@ -110,7 +110,7 @@ export function GenerationTile({ tile, state, message, index }: GenerationTilePr
             }`}>
               {tile.label}
             </h3>
-            <span className={`text-[10px] font-semibold px-2 py-0.5 rounded ${tagClass}`}>
+            <span className={`text-[11px] font-semibold px-2 py-0.5 rounded ${tagClass}`}>
               {stateTag}
             </span>
           </div>

@@ -224,7 +224,7 @@ export default function StudentLessonDetailPage() {
           </div>
           <div className="w-full h-2 bg-neutral-200 rounded-full overflow-hidden">
             <div
-              className="h-full bg-neutral-900 rounded-full transition-all duration-300"
+              className="h-full bg-neutral-900 rounded-full transition-[width,height] duration-300"
               style={{ width: `${progressPct}%` }}
             />
           </div>
@@ -268,7 +268,7 @@ export default function StudentLessonDetailPage() {
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{ delay: idx * 0.05 }}
-                  className={`p-6 rounded-2xl bg-white border transition-all shadow-xs ${
+                  className={`p-6 rounded-2xl bg-white border transition shadow-xs ${
                     isCompleted ? 'border-emerald-200 bg-emerald-50/20' : 'border-neutral-200/90'
                   }`}
                 >
@@ -277,7 +277,7 @@ export default function StudentLessonDetailPage() {
                     <button
                       type="button"
                       onClick={() => toggleSection(idx)}
-                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
+                      className={`px-3 py-1.5 rounded-xl text-xs font-bold transition flex items-center gap-1.5 ${
                         isCompleted
                           ? 'bg-emerald-600 text-white shadow-2xs'
                           : 'bg-neutral-100 hover:bg-neutral-200 text-neutral-700'
@@ -328,21 +328,21 @@ export default function StudentLessonDetailPage() {
             <div className="space-y-2">
               <Link
                 href="/student/practice"
-                className="p-3 rounded-xl border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/80 transition-all flex items-center justify-between text-xs font-bold text-neutral-800"
+                className="p-3 rounded-xl border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/80 transition flex items-center justify-between text-xs font-bold text-neutral-800"
               >
                 <span>Take Diagnostic Quiz</span>
                 <ChevronRight className="w-4 h-4 text-neutral-400" />
               </Link>
               <Link
                 href="/student/study-plan"
-                className="p-3 rounded-xl border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/80 transition-all flex items-center justify-between text-xs font-bold text-neutral-800"
+                className="p-3 rounded-xl border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/80 transition flex items-center justify-between text-xs font-bold text-neutral-800"
               >
                 <span>View Daily Study Plan</span>
                 <ChevronRight className="w-4 h-4 text-neutral-400" />
               </Link>
               <Link
                 href="/student/assessments"
-                className="p-3 rounded-xl border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/80 transition-all flex items-center justify-between text-xs font-bold text-neutral-800"
+                className="p-3 rounded-xl border border-neutral-200 hover:border-neutral-300 hover:bg-neutral-50/80 transition flex items-center justify-between text-xs font-bold text-neutral-800"
               >
                 <span>Check Upcoming Exams</span>
                 <ChevronRight className="w-4 h-4 text-neutral-400" />

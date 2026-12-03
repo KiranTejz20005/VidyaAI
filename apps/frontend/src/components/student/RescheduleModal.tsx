@@ -1,8 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Calendar, AlertCircle } from 'lucide-react';
+import { Calendar, AlertCircle } from 'lucide-react';
+import { Button, Input, Dialog } from '@/design-system';
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 
@@ -53,114 +53,78 @@ export function RescheduleModal({ isOpen, onClose, assessmentId, courseTitle, or
   };
 
   return (
-    <AnimatePresence>
-      {isOpen && (
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title="Request Reschedule"
+      footer={
         <>
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={onClose}
-            className="fixed inset-0 bg-black/40 backdrop-blur-sm z-50"
-          />
-          <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.95, y: 20 }}
-            className="fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-full max-w-md bg-white rounded-2xl shadow-xl z-50 overflow-hidden"
-          >
-            <div className="flex items-center justify-between p-6 border-b border-gray-100">
-              <h2 className="text-xl font-bold text-gray-900">Request Reschedule</h2>
-              <button onClick={onClose} className="p-2 text-gray-400 hover:text-gray-600 rounded-full hover:bg-gray-100 transition-colors">
-                <X size={20} />
-              </button>
-            </div>
-
-            <form onSubmit={handleSubmit} className="p-6 space-y-5">
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Assessment</label>
-                <div className="p-3 bg-gray-50 rounded-lg text-sm text-gray-600 font-medium border border-gray-100">
-                  {courseTitle}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-4">
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1">Original Date</label>
-                  <div className="p-3 bg-gray-50 rounded-lg text-sm text-gray-500 flex items-center gap-2 border border-gray-100">
-                    <Calendar size={16} />
-                    {new Date(originalDate).toLocaleDateString()}
-                  </div>
-                </div>
-                <div>
-                  <label className="block text-sm font-semibold text-gray-700 mb-1">Preferred Date</label>
-                  <input
-                    type="date"
-                    required
-                    value={date}
-                    onChange={(e) => setDate(e.target.value)}
-                    min={new Date().toISOString().split('T')[0]}
-                    className="w-full p-3 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all bg-white"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-sm font-semibold text-gray-700 mb-1">Preferred Time</label>
-                <input
-                  type="time"
-                  required
-                  value={time}
-                  onChange={(e) => setTime(e.target.value)}
-                  className="w-full p-3 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all bg-white"
-                />
-              </div>
-
-              <div>
-                <div className="flex justify-between items-end mb-1">
-                  <label className="block text-sm font-semibold text-gray-700">Reason for Reschedule</label>
-                  <span className={`text-xs font-medium ${charCount < 20 || charCount > 500 ? 'text-red-500' : 'text-gray-400'}`}>
-                    {charCount}/500
-                  </span>
-                </div>
-                <textarea
-                  required
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="Please explain why you need to reschedule (min 20 characters)..."
-                  className="w-full p-3 border border-gray-200 rounded-lg text-sm focus:ring-2 focus:ring-blue-500 focus:border-blue-500 outline-none transition-all min-h-[100px] resize-y bg-white"
-                />
-                {charCount > 0 && charCount < 20 && (
-                  <p className="text-red-500 text-xs mt-1 flex items-center gap-1 font-medium">
-                    <AlertCircle size={12} /> Minimum 20 characters required
-                  </p>
-                )}
-              </div>
-
-              <div className="pt-4 flex gap-3">
-                <button
-                  type="button"
-                  onClick={onClose}
-                  className="flex-1 px-4 py-3 border border-gray-200 text-gray-700 font-semibold rounded-xl hover:bg-gray-50 transition-colors"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={!isValid || loading}
-                  className="flex-1 px-4 py-3 bg-gray-900 text-white font-semibold rounded-xl hover:bg-black disabled:opacity-50 disabled:cursor-not-allowed transition-all flex items-center justify-center"
-                >
-                  {loading ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    'Submit Request'
-                  )}
-                </button>
-              </div>
-            </form>
-          </motion.div>
+          <Button variant="secondary" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="reschedule-form" loading={loading} disabled={!isValid}>
+            Submit Request
+          </Button>
         </>
-      )}
-    </AnimatePresence>
+      }
+    >
+      <form id="reschedule-form" onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <span className="block text-sm font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Assessment</span>
+          <div className="p-3 rounded-lg text-sm font-medium" style={{ background: 'var(--bg-hover)', color: 'var(--text-secondary)', border: '1px solid var(--border)' }}>
+            {courseTitle}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 gap-4">
+          <div>
+            <span className="block text-sm font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Original Date</span>
+            <div className="p-3 rounded-lg text-sm flex items-center gap-2" style={{ background: 'var(--bg-hover)', color: 'var(--text-muted)', border: '1px solid var(--border)' }}>
+              <Calendar size={16} />
+              {new Date(originalDate).toLocaleDateString()}
+            </div>
+          </div>
+          <Input
+            label="Preferred Date"
+            type="date"
+            required
+            value={date}
+            onChange={(e) => setDate(e.target.value)}
+            min={new Date().toISOString().split('T')[0]}
+          />
+        </div>
+
+        <Input
+          label="Preferred Time"
+          type="time"
+          required
+          value={time}
+          onChange={(e) => setTime(e.target.value)}
+        />
+
+        <div>
+          <div className="flex justify-between items-end mb-1">
+            <label htmlFor="reschedule-reason" className="block text-sm font-semibold" style={{ color: 'var(--text-secondary)' }}>Reason for Reschedule</label>
+            <span className={`text-xs font-medium ${charCount < 20 || charCount > 500 ? 'text-red-500' : 'text-gray-400'}`}>
+              {charCount}/500
+            </span>
+          </div>
+          <textarea
+            id="reschedule-reason"
+            required
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            placeholder="Please explain why you need to reschedule (min 20 characters)..."
+            className="w-full p-3 rounded-lg text-sm outline-none transition-colors min-h-[100px] resize-y"
+            style={{ border: '1px solid var(--border)', background: 'var(--bg-card)', color: 'var(--text-primary)', fontFamily: 'inherit' }}
+          />
+          {charCount > 0 && charCount < 20 && (
+            <p className="text-red-500 text-xs mt-1 flex items-center gap-1 font-medium">
+              <AlertCircle size={12} /> Minimum 20 characters required
+            </p>
+          )}
+        </div>
+      </form>
+    </Dialog>
   );
 }

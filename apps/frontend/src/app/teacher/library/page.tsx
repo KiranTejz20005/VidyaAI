@@ -67,7 +67,7 @@ export default function TeacherLibraryPage() {
         <div className="flex items-center gap-3">
           <button
             onClick={() => setIsUploadOpen(true)}
-            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition-all shadow-xs flex items-center gap-2"
+            className="px-4 py-2.5 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold transition shadow-xs flex items-center gap-2"
           >
             <Plus className="w-4 h-4" />
             <span>Upload Material</span>
@@ -111,7 +111,7 @@ export default function TeacherLibraryPage() {
             placeholder="Search resources by title, keyword, or author..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition-all"
+            className="w-full pl-10 pr-4 py-2.5 bg-white border border-neutral-200/90 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] transition"
           />
         </div>
 

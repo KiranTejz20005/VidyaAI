@@ -116,7 +116,7 @@ export function SuccessView({
           <div className="flex flex-col sm:flex-row justify-center items-center gap-3 mt-8 w-full">
             <Link
               href={`/assignments/${assignmentId}/paper`}
-              className="inline-flex w-full sm:w-auto min-w-[220px] items-center justify-center gap-2 rounded-full bg-gray-900 px-8 py-3 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 transition-all"
+              className="inline-flex w-full sm:w-auto min-w-[220px] items-center justify-center gap-2 rounded-full bg-gray-900 px-8 py-3 text-sm font-semibold text-white shadow-sm hover:bg-gray-800 transition"
             >
               <Zap size={15} />
               {isPartial ? 'View Partial Results' : 'View Generated Paper'}
@@ -124,7 +124,7 @@ export function SuccessView({
             <button
               onClick={onRegenerate}
               disabled={isRetrying}
-              className="inline-flex w-full sm:w-auto min-w-[180px] items-center justify-center gap-2 rounded-full border border-gray-300 bg-white px-8 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-all disabled:opacity-50"
+              className="inline-flex w-full sm:w-auto min-w-[180px] items-center justify-center gap-2 rounded-full border border-gray-300 bg-white px-8 py-3 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition disabled:opacity-50"
             >
               <RefreshCw size={14} className={isRetrying ? 'animate-spin' : ''} />
               {isRetrying ? 'Regenerating...' : 'Regenerate'}

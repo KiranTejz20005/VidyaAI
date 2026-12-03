@@ -160,19 +160,19 @@ export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = (
 
             <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-neutral-200 text-left text-xs">
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Course Code & Title</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Course Code & Title</span>
                 <p className="font-extrabold text-neutral-900">{courseCode}: {courseName}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Duration & Total Marks</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Duration & Total Marks</span>
                 <p className="font-extrabold text-neutral-900">{blueprint.duration} • {blueprint.totalMarks} Marks</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Difficulty Rating</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Difficulty Rating</span>
                 <p className="font-extrabold text-orange-600">{blueprint.difficulty}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[10px]">Approval Status</span>
+                <span className="font-bold text-neutral-400 uppercase text-[11px]">Approval Status</span>
                 <p className="font-extrabold text-emerald-600 flex items-center gap-1">
                   <CheckCircle2 className="size-3.5" /> {blueprint.status}
                 </p>
@@ -187,19 +187,19 @@ export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = (
             </h3>
             <div className="grid grid-cols-3 gap-3 text-center">
               <div className="bg-white p-3 rounded-lg border border-neutral-200">
-                <div className="text-[10px] font-bold uppercase text-neutral-500">Remember & Understand</div>
+                <div className="text-[11px] font-bold uppercase text-neutral-500">Remember & Understand</div>
                 <div className="text-lg font-black text-blue-600">{blueprint.bloomDistribution.rememberUnderstand}%</div>
-                <div className="text-[10px] text-neutral-400">Target: ~20%</div>
+                <div className="text-[11px] text-neutral-400">Target: ~20%</div>
               </div>
               <div className="bg-white p-3 rounded-lg border border-neutral-200">
-                <div className="text-[10px] font-bold uppercase text-neutral-500">Apply & Analyze</div>
+                <div className="text-[11px] font-bold uppercase text-neutral-500">Apply & Analyze</div>
                 <div className="text-lg font-black text-indigo-600">{blueprint.bloomDistribution.applyAnalyze}%</div>
-                <div className="text-[10px] text-neutral-400">Target: ~50%</div>
+                <div className="text-[11px] text-neutral-400">Target: ~50%</div>
               </div>
               <div className="bg-white p-3 rounded-lg border border-neutral-200">
-                <div className="text-[10px] font-bold uppercase text-neutral-500">Evaluate & Create</div>
+                <div className="text-[11px] font-bold uppercase text-neutral-500">Evaluate & Create</div>
                 <div className="text-lg font-black text-emerald-600">{blueprint.bloomDistribution.evaluateCreate}%</div>
-                <div className="text-[10px] text-neutral-400">Target: ~30%</div>
+                <div className="text-[11px] text-neutral-400">Target: ~30%</div>
               </div>
             </div>
           </div>
@@ -237,10 +237,10 @@ export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = (
                       </div>
 
                       <div className="flex items-center gap-2 shrink-0 self-end sm:self-start">
-                        <span className="text-[10px] font-extrabold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
+                        <span className="text-[11px] font-extrabold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded border border-indigo-200">
                           {q.coId}
                         </span>
-                        <span className="text-[10px] font-bold text-neutral-600 uppercase bg-neutral-100 px-2 py-0.5 rounded">
+                        <span className="text-[11px] font-bold text-neutral-600 uppercase bg-neutral-100 px-2 py-0.5 rounded">
                           {q.bloomLevel}
                         </span>
                         <span className="font-extrabold text-orange-600 bg-orange-50 px-2 py-0.5 rounded border border-orange-200">

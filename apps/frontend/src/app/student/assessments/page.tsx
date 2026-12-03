@@ -87,7 +87,7 @@ export default function StudentAssessmentsPage() {
   };
 
   const handleViewResult = (assessment: StudentAssessment) => {
-    router.push(`/student/results?id=${assessment.id}`);
+    router.push("/student/results/published");
   };
 
   const counts = useMemo(() => {
@@ -190,7 +190,7 @@ export default function StudentAssessmentsPage() {
               }`}
             >
               <span>{cat.label}</span>
-              <span className={`text-[10px] px-1.5 py-0.2 rounded-full ${
+              <span className={`text-[11px] px-1.5 py-0.2 rounded-full ${
                 selectedCategory === cat.key ? 'bg-neutral-700 text-neutral-200' : 'bg-white text-neutral-600 border border-neutral-200'
               }`}>
                 {cat.count}
@@ -227,7 +227,7 @@ export default function StudentAssessmentsPage() {
             return (
               <div
                 key={a.id}
-                className="bg-white rounded-2xl p-6 border-2 border-orange-500 shadow-md shadow-orange-500/10 flex flex-col justify-between hover:shadow-lg transition-all"
+                className="bg-white rounded-2xl p-6 border-2 border-orange-500 shadow-md shadow-orange-500/10 flex flex-col justify-between hover:shadow-lg transition"
               >
                 <div>
                   <div className="flex items-start justify-between gap-3 mb-4">
@@ -267,7 +267,7 @@ export default function StudentAssessmentsPage() {
           return (
             <div
               key={a.id}
-              className="bg-white rounded-2xl p-6 border border-neutral-200/90 shadow-xs flex flex-col justify-between hover:border-neutral-300 hover:shadow-sm transition-all"
+              className="bg-white rounded-2xl p-6 border border-neutral-200/90 shadow-xs flex flex-col justify-between hover:border-neutral-300 hover:shadow-sm transition"
             >
               <div>
                 <div className="flex items-start justify-between gap-3 mb-4">
@@ -281,7 +281,7 @@ export default function StudentAssessmentsPage() {
                     )}
                   </div>
                   <span
-                    className={`text-[10px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${
+                    className={`text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${
                       isUpcoming
                         ? 'bg-amber-50 text-amber-700 border-amber-200'
                         : isCompleted
@@ -349,9 +349,9 @@ export default function StudentAssessmentsPage() {
         {/* Create Practice Test Empty/CTA card */}
         <div
           onClick={() => router.push('/student/practice')}
-          className="bg-neutral-50/70 hover:bg-white rounded-2xl p-6 border-2 border-dashed border-neutral-300 flex flex-col items-center justify-center text-center cursor-pointer transition-all hover:border-[#e05934] group min-h-[260px]"
+          className="bg-neutral-50/70 hover:bg-white rounded-2xl p-6 border-2 border-dashed border-neutral-300 flex flex-col items-center justify-center text-center cursor-pointer transition hover:border-[#e05934] group min-h-[260px]"
         >
-          <div className="w-12 h-12 rounded-full bg-white border border-neutral-200 flex items-center justify-center text-neutral-600 group-hover:text-[#e05934] group-hover:scale-110 transition-all mb-3 shadow-2xs">
+          <div className="w-12 h-12 rounded-full bg-white border border-neutral-200 flex items-center justify-center text-neutral-600 group-hover:text-[#e05934] group-hover:scale-110 transition mb-3 shadow-2xs">
             <Plus className="w-6 h-6" />
           </div>
           <h3 className="text-sm font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors mb-1">

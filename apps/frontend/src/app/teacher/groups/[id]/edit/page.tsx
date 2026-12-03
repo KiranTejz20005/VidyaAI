@@ -7,6 +7,7 @@ import { Card } from '@/design-system/Card';
 import { ArrowLeft, Save, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
+import { useConfirm } from '@/design-system/ConfirmDialog';
 
 interface Student {
   id: string; // groupStudent id
@@ -25,6 +26,7 @@ interface EligibleStudent {
 }
 
 export default function EditGroupPage() {
+  const askConfirm = useConfirm();
   const router = useRouter();
   const params = useParams();
   const groupId = params.id as string;
@@ -121,7 +123,7 @@ export default function EditGroupPage() {
   };
 
   const handleRemoveStudent = async (studentId: string) => {
-    if (!confirm('Are you sure you want to remove this student from the group?')) return;
+    if (!(await askConfirm({ message: 'Are you sure you want to remove this student from the group?', danger: true }))) return;
     try {
       await api.delete(`/groups/${groupId}/students/${studentId}`);
       toast.success('Student removed');

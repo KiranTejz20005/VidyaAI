@@ -4,6 +4,8 @@ import { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '@/lib/api';
 import { PageHeader } from '@/design-system/PageHeader';
 import { Skeleton } from '@/design-system/LoadingState';
+import { Dialog } from '@/design-system/Dialog';
+import { Button } from '@/design-system/Button';
 import {
   BookOpen,
   FileText,
@@ -1842,7 +1844,7 @@ interface UploadedFileItem {
             <div>
               <div className="flex items-center gap-2">
                 <span className="font-extrabold text-neutral-900 text-base">{selectedCourse.code}: {selectedCourse.name}</span>
-                <span className="rounded bg-orange-500/20 px-2 py-0.5 text-[10px] font-bold text-orange-700">Active Course</span>
+                <span className="rounded bg-orange-500/20 px-2 py-0.5 text-[11px] font-bold text-orange-700">Active Course</span>
               </div>
               <p className="text-xs text-neutral-600 mt-0.5 line-clamp-1">{selectedCourse.description || 'No description provided.'}</p>
             </div>
@@ -1852,7 +1854,7 @@ interface UploadedFileItem {
             <button
               onClick={handleAutoFillData}
               disabled={isAutoFilling}
-              className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition-all disabled:opacity-50"
+              className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition disabled:opacity-50"
             >
               {isAutoFilling ? (
                 <><Loader2 className="size-3.5 animate-spin text-amber-400" /> Auto-Filling...</>
@@ -1867,12 +1869,7 @@ interface UploadedFileItem {
           <FolderPlus className="size-10 text-neutral-300 mx-auto" />
           <h3 className="text-base font-bold text-neutral-800">No Course Selected</h3>
           <p className="text-xs text-neutral-500 max-w-sm mx-auto">Create a new course or select a class group above to start managing syllabus units.</p>
-          <button
-            onClick={() => setShowCreateCourseModal(true)}
-            className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm hover:bg-orange-600 transition-all cursor-pointer"
-          >
-            Create New Course
-          </button>
+          <Button size="sm" onClick={() => setShowCreateCourseModal(true)}>Create New Course</Button>
         </div>
       )}
 
@@ -1930,12 +1927,7 @@ interface UploadedFileItem {
                 >
                   Import Syllabus Text
                 </button>
-                <button
-                  onClick={() => setShowAddUnitModal(true)}
-                  className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold shadow-sm hover:bg-orange-600 cursor-pointer"
-                >
-                  + Add First Unit
-                </button>
+                <Button size="sm" onClick={() => setShowAddUnitModal(true)}>+ Add First Unit</Button>
               </div>
             </div>
           ) : (
@@ -1943,7 +1935,7 @@ interface UploadedFileItem {
               {syllabusUnits.map((u) => (
                 <div
                   key={u.id}
-                  className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 group hover:border-orange-500/40 transition-all"
+                  className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4 group hover:border-orange-500/40 transition"
                 >
                   <div className="space-y-2 flex-1">
                     <div className="flex items-center gap-2">
@@ -1953,7 +1945,7 @@ interface UploadedFileItem {
                       <h4 className="text-sm font-bold text-neutral-900">{u.title}</h4>
                       <span
                         className={cn(
-                          'text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full ml-auto md:ml-0',
+                          'text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full ml-auto md:ml-0',
                           u.status === 'COMPLETED'
                             ? 'bg-emerald-500/10 text-emerald-600'
                             : u.status === 'IN_PROGRESS'
@@ -2054,12 +2046,7 @@ interface UploadedFileItem {
               <h3 className="text-base font-bold text-neutral-900">Assessment Blueprints</h3>
               <p className="text-xs text-neutral-500">Exam paper structures mapped to Bloom Taxonomy levels and Course Outcomes</p>
             </div>
-            <button
-              onClick={() => setShowBlueprintModal(true)}
-              className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold flex items-center gap-2 cursor-pointer shadow-xs"
-            >
-              <Plus className="size-4" /> Create Exam Blueprint
-            </button>
+            <Button size="sm" onClick={() => setShowBlueprintModal(true)}><Plus className="size-4" /> Create Exam Blueprint</Button>
           </div>
 
           {blueprints.length === 0 ? (
@@ -2067,27 +2054,22 @@ interface UploadedFileItem {
               <FileText className="size-10 text-neutral-300 mx-auto" />
               <h4 className="text-base font-bold text-neutral-800">No Exam Blueprints Created</h4>
               <p className="text-xs text-neutral-500 max-w-sm mx-auto">Create question paper blueprints mapped to Course Outcomes for examinations.</p>
-              <button
-                onClick={() => setShowBlueprintModal(true)}
-                className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold cursor-pointer"
-              >
-                + Create Exam Blueprint
-              </button>
+              <Button size="sm" onClick={() => setShowBlueprintModal(true)}>+ Create Exam Blueprint</Button>
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
               {blueprints.map((bp) => (
-                <div key={bp.id} className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between gap-5 hover:border-orange-500/40 transition-all">
+                <div key={bp.id} className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between gap-5 hover:border-orange-500/40 transition">
                   <div className="space-y-4">
                     {/* Header */}
                     <div className="flex items-start justify-between border-b border-neutral-100 pb-3">
                       <div>
                         <div className="flex items-center gap-2 flex-wrap">
                           <h4 className="text-base font-black text-neutral-900">{bp.title}</h4>
-                          <span className="bg-orange-50 text-orange-700 text-[10px] font-extrabold px-2.5 py-0.5 rounded-md border border-orange-200 uppercase">
+                          <span className="bg-orange-50 text-orange-700 text-[11px] font-extrabold px-2.5 py-0.5 rounded-md border border-orange-200 uppercase">
                             {bp.totalMarks} Marks
                           </span>
-                          <span className="bg-indigo-50 text-indigo-700 text-[10px] font-extrabold px-2.5 py-0.5 rounded-md border border-indigo-200 uppercase">
+                          <span className="bg-indigo-50 text-indigo-700 text-[11px] font-extrabold px-2.5 py-0.5 rounded-md border border-indigo-200 uppercase">
                             {bp.duration}
                           </span>
                         </div>
@@ -2098,7 +2080,7 @@ interface UploadedFileItem {
 
                       <span
                         className={cn(
-                          'text-[10px] font-extrabold uppercase px-3 py-1 rounded-full border',
+                          'text-[11px] font-extrabold uppercase px-3 py-1 rounded-full border',
                           bp.status === 'APPROVED'
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
                             : bp.status === 'PENDING_REVIEW'
@@ -2116,7 +2098,7 @@ interface UploadedFileItem {
                         <span className="flex items-center gap-1">
                           <BarChart3 className="size-3.5 text-orange-500" /> Bloom Cognitive Weightage Distribution
                         </span>
-                        <span className="text-[10px] text-neutral-500">NBA Guideline Compliant</span>
+                        <span className="text-[11px] text-neutral-500">NBA Guideline Compliant</span>
                       </div>
 
                       <div className="h-3 w-full rounded-full bg-neutral-200 overflow-hidden flex">
@@ -2137,7 +2119,7 @@ interface UploadedFileItem {
                         />
                       </div>
 
-                      <div className="flex items-center justify-between text-[10px] font-bold text-neutral-500 pt-0.5">
+                      <div className="flex items-center justify-between text-[11px] font-bold text-neutral-500 pt-0.5">
                         <span className="text-blue-600">■ Remember/Understand ({bp.bloomDistribution?.rememberUnderstand || 20}%)</span>
                         <span className="text-indigo-600">■ Apply/Analyze ({bp.bloomDistribution?.applyAnalyze || 50}%)</span>
                         <span className="text-emerald-600">■ Evaluate/Create ({bp.bloomDistribution?.evaluateCreate || 30}%)</span>
@@ -2182,7 +2164,7 @@ interface UploadedFileItem {
                         setSelectedBlueprintForModal(bp);
                         setShowBlueprintPreviewModal(true);
                       }}
-                      className="px-4 py-2.5 rounded-xl border border-neutral-300 hover:border-orange-500/50 hover:bg-orange-50/40 text-neutral-900 text-xs font-extrabold flex items-center gap-2 cursor-pointer shadow-2xs hover:shadow-xs transition-all"
+                      className="px-4 py-2.5 rounded-xl border border-neutral-300 hover:border-orange-500/50 hover:bg-orange-50/40 text-neutral-900 text-xs font-extrabold flex items-center gap-2 cursor-pointer shadow-2xs hover:shadow-xs transition"
                     >
                       <FileText className="size-4 text-orange-500" /> View Official Specification
                     </button>
@@ -2190,7 +2172,7 @@ interface UploadedFileItem {
                     <div className="flex items-center gap-2">
                       <button
                         onClick={() => handleRegenerateBlueprintQuestions(bp.id)}
-                        className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:shadow-md transition-all"
+                        className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:shadow-md transition"
                         title="AI Regenerate Exam Questions"
                       >
                         <Sparkles className="size-3.5 text-white" /> ⚡ AI Regenerate
@@ -2202,7 +2184,7 @@ interface UploadedFileItem {
                           saveBlueprintsList(updated);
                           toast.success('Deleted blueprint specification');
                         }}
-                        className="p-2.5 rounded-xl text-neutral-400 hover:text-rose-600 hover:bg-rose-50 border border-neutral-200/60 hover:border-rose-200 transition-all cursor-pointer"
+                        className="p-2.5 rounded-xl text-neutral-400 hover:text-rose-600 hover:bg-rose-50 border border-neutral-200/60 hover:border-rose-200 transition cursor-pointer"
                         title="Delete Blueprint"
                       >
                         <Trash2 className="size-4" />
@@ -2249,7 +2231,7 @@ interface UploadedFileItem {
                   <div>
                     <div className="flex items-center justify-between">
                       <span className="text-xs font-bold text-neutral-900 uppercase tracking-wider">{a.coCode}</span>
-                      <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-neutral-200 text-neutral-700">{a.bloomLevel}</span>
+                      <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-neutral-200 text-neutral-700">{a.bloomLevel}</span>
                     </div>
                     <div className={cn('text-3xl font-black mt-3', a.metThreshold ? 'text-emerald-600' : 'text-rose-600')}>
                       {Math.round(a.attainment * 100)}%
@@ -2289,17 +2271,8 @@ interface UploadedFileItem {
 
       {/* CREATE COURSE MODAL */}
       {showCreateCourseModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <h3 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-                <FolderPlus className="size-5 text-orange-500" />
-                Create New Academic Course
-              </h3>
-              <button onClick={() => setShowCreateCourseModal(false)} className="text-neutral-400 hover:text-neutral-600 cursor-pointer">
-                <X className="size-5" />
-              </button>
-            </div>
+        <Dialog open onClose={() => setShowCreateCourseModal(false)} title="Create New Academic Course" size="sm">
+          <div className="space-y-4 p-6">
 
             <div className="space-y-3">
               <div>
@@ -2337,36 +2310,17 @@ interface UploadedFileItem {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-              <button
-                onClick={() => setShowCreateCourseModal(false)}
-                className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold hover:bg-neutral-50 cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleCreateCourse}
-                className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold shadow-sm cursor-pointer"
-              >
-                Create Course
-              </button>
+              <Button variant="secondary" size="sm" onClick={() => setShowCreateCourseModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleCreateCourse}>Create Course</Button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ADD / EDIT SYLLABUS UNIT MODAL */}
       {showAddUnitModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <h3 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-                <BookMarked className="size-5 text-orange-500" />
-                {editingUnit ? 'Edit Syllabus Unit' : 'Add Syllabus Unit'}
-              </h3>
-              <button onClick={() => setShowAddUnitModal(false)} className="text-neutral-400 hover:text-neutral-600 cursor-pointer">
-                <X className="size-5" />
-              </button>
-            </div>
+        <Dialog open onClose={() => setShowAddUnitModal(false)} title={editingUnit ? 'Edit Syllabus Unit' : 'Add Syllabus Unit'} size="sm">
+          <div className="space-y-4 p-6">
 
             <div className="space-y-3">
               <div>
@@ -2415,39 +2369,17 @@ interface UploadedFileItem {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-              <button
-                onClick={() => setShowAddUnitModal(false)}
-                className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold cursor-pointer"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleAddUnit}
-                className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold cursor-pointer"
-              >
-                {editingUnit ? 'Save Changes' : 'Add Unit'}
-              </button>
+              <Button variant="secondary" size="sm" onClick={() => setShowAddUnitModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleAddUnit}>{editingUnit ? 'Save Changes' : 'Add Unit'}</Button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* IMPORT / UPLOAD SYLLABUS MODAL */}
       {showImportSyllabusModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-xl w-full shadow-2xl space-y-4 max-h-[90vh] overflow-y-auto">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <h3 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-                <FileUp className="size-5 text-orange-500" />
-                Import & Extract Course Syllabus
-              </h3>
-              <button
-                onClick={closeAndResetImportModal}
-                className="text-neutral-400 hover:text-neutral-600 cursor-pointer"
-              >
-                <X className="size-5" />
-              </button>
-            </div>
+        <Dialog open onClose={closeAndResetImportModal} title="Import & Extract Course Syllabus" size="lg">
+          <div className="space-y-4 p-6">
 
             <div className="space-y-4">
               {/* File Upload Zone */}
@@ -2468,7 +2400,7 @@ interface UploadedFileItem {
                   }
                 }}
                 className={cn(
-                  'p-5 border-2 border-dashed rounded-2xl text-center space-y-2 relative transition-all',
+                  'p-5 border-2 border-dashed rounded-2xl text-center space-y-2 relative transition',
                   isDragOver
                     ? 'border-orange-500 bg-orange-50/70 scale-[1.01]'
                     : 'border-neutral-200 hover:border-orange-500/50 bg-neutral-50/60'
@@ -2525,21 +2457,21 @@ interface UploadedFileItem {
                           <span className="font-medium text-neutral-800 truncate" title={item.name}>
                             {item.name}
                           </span>
-                          <span className="text-[10px] text-neutral-400 shrink-0">
+                          <span className="text-[11px] text-neutral-400 shrink-0">
                             ({(item.size / 1024).toFixed(0)} KB)
                           </span>
                         </div>
 
                         <div className="flex items-center gap-2 shrink-0 ml-2">
                           {item.status === 'extracting' && (
-                            <span className="flex items-center gap-1 text-[10px] font-bold text-blue-700 bg-blue-100 border border-blue-200 px-2 py-0.5 rounded-md">
+                            <span className="flex items-center gap-1 text-[11px] font-bold text-blue-700 bg-blue-100 border border-blue-200 px-2 py-0.5 rounded-md">
                               <Loader2 className="size-3 animate-spin text-blue-600" />
                               Extracting...
                             </span>
                           )}
                           {item.status === 'queued' && (
                             <span
-                              className="flex items-center gap-1.5 text-[10px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-md"
+                              className="flex items-center gap-1.5 text-[11px] font-bold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded-md"
                               title="Extraction failed on previous attempt; moved to end of queue for retry"
                             >
                               <span className="size-2 rounded-full bg-amber-500 animate-pulse" />
@@ -2547,14 +2479,14 @@ interface UploadedFileItem {
                             </span>
                           )}
                           {item.status === 'success' && (
-                            <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
+                            <span className="flex items-center gap-1 text-[11px] font-bold text-emerald-700 bg-emerald-100 border border-emerald-200 px-2 py-0.5 rounded-md">
                               <Check className="size-3 text-emerald-600" />
                               Completed
                             </span>
                           )}
                           {item.status === 'failed' && (
                             <span
-                              className="flex items-center gap-1 text-[10px] font-bold text-red-700 bg-red-100 border border-red-200 px-2 py-0.5 rounded-md"
+                              className="flex items-center gap-1 text-[11px] font-bold text-red-700 bg-red-100 border border-red-200 px-2 py-0.5 rounded-md"
                               title={item.error || 'Extraction failed after retries'}
                             >
                               <X className="size-3 text-red-600" />
@@ -2562,7 +2494,7 @@ interface UploadedFileItem {
                             </span>
                           )}
                           {item.status === 'waiting' && (
-                            <span className="flex items-center gap-1 text-[10px] font-bold text-neutral-600 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded-md">
+                            <span className="flex items-center gap-1 text-[11px] font-bold text-neutral-600 bg-neutral-100 border border-neutral-200 px-2 py-0.5 rounded-md">
                               <Clock className="size-3 text-neutral-400" />
                               Waiting
                             </span>
@@ -2616,7 +2548,7 @@ interface UploadedFileItem {
                     <button
                       type="button"
                       onClick={() => setImportText('')}
-                      className="text-[10px] font-bold text-neutral-400 hover:text-red-500 cursor-pointer"
+                      className="text-[11px] font-bold text-neutral-400 hover:text-red-500 cursor-pointer"
                     >
                       Clear Text
                     </button>
@@ -2636,41 +2568,24 @@ interface UploadedFileItem {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-              <button
-                onClick={closeAndResetImportModal}
-                className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold cursor-pointer hover:bg-neutral-50"
-              >
-                Cancel
-              </button>
-              <button
-                onClick={handleImportSyllabus}
-                disabled={isExtractingFile || !importText.trim()}
-                className="px-4 py-2 rounded-xl bg-orange-500 hover:bg-orange-600 disabled:opacity-50 disabled:cursor-not-allowed text-white text-xs font-bold cursor-pointer shadow-xs flex items-center gap-1.5"
-              >
-                {isExtractingFile ? (
+              <Button variant="secondary" size="sm" onClick={closeAndResetImportModal}>Cancel</Button>
+              <Button size="sm" onClick={handleImportSyllabus} disabled={isExtractingFile || !importText.trim()}>{isExtractingFile ? (
                   <>
                     <Loader2 className="size-3.5 animate-spin" />
                     <span>Extracting...</span>
                   </>
                 ) : (
                   <span>⚡ AI Parse & Create Syllabus Units</span>
-                )}
-              </button>
+                )}</Button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ADD CO MODAL */}
       {showAddCOModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <h3 className="text-base font-bold text-neutral-900">Add Course Outcome (CO)</h3>
-              <button onClick={() => setShowAddCOModal(false)} className="text-neutral-400 hover:text-neutral-600 cursor-pointer">
-                <X className="size-5" />
-              </button>
-            </div>
+        <Dialog open onClose={() => setShowAddCOModal(false)} title="Add Course Outcome (CO)" size="sm">
+          <div className="space-y-4 p-6">
 
             <div className="space-y-3">
               <div>
@@ -2697,27 +2612,17 @@ interface UploadedFileItem {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-              <button onClick={() => setShowAddCOModal(false)} className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold cursor-pointer">
-                Cancel
-              </button>
-              <button onClick={handleAddCO} className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold cursor-pointer">
-                Add CO
-              </button>
+              <Button variant="secondary" size="sm" onClick={() => setShowAddCOModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleAddCO}>Add CO</Button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* ADD PO MODAL */}
       {showAddPOModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <h3 className="text-base font-bold text-neutral-900">Add Program Outcome (PO)</h3>
-              <button onClick={() => setShowAddPOModal(false)} className="text-neutral-400 hover:text-neutral-600 cursor-pointer">
-                <X className="size-5" />
-              </button>
-            </div>
+        <Dialog open onClose={() => setShowAddPOModal(false)} title="Add Program Outcome (PO)" size="sm">
+          <div className="space-y-4 p-6">
 
             <div className="space-y-3">
               <div>
@@ -2744,30 +2649,19 @@ interface UploadedFileItem {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-              <button onClick={() => setShowAddPOModal(false)} className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold cursor-pointer">
-                Cancel
-              </button>
+              <Button variant="secondary" size="sm" onClick={() => setShowAddPOModal(false)}>Cancel</Button>
               <button onClick={handleAddPO} className="px-4 py-2 rounded-xl bg-indigo-600 text-white text-xs font-bold cursor-pointer">
                 Add PO
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* CREATE BLUEPRINT MODAL */}
       {showBlueprintModal && (
-        <div className="fixed inset-0 z-50 bg-black/40 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl border border-neutral-200 p-6 max-w-md w-full shadow-2xl space-y-4">
-            <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-              <h3 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-                <FileText className="size-5 text-orange-500" />
-                Create Exam Blueprint
-              </h3>
-              <button onClick={() => setShowBlueprintModal(false)} className="text-neutral-400 hover:text-neutral-600 cursor-pointer">
-                <X className="size-5" />
-              </button>
-            </div>
+        <Dialog open onClose={() => setShowBlueprintModal(false)} title="Create Exam Blueprint" size="sm">
+          <div className="space-y-4 p-6">
 
             <div className="space-y-3">
               <div>
@@ -2793,15 +2687,11 @@ interface UploadedFileItem {
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
-              <button onClick={() => setShowBlueprintModal(false)} className="px-4 py-2 rounded-xl border border-neutral-200 text-xs font-bold cursor-pointer">
-                Cancel
-              </button>
-              <button onClick={handleCreateBlueprint} className="px-4 py-2 rounded-xl bg-orange-500 text-white text-xs font-bold cursor-pointer">
-                Create Blueprint
-              </button>
+              <Button variant="secondary" size="sm" onClick={() => setShowBlueprintModal(false)}>Cancel</Button>
+              <Button size="sm" onClick={handleCreateBlueprint}>Create Blueprint</Button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
 
       {/* Official NBA SAR Report Modal */}
