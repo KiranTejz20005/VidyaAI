@@ -57,7 +57,7 @@ export default function DashboardMockup() {
 
             {/* Action button */}
             <div className="px-2 lg:px-3">
-              <button className="w-full bg-[#e05934] text-white hover:bg-orange-600 font-medium px-2 py-2 lg:py-2.5 rounded-lg flex items-center justify-center gap-1.5 transition-all text-xs">
+              <button className="w-full bg-[#e05934] text-white hover:bg-orange-600 font-medium px-2 py-2 lg:py-2.5 rounded-lg flex items-center justify-center gap-1.5 transition text-xs">
                 <Plus className="w-4 h-4" />
                 <span className="hidden lg:inline">Create Class Assessment</span>
               </button>
@@ -169,7 +169,7 @@ export default function DashboardMockup() {
                         <button
                           key={grade}
                           onClick={() => setSelectedSubGrade(grade)}
-                          className={`p-2.5 rounded-lg border text-center transition-all ${
+                          className={`p-2.5 rounded-lg border text-center transition ${
                             selectedSubGrade === grade
                               ? "ring-2 ring-[#e05934] bg-white border-transparent shadow-sm"
                               : "bg-white border-gray-100 hover:bg-gray-50"
@@ -185,7 +185,7 @@ export default function DashboardMockup() {
                     </div>
 
                     {/* Active sub breakdown */}
-                    <div className={`mt-3 p-3 rounded-lg border ${gradeStudents[selectedSubGrade as keyof typeof gradeStudents].color} text-xs transition-all duration-300`}>
+                    <div className={`mt-3 p-3 rounded-lg border ${gradeStudents[selectedSubGrade as keyof typeof gradeStudents].color} text-xs transition duration-200`}>
                       <span className="font-semibold uppercase tracking-wider font-mono mr-1.5">[Grade {selectedSubGrade} Recommendation]:</span>
                       {gradeStudents[selectedSubGrade as keyof typeof gradeStudents].label}
                     </div>

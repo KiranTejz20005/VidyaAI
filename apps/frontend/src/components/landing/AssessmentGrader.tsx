@@ -210,7 +210,7 @@ export default function AssessmentGrader() {
                       setSelectedAsgIndex(idx);
                       setSelectedStudIndex(0);
                     }}
-                    className={`w-full text-left p-3.5 rounded-xl border transition-all duration-300 ${
+                    className={`w-full text-left p-3.5 rounded-xl border transition duration-200 ${
                       selectedAsgIndex === idx
                         ? "bg-[#e05934]/5 border-[#e05934] shadow-2xs"
                         : "bg-[#fcfbf9] border-gray-150 hover:bg-gray-100 hover:border-gray-300"

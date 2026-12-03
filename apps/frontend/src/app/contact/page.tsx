@@ -44,8 +44,6 @@ export default function ContactPage() {
       {/* Hero / Contact Form Section */}
       <section className="relative pt-32 pb-20 lg:pt-40 lg:pb-32 overflow-hidden min-h-[calc(100vh-200px)] flex items-center">
         {/* Background elements */}
-        <div className="absolute top-0 right-0 -translate-y-1/4 translate-x-1/4 w-[800px] h-[800px] bg-orange-100/40 rounded-full blur-3xl opacity-60 pointer-events-none" />
-        <div className="absolute bottom-0 left-0 translate-y-1/4 -translate-x-1/4 w-[600px] h-[600px] bg-gray-100/50 rounded-full blur-3xl opacity-60 pointer-events-none" />
         
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 w-full">
           <div className="grid lg:grid-cols-2 gap-16 lg:gap-24 items-center">
@@ -122,7 +120,7 @@ export default function ContactPage() {
                     required
                     value={formData.name}
                     onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition-all placeholder:text-gray-400 text-gray-900"
+                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition placeholder:text-gray-400 text-gray-900"
                     placeholder="Jane Doe"
                   />
                 </div>
@@ -138,7 +136,7 @@ export default function ContactPage() {
                     required
                     value={formData.email}
                     onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition-all placeholder:text-gray-400 text-gray-900"
+                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition placeholder:text-gray-400 text-gray-900"
                     placeholder="jane@example.com"
                   />
                 </div>
@@ -153,7 +151,7 @@ export default function ContactPage() {
                     name="portfolio"
                     value={formData.portfolio}
                     onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition-all placeholder:text-gray-400 text-gray-900"
+                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition placeholder:text-gray-400 text-gray-900"
                     placeholder="https://github.com/janedoe"
                   />
                 </div>
@@ -169,7 +167,7 @@ export default function ContactPage() {
                     rows={4}
                     value={formData.message}
                     onChange={handleChange}
-                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition-all placeholder:text-gray-400 text-gray-900 resize-none"
+                    className="w-full px-4 py-3 rounded-xl bg-gray-50 border border-gray-200 focus:bg-white focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/20 outline-none transition placeholder:text-gray-400 text-gray-900 resize-none"
                     placeholder="Tell us a bit about why you're reaching out..."
                   />
                 </div>
@@ -177,7 +175,7 @@ export default function ContactPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full py-4 px-6 rounded-xl bg-black text-white font-semibold text-sm hover:bg-gray-800 transition-all shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center group"
+                  className="w-full py-4 px-6 rounded-xl bg-black text-white font-semibold text-sm hover:bg-gray-800 transition shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center group"
                 >
                   {isSubmitting ? (
                     <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />

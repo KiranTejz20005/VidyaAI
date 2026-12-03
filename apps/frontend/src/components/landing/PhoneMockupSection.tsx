@@ -60,8 +60,6 @@ export default function PhoneMockupSection() {
   return (
     <section className="py-24 bg-white border-b border-[#f3ede4] relative overflow-hidden" id="impact-metrics">
       {/* Structural ambient styling */}
-      <div className="absolute top-1/2 -left-40 w-96 h-96 rounded-full bg-orange-100/20 blur-3xl -z-1" />
-      <div className="absolute bottom-1/4 -right-40 w-96 h-96 rounded-full bg-orange-50/30 blur-3xl -z-1" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         
@@ -97,7 +95,7 @@ export default function PhoneMockupSection() {
                   <button
                     key={item.id}
                     onClick={() => setActiveTab(item.id)}
-                    className={`w-full text-left p-4 rounded-xl border transition-all duration-300 flex items-start space-x-4 relative overflow-hidden group ${
+                    className={`w-full text-left p-4 rounded-xl border transition duration-200 flex items-start space-x-4 relative overflow-hidden group ${
                       isActive 
                         ? "bg-[#fcfbf9] border-[#e05934] shadow-md shadow-orange-500/5 translate-x-1" 
                         : "bg-white border-[#f3ede4] hover:border-gray-300 hover:bg-gray-50/50"
@@ -255,15 +253,15 @@ export default function PhoneMockupSection() {
                           <div className="w-full flex justify-between items-end px-2 z-10">
                             <div className="flex flex-col items-center space-y-1.5 w-16">
                               <span className="text-[10px] font-bold text-gray-500">68%</span>
-                              <div className="w-10 bg-gray-200 h-9 rounded-t transition-all" />
+                              <div className="w-10 bg-gray-200 h-9 rounded-t transition-[width,height]" />
                             </div>
                             <div className="flex flex-col items-center space-y-1.5 w-16">
                               <span className="text-[10px] font-bold text-[#e05934]">76%</span>
-                              <div className="w-10 bg-orange-100 h-11 rounded-t transition-all" />
+                              <div className="w-10 bg-orange-100 h-11 rounded-t transition-[width,height]" />
                             </div>
                             <div className="flex flex-col items-center space-y-1.5 w-16">
                               <span className="text-[10px] font-bold text-emerald-600">82.2%</span>
-                              <div className="w-10 bg-emerald-500 h-14 rounded-t transition-all" />
+                              <div className="w-10 bg-emerald-500 h-14 rounded-t transition-[width,height]" />
                             </div>
                           </div>
                         </div>

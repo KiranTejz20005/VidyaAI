@@ -4,7 +4,7 @@ import { motion, useReducedMotion } from "framer-motion";
 import { GraduationCap, Presentation, ServerCog, University, type LucideIcon } from "lucide-react";
 import { useState } from "react";
 import { LogoMark } from "@/components/home/Logo";
-import { EASE, Eyebrow, Reveal, SplitWords, headingClass } from "@/components/home/motion";
+import { Eyebrow, Reveal, SplitWords, headingClass } from "@/components/home/motion";
 import { cn } from "@/lib/site";
 
 type Role = {
@@ -101,18 +101,10 @@ export function Roles() {
                   stroke="#e05934"
                   strokeWidth="1.5"
                   strokeLinecap="round"
-                  initial={{ pathLength: reduce ? 1 : 0, opacity: 0 }}
-                  whileInView={{ pathLength: 1, opacity: 1 }}
-                  viewport={IN_VIEW}
-                  transition={{ duration: 1.1, delay: 0.2 + i * 0.1, ease: EASE }}
                   className="transition-[stroke-opacity] duration-200"
                   style={{ strokeOpacity: active === i ? 0.75 : 0.26 }}
                 />
                 <motion.g
-                  initial={{ opacity: 0 }}
-                  whileInView={{ opacity: 1 }}
-                  viewport={IN_VIEW}
-                  transition={{ duration: 0.4, delay: 1.2 + i * 0.1 }}
                 >
                   <path
                     d={r.spoke}
@@ -134,9 +126,9 @@ export function Roles() {
               aria-hidden
               className="absolute -inset-[14%] rounded-full bg-[radial-gradient(closest-side,rgb(224_89_52/0.12),transparent)]"
             />
-            <span aria-hidden className="absolute inset-0 animate-orbit rounded-full border border-dashed border-brand/30">
+            <span aria-hidden className="absolute inset-0 rounded-full border border-dashed border-brand/30">
             </span>
-            <span aria-hidden className="absolute inset-[13%] animate-orbit-reverse rounded-full border border-brand/15 bg-white/50">
+            <span aria-hidden className="absolute inset-[13%] rounded-full border border-brand/15 bg-white/50">
             </span>
             <span aria-hidden className="absolute inset-[27%] rounded-full bg-white shadow-float ring-1 ring-brand/10" />
             <LogoMark size={66} className="relative" />
@@ -147,13 +139,6 @@ export function Roles() {
             {ROLES.map((r, i) => (
               <li key={r.code} className={cn("lg:absolute lg:w-[300px] lg:-translate-y-1/2", r.pos)}>
                 <motion.div
-                  initial={{
-                    opacity: 0,
-                    transform: reduce ? "translateY(0px) scale(1)" : "translateY(20px) scale(0.97)",
-                  }}
-                  whileInView={{ opacity: 1, transform: "translateY(0px) scale(1)" }}
-                  viewport={IN_VIEW}
-                  transition={{ duration: 0.8, delay: 0.3 + i * 0.1, ease: EASE }}
                   onPointerEnter={(e) => {
                     if (e.pointerType === "mouse") setActive(i);
                   }}

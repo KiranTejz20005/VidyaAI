@@ -60,7 +60,6 @@ export default function AboutPage() {
 
       {/* Hero Section */}
       <section className="relative pt-24 pb-16 lg:pt-36 lg:pb-24 border-b border-[#f3ede4] overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-orange-100/30 rounded-full blur-3xl pointer-events-none" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center">
           <motion.div
@@ -113,7 +112,7 @@ export default function AboutPage() {
             {pillars.map((pillar, pIdx) => (
               <div 
                 key={pIdx}
-                className="bg-white border border-[#f3ede4] rounded-2xl p-6 sm:p-8 space-y-3 shadow-xs hover:border-orange-200/80 transition-all"
+                className="bg-white border border-[#f3ede4] rounded-2xl p-6 sm:p-8 space-y-3 shadow-xs hover:border-orange-200/80 transition"
               >
                 <div className="w-10 h-10 rounded-xl bg-orange-50 border border-orange-100 flex items-center justify-center">
                   {pillar.icon}

@@ -45,13 +45,11 @@ export function Cta() {
       <div className="relative overflow-hidden rounded-[36px] bg-night px-5 py-24 text-center text-white sm:rounded-[48px] sm:py-32">
         <div aria-hidden className="pointer-events-none absolute inset-0">
           <div className="grid-lines-dark absolute inset-0" />
-          <div className="aurora absolute inset-x-[-10%] bottom-[-70%] h-[120%] opacity-35" />
         </div>
 
         <div className="relative mx-auto max-w-3xl">
           <Reveal>
             <span className="relative mx-auto grid size-24 place-items-center">
-              <span aria-hidden className="absolute inset-0 animate-ping-soft rounded-[30px] bg-brand/40" />
               <LogoMark size={96} className="relative drop-shadow-[0_20px_50px_rgb(224_89_52/0.7)]" />
             </span>
           </Reveal>
@@ -148,9 +146,7 @@ export function Footer() {
       <motion.div
         aria-hidden
         style={{ y }}
-        initial="hidden"
-        whileInView="show"
-        viewport={{ once: true, amount: 0.2 }}
+        initial="show"
         variants={{ hidden: {}, show: { transition: { staggerChildren: 0.05 } } }}
         className="pointer-events-none -mb-[0.2em] mt-6 select-none text-center text-[clamp(5rem,25.5vw,26rem)] font-semibold leading-[0.8] tracking-[-0.07em] text-black/[0.38]"
       >

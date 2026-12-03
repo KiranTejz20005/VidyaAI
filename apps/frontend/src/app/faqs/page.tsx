@@ -94,7 +94,6 @@ export default function FAQsPage() {
 
       {/* Hero Section */}
       <section className="relative pt-24 pb-16 lg:pt-36 lg:pb-24 border-b border-[#f3ede4] overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-orange-100/30 rounded-full blur-3xl pointer-events-none" />
 
         <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center space-y-6">
           <motion.div
@@ -122,7 +121,7 @@ export default function FAQsPage() {
               placeholder="Search questions (e.g. rubrics, CBSE, privacy)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-11 pr-4 py-3 bg-white border border-[#f3ede4] rounded-full text-xs sm:text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/10 shadow-xs transition-all"
+              className="w-full pl-11 pr-4 py-3 bg-white border border-[#f3ede4] rounded-full text-xs sm:text-sm text-gray-900 placeholder-gray-400 focus:outline-none focus:border-[#e05934] focus:ring-2 focus:ring-[#e05934]/10 shadow-xs transition"
             />
           </div>
         </div>
@@ -157,14 +156,14 @@ export default function FAQsPage() {
                 return (
                   <div
                     key={index}
-                    className="bg-white border border-[#f3ede4] rounded-2xl overflow-hidden shadow-xs hover:border-orange-200/70 transition-all"
+                    className="bg-white border border-[#f3ede4] rounded-2xl overflow-hidden shadow-xs hover:border-orange-200/70 transition"
                   >
                     <button
                       onClick={() => setOpenIndex(isOpen ? null : index)}
                       className="w-full px-6 py-5 flex items-center justify-between text-left focus:outline-none"
                     >
                       <div className="pr-4 space-y-1">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-[#e05934]">
+                        <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-[#e05934]">
                           {faq.category}
                         </span>
                         <h4 className="font-display font-medium text-sm sm:text-base text-gray-950">

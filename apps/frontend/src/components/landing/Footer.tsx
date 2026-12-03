@@ -55,7 +55,6 @@ export default function Footer({ onContactClick, onNavigate }: FooterProps) {
         {/* Unified Layer 1: Call to Action */}
         <div className="text-center relative overflow-hidden pt-6 pb-16 border-b border-[#f3ede4]/40">
           {/* Subtle background spotlight */}
-          <div className="absolute w-[240px] h-[240px] bg-orange-100/20 rounded-full blur-3xl top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2" />
 
           <div className="relative z-10 max-w-2xl mx-auto pt-2">
             {/* Logo crown badge */}
@@ -103,7 +102,7 @@ export default function Footer({ onContactClick, onNavigate }: FooterProps) {
 
           {/* Page Links (2 cols) */}
           <div className="md:col-span-2 space-y-3.5">
-            <h5 className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
+            <h5 className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
               Page Links
             </h5>
             <ul className="flex flex-col gap-y-3">
@@ -123,7 +122,7 @@ export default function Footer({ onContactClick, onNavigate }: FooterProps) {
 
           {/* Company (2 cols) */}
           <div className="md:col-span-2 space-y-3.5">
-            <h5 className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
+            <h5 className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
               Company
             </h5>
             <ul className="flex flex-col gap-y-3">
@@ -135,7 +134,7 @@ export default function Footer({ onContactClick, onNavigate }: FooterProps) {
 
           {/* Legal (2 cols) */}
           <div className="md:col-span-2 space-y-3.5">
-            <h5 className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
+            <h5 className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
               Legal
             </h5>
             <ul className="flex flex-col gap-y-3">
@@ -148,17 +147,17 @@ export default function Footer({ onContactClick, onNavigate }: FooterProps) {
 
           {/* Social Channels (2 cols) */}
           <div className="md:col-span-2 space-y-3.5">
-            <h5 className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
+            <h5 className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-gray-900 uppercase">
               Social
             </h5>
             <div className="flex items-center space-x-2">
-              <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" className="p-2 bg-white rounded-lg border border-gray-100 text-gray-500 hover:text-black hover:border-gray-300 transition-all flex items-center justify-center">
+              <a href="https://linkedin.com" target="_blank" rel="noopener noreferrer" aria-label="LinkedIn" className="p-2 bg-white rounded-lg border border-gray-100 text-gray-500 hover:text-black hover:border-gray-300 transition flex items-center justify-center">
                 <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M19 0h-14c-2.761 0-5 2.239-5 5v14c0 2.761 2.239 5 5 5h14c2.762 0 5-2.239 5-5v-14c0-2.761-2.238-5-5-5zm-11 19h-3v-11h3v11zm-1.5-12.268c-.966 0-1.75-.779-1.75-1.75s.784-1.75 1.75-1.75 1.75.779 1.75 1.75-.784 1.75-1.75 1.75zm13.5 12.268h-3v-5.604c0-3.368-4-3.113-4 0v5.604h-3v-11h3v1.765c1.396-2.586 7-2.777 7 2.476v6.759z"/></svg>
               </a>
-              <a href="https://x.com" target="_blank" rel="noopener noreferrer" aria-label="X (Twitter)" className="p-2 bg-white rounded-lg border border-gray-100 text-gray-500 hover:text-black hover:border-gray-300 transition-all flex items-center justify-center">
+              <a href="https://x.com" target="_blank" rel="noopener noreferrer" aria-label="X (Twitter)" className="p-2 bg-white rounded-lg border border-gray-100 text-gray-500 hover:text-black hover:border-gray-300 transition flex items-center justify-center">
                 <svg className="w-3.5 h-3.5 fill-current" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
               </a>
-              <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="p-2 bg-white rounded-lg border border-gray-100 text-gray-500 hover:text-black hover:border-gray-300 transition-all flex items-center justify-center">
+              <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram" className="p-2 bg-white rounded-lg border border-gray-100 text-gray-500 hover:text-black hover:border-gray-300 transition flex items-center justify-center">
                 <svg className="w-3.5 h-3.5 stroke-current fill-none" viewBox="0 0 24 24" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" xmlns="http://www.w3.org/2000/svg"><rect x="2" y="2" width="20" height="20" rx="5" ry="5" /><path d="M16 11.37A4 4 0 1 1 12.63 8 4 4 0 0 1 16 11.37z" /><line x1="17.5" y1="6.5" x2="17.51" y2="6.5" /></svg>
               </a>
             </div>
@@ -176,7 +175,7 @@ export default function Footer({ onContactClick, onNavigate }: FooterProps) {
         </div>
 
         {/* Legalese baseline */}
-        <div className="pt-8 flex flex-col sm:flex-row justify-between items-center text-[10px] sm:text-xs text-gray-400 font-sans gap-4 border-t border-gray-100">
+        <div className="pt-8 flex flex-col sm:flex-row justify-between items-center text-[11px] sm:text-xs text-gray-400 font-sans gap-4 border-t border-gray-100">
           <p>© 2026 VidyaAI Technologies Pvt. Ltd. All rights reserved.</p>
           <div className="flex items-center space-x-5">
             <a 

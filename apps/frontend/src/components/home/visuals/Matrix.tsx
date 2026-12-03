@@ -1,7 +1,6 @@
 "use client";
 
 import { motion } from "framer-motion";
-import { EASE } from "@/components/home/motion";
 import { cn } from "@/lib/site";
 
 /** Illustrative CO–PO correlation weights (0 = no mapping, 1 Low, 2 Medium, 3 High). */
@@ -53,10 +52,6 @@ export function Matrix({
             return (
               <motion.div
                 key={c}
-                initial={{ opacity: 0, transform: "scale(0.82)" }}
-                whileInView={{ opacity: 1, transform: "scale(1)" }}
-                viewport={{ once: true, margin: "0px 0px -8% 0px" }}
-                transition={{ duration: 0.45, delay: 0.25 + (r * 6 + c) * 0.022, ease: EASE }}
                 className={cn(
                   "relative grid place-items-center rounded-md font-mono font-semibold",
                   lg ? "h-10 rounded-lg text-sm" : "h-6",

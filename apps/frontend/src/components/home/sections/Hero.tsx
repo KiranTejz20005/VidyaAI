@@ -53,7 +53,6 @@ export function Hero() {
     <section id="top" className="noise relative overflow-clip pb-10 pt-36 sm:pt-44">
       {/* Atmosphere */}
       <div aria-hidden className="pointer-events-none absolute inset-0">
-        <div className="aurora absolute inset-x-[-10%] top-[-18%] h-[95vh] opacity-80" />
         <div className="grid-lines absolute inset-0" />
         <div className="absolute inset-x-0 bottom-0 h-64 bg-linear-to-b from-transparent to-paper" />
       </div>
@@ -67,7 +66,6 @@ export function Hero() {
         >
           <span className="inline-flex items-center gap-1.5 rounded-full bg-brand-tint px-2.5 py-0.5 text-[12px] font-semibold text-brand">
             <span className="relative flex size-1.5">
-              <span className="absolute inset-0 animate-ping-soft rounded-full bg-brand" />
               <span className="relative size-1.5 rounded-full bg-brand" />
             </span>
             OBE
@@ -90,7 +88,7 @@ export function Hero() {
             <span className="font-serif font-normal italic tracking-[-0.02em]">Accreditation</span> out.
             <Sparkles
               aria-hidden
-              className="absolute -right-3 -top-3 size-[0.42em] animate-float text-sun sm:-right-5 sm:-top-4"
+              className="absolute -right-3 -top-3 size-[0.42em] text-sun sm:-right-5 sm:-top-4"
               fill="currentColor"
               strokeWidth={0}
             />
@@ -161,7 +159,7 @@ export function Hero() {
             initial={{ opacity: 0, transform: "translateX(-24px)" }}
             animate={{ opacity: 1, transform: "translateX(0px)" }}
             transition={{ duration: 0.9, delay: 1.2, ease: EASE }}
-            className="flex animate-float items-center gap-3 rounded-2xl border border-black/[0.06] bg-white/90 p-3 pr-5 shadow-float backdrop-blur"
+            className="flex items-center gap-3 rounded-2xl border border-black/[0.06] bg-white/90 p-3 pr-5 shadow-float backdrop-blur"
           >
             <span className="grid size-10 place-items-center rounded-xl bg-emerald-500/12 text-emerald-600">
               <FileCheck2 className="size-5" />
@@ -183,7 +181,7 @@ export function Hero() {
             initial={{ opacity: 0, transform: "translateX(24px)" }}
             animate={{ opacity: 1, transform: "translateX(0px)" }}
             transition={{ duration: 0.9, delay: 1.35, ease: EASE }}
-            className="animate-float rounded-2xl border border-black/[0.06] bg-white/90 p-3.5 shadow-float backdrop-blur [animation-delay:-3s]"
+            className="rounded-2xl border border-black/[0.06] bg-white/90 p-3.5 shadow-float backdrop-blur"
           >
             <span className="block font-mono text-[11px] text-mute">CO3 → PO3</span>
             <span className="mt-1 flex items-center gap-2 text-sm font-semibold tracking-[-0.01em]">
@@ -295,10 +293,7 @@ function Dashboard() {
                     strokeWidth="9"
                     strokeLinecap="round"
                     pathLength={1}
-                    initial={{ strokeDasharray: "0 1" }}
-                    whileInView={{ strokeDasharray: "0.78 1" }}
-                    viewport={{ once: true }}
-                    transition={{ duration: 1.8, delay: 1, ease: EASE }}
+                    strokeDasharray="0.78 1"
                   />
                   <defs>
                     <linearGradient id="gauge" x1="0" y1="0" x2="1" y2="1">
@@ -415,9 +410,7 @@ function Dashboard() {
                 <span className="text-[10px] text-mute">Remember → Create</span>
               </div>
               <motion.div
-                initial="hidden"
-                whileInView="show"
-                viewport={{ once: true, amount: 0.4 }}
+                initial="show"
                 variants={{ hidden: {}, show: { transition: { staggerChildren: 0.07, delayChildren: 0.3 } } }}
                 className="mt-3 flex flex-1 items-end gap-2"
               >

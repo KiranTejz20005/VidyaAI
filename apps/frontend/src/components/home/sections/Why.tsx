@@ -11,7 +11,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { LogoMark } from "@/components/home/Logo";
-import { EASE, Eyebrow, Reveal, SplitWords, headingClass } from "@/components/home/motion";
+import { Eyebrow, Reveal, SplitWords, headingClass } from "@/components/home/motion";
 import { cn } from "@/lib/site";
 
 type Item = { icon: LucideIcon; title: string; body: string };
@@ -79,7 +79,6 @@ export function Why() {
             <div className="order-first grid place-items-center py-4 lg:order-none lg:py-0">
               <Reveal>
                 <div className="relative grid place-items-center">
-                  <span aria-hidden className="absolute size-28 animate-ping-soft rounded-[34px] bg-brand/25" />
                   <span aria-hidden className="absolute size-36 rounded-[40px] bg-brand/10 blur-xl" />
                   <LogoMark size={112} className="relative drop-shadow-[0_24px_40px_rgb(150_60_20/0.45)]" />
                 </div>
@@ -101,10 +100,6 @@ function Column({ items, from }: { items: Item[]; from: "left" | "right" }) {
       {items.map((it, i) => (
         <motion.li
           key={it.title}
-          initial={{ opacity: 0, transform: `translateX(${dx}px)` }}
-          whileInView={{ opacity: 1, transform: "translateX(0px)" }}
-          viewport={{ once: true, margin: "0px 0px -12% 0px" }}
-          transition={{ duration: 0.8, delay: i * 0.09, ease: EASE }}
           className="flex lg:py-3"
         >
           <div className="flex w-full items-start gap-4 rounded-[28px] border border-black/[0.05] bg-white p-5 shadow-card sm:p-6">
@@ -139,10 +134,6 @@ function Connector({ flip = false }: { flip?: boolean }) {
             strokeOpacity="0.35"
             strokeWidth="1.5"
             vectorEffect="non-scaling-stroke"
-            initial={{ pathLength: 0 }}
-            whileInView={{ pathLength: 1 }}
-            viewport={{ once: true, margin: "0px 0px -15% 0px" }}
-            transition={{ duration: 1.2, delay: 0.3 + i * 0.12, ease: EASE }}
           />
           <path
             d={d}

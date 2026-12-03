@@ -13,7 +13,7 @@ import {
   X,
 } from "lucide-react";
 import { useRef, type ReactNode } from "react";
-import { EASE, Eyebrow, Reveal, ScrollWords, SplitWords, headingClass } from "@/components/home/motion";
+import { Eyebrow, Reveal, ScrollWords, SplitWords, headingClass } from "@/components/home/motion";
 import { cn } from "@/lib/site";
 
 const PAINS = [
@@ -123,7 +123,7 @@ export function Problem() {
         />
 
         <Reveal className="my-8 flex justify-center">
-          <span className="grid size-11 animate-float place-items-center rounded-full bg-sun text-white shadow-[0_12px_28px_-10px_rgb(224_89_52/0.8)]">
+          <span className="grid size-11 place-items-center rounded-full bg-sun text-white shadow-[0_12px_28px_-10px_rgb(224_89_52/0.8)]">
             <ArrowDown className="size-5" strokeWidth={2.6} />
           </span>
         </Reveal>
@@ -138,10 +138,6 @@ export function Problem() {
         {PAINS.map((p, i) => (
           <motion.li
             key={p.text}
-            initial={{ opacity: 0, transform: "translateY(22px) scale(0.98)" }}
-            whileInView={{ opacity: 1, transform: "translateY(0px) scale(1)" }}
-            viewport={{ once: true, margin: "0px 0px -10% 0px" }}
-            transition={{ duration: 0.7, delay: i * 0.07, ease: EASE }}
             className="group flex items-center gap-4 rounded-full border border-sun/50 bg-white py-3.5 pl-4 pr-6 text-left shadow-[0_8px_24px_-14px_rgb(224_89_52/0.55)] sm:py-5 sm:pl-6 sm:pr-8"
           >
             <span className="grid size-9 shrink-0 place-items-center rounded-full border-2 border-ink text-ink">

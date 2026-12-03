@@ -51,7 +51,7 @@ export default function FAQ() {
         
         {/* Header Title */}
         <div className="text-center mb-16">
-          <span className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-[#e05934] uppercase bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-full inline-block mb-3">
+          <span className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-[#e05934] uppercase bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-full inline-block mb-3">
             Got Questions?
           </span>
           <h2 className="font-display font-medium text-2xl sm:text-3.5xl text-gray-950 tracking-tight">
@@ -69,7 +69,7 @@ export default function FAQ() {
             return (
               <div
                 key={index}
-                className="bg-[#fdfcfb] border border-[#f3ede4] rounded-2xl overflow-hidden transition-all duration-300 hover:border-orange-200/55"
+                className="bg-[#fdfcfb] border border-[#f3ede4] rounded-2xl overflow-hidden transition duration-200 hover:border-orange-200/55"
               >
                 <button
                   onClick={() => setOpenIndex(isOpen ? null : index)}

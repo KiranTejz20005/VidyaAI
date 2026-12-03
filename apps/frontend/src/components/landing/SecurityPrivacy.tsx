@@ -33,7 +33,7 @@ export default function SecurityPrivacy() {
         
         {/* Header Title */}
         <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-[#e05934] uppercase bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-full inline-block mb-3">
+          <span className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-[#e05934] uppercase bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-full inline-block mb-3">
             Institutional Trust
           </span>
           <h2 className="font-display font-medium text-2xl sm:text-3xl md:text-3xl.5 text-gray-900 tracking-tight">
@@ -49,10 +49,6 @@ export default function SecurityPrivacy() {
           {steps.map((step, idx) => (
             <motion.div
               key={idx}
-              initial={{ opacity: 0, y: 15 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-80px" }}
-              transition={{ duration: 0.5, delay: idx * 0.1 }}
               className="bg-[#fdfcfb] border border-[#f3ede4] rounded-2xl p-6.5 relative flex flex-col justify-between hover:border-orange-200 transition-colors"
             >
               {/* Corner Count indicator */}
@@ -75,7 +71,7 @@ export default function SecurityPrivacy() {
               </div>
 
               {/* Bottom security micro badge */}
-              <div className="mt-6 pt-3.5 border-t border-gray-100 flex items-center space-x-1.5 text-[10px] text-gray-400 font-mono">
+              <div className="mt-6 pt-3.5 border-t border-gray-100 flex items-center space-x-1.5 text-[11px] text-gray-400 font-mono">
                 <ShieldCheck className="w-3.5 h-3.5 text-emerald-500" />
                 <span>{step.detail}</span>
               </div>

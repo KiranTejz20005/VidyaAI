@@ -53,7 +53,6 @@ export default function CareersPage() {
       {/* Hero Section */}
       <section className="relative pt-32 pb-20 lg:pt-48 lg:pb-32 overflow-hidden">
         {/* Background elements */}
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[800px] h-[800px] bg-orange-100/40 rounded-full blur-3xl opacity-50 pointer-events-none" />
         
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center">
           <motion.div
@@ -94,11 +93,7 @@ export default function CareersPage() {
             {openRoles.map((role, index) => (
               <motion.div
                 key={index}
-                initial={{ opacity: 0, y: 20 }}
-                whileInView={{ opacity: 1, y: 0 }}
-                viewport={{ once: true }}
-                transition={{ duration: 0.4, delay: index * 0.1 }}
-                className="group relative bg-[#fcfbf9] border border-[#f3ede4] rounded-2xl p-6 sm:p-8 hover:shadow-xl hover:shadow-orange-900/5 hover:border-orange-200 transition-all duration-300"
+                className="group relative bg-[#fcfbf9] border border-[#f3ede4] rounded-2xl p-6 sm:p-8 hover:shadow-xl hover:shadow-orange-900/5 hover:border-orange-200 transition duration-200"
               >
                 <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
                   <div className="flex-1">

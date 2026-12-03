@@ -107,8 +107,6 @@ export default function WhatVidyaEnables() {
   return (
     <section className="py-24 bg-[#fdfdfc] border-b border-[#f3ede4] relative overflow-hidden" id="features">
       {/* Absolute high-design grid backgrounds */}
-      <div className="absolute top-[20%] right-[-100px] w-[500px] h-[500px] rounded-full bg-orange-50/10 blur-[130px] pointer-events-none" />
-      <div className="absolute bottom-[10%] left-[-150px] w-[600px] h-[600px] rounded-full bg-stone-100/30 blur-[120px] pointer-events-none" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
 
@@ -163,7 +161,7 @@ export default function WhatVidyaEnables() {
                     <button
                       key={cl}
                       onClick={() => setSelectedClass(cl)}
-                      className={`px-2 py-1 rounded-md transition-all ${selectedClass === cl
+                      className={`px-2 py-1 rounded-md transition ${selectedClass === cl
                           ? "bg-white text-gray-900 shadow-3xs font-bold"
                           : "text-gray-400 hover:text-gray-700"
                         }`}
@@ -184,7 +182,7 @@ export default function WhatVidyaEnables() {
                   <button
                     key={tab.id}
                     onClick={() => setTrendMetric(tab.id as any)}
-                    className={`p-2.5 rounded-lg border text-left transition-all ${trendMetric === tab.id
+                    className={`p-2.5 rounded-lg border text-left transition ${trendMetric === tab.id
                         ? "bg-white border-[#e05934] shadow-3xs"
                         : "bg-transparent border-[#f3ede4] hover:bg-stone-50"
                       }`}
@@ -225,7 +223,7 @@ export default function WhatVidyaEnables() {
                               <motion.div
                                 initial={{ height: 0 }}
                                 animate={{ height: `${bar.heightVal}%` }}
-                                className="w-full bg-orange-100/90 hover:bg-[#e05934]/90 transition-all cursor-pointer"
+                                className="w-full bg-orange-100/90 hover:bg-[#e05934]/90 transition cursor-pointer"
                               />
                             </div>
                             <span className="text-[7.5px] text-gray-400 font-mono mt-0.5 leading-none">{bar.week}</span>
@@ -353,7 +351,7 @@ export default function WhatVidyaEnables() {
                             key={idx}
                             role="button"
                             onClick={() => setSelectedStudent(s.name)}
-                            className={`flex items-center justify-between p-2 rounded-lg border text-[10px] cursor-pointer transition-all ${isSelected
+                            className={`flex items-center justify-between p-2 rounded-lg border text-[10px] cursor-pointer transition ${isSelected
                                 ? "bg-white border-[#e05934] shadow-3xs translate-x-1"
                                 : "bg-white border-gray-100 hover:border-gray-300"
                               }`}
@@ -445,7 +443,7 @@ export default function WhatVidyaEnables() {
                       key={idx}
                       onClick={() => setActiveFeedbackLine(idx)}
                       role="button"
-                      className={`p-2 rounded-lg border text-left font-mono text-[10.5px] leading-normal transition-all relative group cursor-pointer ${isActive
+                      className={`p-2 rounded-lg border text-left font-mono text-[10.5px] leading-normal transition relative group cursor-pointer ${isActive
                           ? line.status === "correct"
                             ? "bg-emerald-50/50 border-emerald-300 translate-x-1"
                             : line.status === "incorrect"
@@ -542,7 +540,7 @@ export default function WhatVidyaEnables() {
                       <button
                         key={b.id}
                         onClick={() => setActiveBoard(b.id as any)}
-                        className={`flex-1 py-1 rounded transition-all text-center ${activeBoard === b.id
+                        className={`flex-1 py-1 rounded transition text-center ${activeBoard === b.id
                             ? "bg-white text-gray-900 shadow-3xs font-bold"
                             : "text-gray-400 hover:text-gray-700"
                           }`}

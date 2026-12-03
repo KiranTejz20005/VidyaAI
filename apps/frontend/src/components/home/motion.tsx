@@ -1,53 +1,19 @@
 "use client";
 
-import {
-  animate,
-  motion,
-  useInView,
-  useMotionValue,
-  useReducedMotion,
-  useScroll,
-  useSpring,
-  useTransform,
-  type MotionValue,
-} from "framer-motion";
+import { motion, useReducedMotion } from "framer-motion";
 import { useEffect, useRef, useState, type PointerEvent, type ReactNode } from "react";
 import { cn } from "@/lib/site";
 
 /** Strong ease-out used for every entrance on the page. */
 export const EASE = [0.23, 1, 0.32, 1] as const;
 
-const VIEWPORT = { once: true, margin: "0px 0px -12% 0px" } as const;
-
 /* -------------------------------------------------------------------------- */
-/* Reveal: fade + rise when scrolled into view                                 */
+/* Reveal: plain wrapper. Scroll-triggered entrances were removed; content is  */
+/* visible on first paint. Props kept so existing call sites stay valid.       */
 /* -------------------------------------------------------------------------- */
 
-export function Reveal({
-  children,
-  className,
-  delay = 0,
-  y = 28,
-  duration = 0.8,
-}: {
-  children: ReactNode;
-  className?: string;
-  delay?: number;
-  y?: number;
-  duration?: number;
-}) {
-  const reduce = useReducedMotion();
-  return (
-    <motion.div
-      className={className}
-      initial={{ opacity: 0, transform: `translateY(${reduce ? 0 : y}px)` }}
-      whileInView={{ opacity: 1, transform: "translateY(0px)" }}
-      viewport={VIEWPORT}
-      transition={{ duration, delay, ease: EASE }}
-    >
-      {children}
-    </motion.div>
-  );
+export function Reveal({ children, className }: { children: ReactNode; className?: string; delay?: number; y?: number; duration?: number }) {
+  return <div className={className}>{children}</div>;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -89,8 +55,8 @@ export function SplitWords({
     <motion.span
       className={className}
       variants={container}
-      initial="hidden"
-      {...(onMount ? { animate: "show" } : { whileInView: "show", viewport: VIEWPORT })}
+      initial={onMount ? "hidden" : "show"}
+      {...(onMount ? { animate: "show" } : {})}
     >
       <span className="sr-only">{plain}</span>
       {tokens.map((t, i) => (
@@ -116,129 +82,27 @@ export function SplitWords({
 }
 
 /* -------------------------------------------------------------------------- */
-/* ScrollWords: paragraph that inks itself in as you scroll through it         */
+/* ScrollWords: static paragraph (scroll-linked inking removed)                */
 /* -------------------------------------------------------------------------- */
 
 export function ScrollWords({ text, className }: { text: string; className?: string }) {
-  const ref = useRef<HTMLParagraphElement>(null);
-  const { scrollYProgress } = useScroll({ target: ref, offset: ["start 0.88", "end 0.52"] });
-  const words = text.split(" ");
-
-  return (
-    <p ref={ref} className={className}>
-      <span className="sr-only">{text}</span>
-      {words.map((word, i) => (
-        <ScrollWord key={i} progress={scrollYProgress} from={i / words.length} to={(i + 1) / words.length}>
-          {word}
-        </ScrollWord>
-      ))}
-    </p>
-  );
-}
-
-function ScrollWord({
-  children,
-  progress,
-  from,
-  to,
-}: {
-  children: string;
-  progress: MotionValue<number>;
-  from: number;
-  to: number;
-}) {
-  const opacity = useTransform(progress, [from, to], [0.16, 1]);
-  return (
-    <motion.span aria-hidden style={{ opacity }} className="mr-[0.26em] inline-block">
-      {children}
-    </motion.span>
-  );
+  return <p className={className}>{text}</p>;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Magnetic: element leans toward a fine pointer, springs back on leave        */
+/* Magnetic: pass-through wrapper (pointer-leaning removed)                    */
 /* -------------------------------------------------------------------------- */
 
-export function Magnetic({
-  children,
-  strength = 0.28,
-  className,
-}: {
-  children: ReactNode;
-  strength?: number;
-  className?: string;
-}) {
-  const ref = useRef<HTMLDivElement>(null);
-  const x = useMotionValue(0);
-  const y = useMotionValue(0);
-  const sx = useSpring(x, { duration: 0.5, bounce: 0.2 });
-  const sy = useSpring(y, { duration: 0.5, bounce: 0.2 });
-
-  function onMove(e: PointerEvent<HTMLDivElement>) {
-    if (e.pointerType !== "mouse" || !ref.current) return;
-    const r = ref.current.getBoundingClientRect();
-    x.set((e.clientX - (r.left + r.width / 2)) * strength);
-    y.set((e.clientY - (r.top + r.height / 2)) * strength);
-  }
-  function onLeave() {
-    x.set(0);
-    y.set(0);
-  }
-
-  return (
-    <motion.div
-      ref={ref}
-      onPointerMove={onMove}
-      onPointerLeave={onLeave}
-      style={{ x: sx, y: sy }}
-      className={cn("inline-block", className)}
-    >
-      {children}
-    </motion.div>
-  );
+export function Magnetic({ children, className }: { children: ReactNode; strength?: number; className?: string }) {
+  return <div className={cn("inline-block", className)}>{children}</div>;
 }
 
 /* -------------------------------------------------------------------------- */
-/* Counter: counts up once when it enters the viewport                         */
+/* Counter: renders the final value (count-up on load removed)                 */
 /* -------------------------------------------------------------------------- */
 
-export function Counter({
-  to,
-  decimals = 0,
-  duration = 1.8,
-  className,
-}: {
-  to: number;
-  decimals?: number;
-  duration?: number;
-  className?: string;
-}) {
-  const ref = useRef<HTMLSpanElement>(null);
-  const inView = useInView(ref, { once: true, margin: "0px 0px -10% 0px" });
-  const reduce = useReducedMotion();
-
-  useEffect(() => {
-    const el = ref.current;
-    if (!inView || !el) return;
-    if (reduce) {
-      el.textContent = to.toFixed(decimals);
-      return;
-    }
-    const controls = animate(0, to, {
-      duration,
-      ease: EASE,
-      onUpdate: (v) => {
-        el.textContent = v.toFixed(decimals);
-      },
-    });
-    return () => controls.stop();
-  }, [inView, reduce, to, decimals, duration]);
-
-  return (
-    <span ref={ref} className={cn("tabular-nums", className)}>
-      {(0).toFixed(decimals)}
-    </span>
-  );
+export function Counter({ to, decimals = 0, className }: { to: number; decimals?: number; duration?: number; className?: string }) {
+  return <span className={cn("tabular-nums", className)}>{to.toFixed(decimals)}</span>;
 }
 
 /* -------------------------------------------------------------------------- */
@@ -299,10 +163,7 @@ export function Eyebrow({ children, dark = false }: { children: ReactNode; dark?
         dark ? "border-white/15 bg-white/[0.06] text-brand-soft" : "border-brand/15 bg-brand-tint text-brand",
       )}
     >
-      <span className="relative flex size-1.5">
-        <span className="absolute inset-0 animate-ping-soft rounded-full bg-brand" />
-        <span className="relative size-1.5 rounded-full bg-brand" />
-      </span>
+      <span className="size-1.5 rounded-full bg-brand" />
       {children}
     </span>
   );

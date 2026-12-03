@@ -3,7 +3,7 @@
 import { motion } from "framer-motion";
 import { ArrowUpRight, Check, FileImage, FileText, FileType2, Lock } from "lucide-react";
 import type { ReactNode } from "react";
-import { EASE, Eyebrow, Reveal, SplitWords, Spotlight, headingClass } from "@/components/home/motion";
+import { Eyebrow, Reveal, SplitWords, Spotlight, headingClass } from "@/components/home/motion";
 import { cn } from "@/lib/site";
 
 export function Modules() {
@@ -198,10 +198,6 @@ function TypesVisual() {
       {types.map(([t, l], i) => (
         <motion.span
           key={t}
-          initial={{ opacity: 0, transform: "translateY(10px) scale(0.95)" }}
-          whileInView={{ opacity: 1, transform: "translateY(0px) scale(1)" }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.2 + i * 0.06, ease: EASE }}
           className="inline-flex items-center gap-1.5 rounded-full bg-white py-1.5 pl-3 pr-1.5 text-[12.5px] font-medium shadow-card"
         >
           {t}
@@ -241,10 +237,6 @@ function RolesVisual() {
       {roles.map((r, i) => (
         <motion.li
           key={r}
-          initial={{ opacity: 0, transform: "translateX(-10px)" }}
-          whileInView={{ opacity: 1, transform: "translateX(0px)" }}
-          viewport={{ once: true }}
-          transition={{ duration: 0.5, delay: 0.2 + i * 0.07, ease: EASE }}
           style={{ marginLeft: i * 14 }}
           className="flex items-center justify-between rounded-lg bg-white px-3 py-1.5 font-mono text-[11px] font-medium shadow-card"
         >

@@ -59,7 +59,7 @@ export default function TrustBadges() {
   return (
     <section className="py-10 border-t border-b border-[#f3ede4] bg-[#fcfbf9]/60 overflow-hidden">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-4">
-        <p className="text-center text-[10px] sm:text-xs font-mono tracking-widest text-[#e05934] uppercase font-bold">
+        <p className="text-center text-[11px] sm:text-xs font-mono tracking-widest text-[#e05934] uppercase font-bold">
           Trusted by Leading Schools & Aligned with Major Boards
         </p>
       </div>
@@ -74,7 +74,7 @@ export default function TrustBadges() {
             return (
               <div
                 key={`track1-${index}`}
-                className="inline-flex items-center space-x-2.5 px-3.5 py-2 rounded-full bg-white border border-[#f3ede4] text-gray-700 hover:text-black hover:border-orange-200/80 transition-all cursor-pointer shrink-0 shadow-3xs"
+                className="inline-flex items-center space-x-2.5 px-3.5 py-2 rounded-full bg-white border border-[#f3ede4] text-gray-700 hover:text-black hover:border-orange-200/80 transition cursor-pointer shrink-0 shadow-3xs"
               >
                 <span className="p-1 rounded-md bg-orange-50 text-[#e05934] shrink-0">
                   <Icon className="w-3.5 h-3.5" />
@@ -82,7 +82,7 @@ export default function TrustBadges() {
                 <span className="font-display font-semibold text-xs sm:text-sm tracking-tight">
                   {item.name}
                 </span>
-                <span className="hidden sm:inline-block text-[9px] font-mono text-gray-400 bg-gray-50 border border-gray-100 px-1.5 py-0.5 rounded">
+                <span className="hidden sm:inline-block text-[10px] font-mono text-gray-400 bg-gray-50 border border-gray-100 px-1.5 py-0.5 rounded">
                   {item.badge}
                 </span>
               </div>
@@ -97,7 +97,7 @@ export default function TrustBadges() {
             return (
               <div
                 key={`track2-${index}`}
-                className="inline-flex items-center space-x-2.5 px-3.5 py-2 rounded-full bg-white border border-[#f3ede4] text-gray-700 hover:text-black hover:border-orange-200/80 transition-all cursor-pointer shrink-0 shadow-3xs"
+                className="inline-flex items-center space-x-2.5 px-3.5 py-2 rounded-full bg-white border border-[#f3ede4] text-gray-700 hover:text-black hover:border-orange-200/80 transition cursor-pointer shrink-0 shadow-3xs"
               >
                 <span className="p-1 rounded-md bg-orange-50 text-[#e05934] shrink-0">
                   <Icon className="w-3.5 h-3.5" />
@@ -105,7 +105,7 @@ export default function TrustBadges() {
                 <span className="font-display font-semibold text-xs sm:text-sm tracking-tight">
                   {item.name}
                 </span>
-                <span className="hidden sm:inline-block text-[9px] font-mono text-gray-400 bg-gray-50 border border-gray-100 px-1.5 py-0.5 rounded">
+                <span className="hidden sm:inline-block text-[10px] font-mono text-gray-400 bg-gray-50 border border-gray-100 px-1.5 py-0.5 rounded">
                   {item.badge}
                 </span>
               </div>

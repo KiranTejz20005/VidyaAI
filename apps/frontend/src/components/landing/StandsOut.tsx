@@ -42,7 +42,7 @@ export default function StandsOut() {
         
         {/* Header content */}
         <div className="text-center max-w-3xl mx-auto mb-16">
-          <span className="text-[10px] sm:text-xs font-mono font-bold tracking-widest text-[#e05934] uppercase bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-full inline-block mb-3">
+          <span className="text-[11px] sm:text-xs font-mono font-bold tracking-widest text-[#e05934] uppercase bg-orange-50 border border-orange-100 px-3 py-1.5 rounded-full inline-block mb-3">
             Key Differentiation
           </span>
           <h2 className="font-display font-medium text-2xl sm:text-3xl md:text-4xl text-gray-900 tracking-tight">
@@ -58,11 +58,7 @@ export default function StandsOut() {
           {standouts.map((item, idx) => (
             <motion.div
               key={idx}
-              initial={{ opacity: 0, y: 15 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-80px" }}
-              transition={{ duration: 0.5, delay: idx * 0.08 }}
-              className="bg-white border border-[#f3ede4] rounded-2xl p-6 shadow-xs hover:border-[#e05934]/30 hover:shadow-xl hover:-translate-y-0.5 transition-all duration-300 card-hover-effect cursor-pointer"
+              className="bg-white border border-[#f3ede4] rounded-2xl p-6 shadow-xs hover:border-[#e05934]/30 hover:shadow-xl transition duration-200 card-hover-effect cursor-pointer"
             >
               {/* Icon Container */}
               <div className="p-3 bg-orange-50 border border-orange-100/50 rounded-xl inline-block mb-5">

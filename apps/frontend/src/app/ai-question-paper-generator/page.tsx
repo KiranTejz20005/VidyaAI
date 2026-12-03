@@ -68,7 +68,7 @@ export default function AiQuestionPaperGeneratorPage() {
             <div className="pt-4 flex justify-center gap-4">
               <Link
                 href="/login"
-                className="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-sm transition-all shadow-lg flex items-center gap-2"
+                className="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-sm transition shadow-lg flex items-center gap-2"
               >
                 Create Question Paper <ArrowRight className="size-4" />
               </Link>

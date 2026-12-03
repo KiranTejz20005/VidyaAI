@@ -81,13 +81,13 @@ export default function AiExamPaperGeneratorPage() {
             <div className="pt-4 flex flex-wrap items-center justify-center gap-4">
               <Link
                 href="/login"
-                className="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-sm transition-all shadow-lg shadow-orange-500/20 flex items-center gap-2"
+                className="px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-sm transition shadow-lg shadow-orange-500/20 flex items-center gap-2"
               >
                 Generate Exam Paper Now <ArrowRight className="size-4" />
               </Link>
               <Link
                 href="/question-paper-generator-from-pdf"
-                className="px-6 py-3 border border-neutral-800 hover:border-neutral-700 bg-neutral-900 text-neutral-200 font-bold rounded-xl text-sm transition-all"
+                className="px-6 py-3 border border-neutral-800 hover:border-neutral-700 bg-neutral-900 text-neutral-200 font-bold rounded-xl text-sm transition"
               >
                 Generate from PDF
               </Link>
@@ -175,7 +175,7 @@ export default function AiExamPaperGeneratorPage() {
             </p>
             <Link
               href="/login"
-              className="inline-flex items-center gap-2 px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-xs transition-all shadow-lg"
+              className="inline-flex items-center gap-2 px-6 py-3 bg-orange-500 hover:bg-orange-600 text-white font-bold rounded-xl text-xs transition shadow-lg"
             >
               Start Generating Free <ArrowRight className="size-4" />
             </Link>

@@ -71,7 +71,6 @@ export function Lifecycle() {
                 <div className="flex items-center justify-between">
                   <span className="flex items-center gap-2 text-sm font-medium">
                     <span className="relative flex size-2">
-                      <span className="absolute inset-0 animate-ping-soft rounded-full bg-emerald-400" />
                       <span className="relative size-2 rounded-full bg-emerald-400" />
                     </span>
                     Live telemetry

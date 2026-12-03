@@ -14,9 +14,7 @@ import { Matrix } from "./Matrix";
 function Stage({ children, className }: { children: ReactNode; className?: string }) {
   return (
     <motion.div
-      initial="hidden"
-      whileInView="show"
-      viewport={{ once: true, margin: "0px 0px -10% 0px" }}
+      initial="show"
       className={className}
     >
       {children}

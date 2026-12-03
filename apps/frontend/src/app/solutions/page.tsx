@@ -94,7 +94,6 @@ export default function SolutionsPage() {
 
       {/* Hero Section */}
       <section className="relative pt-24 pb-16 lg:pt-36 lg:pb-24 border-b border-[#f3ede4] overflow-hidden">
-        <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] h-[700px] bg-orange-100/30 rounded-full blur-3xl pointer-events-none" />
 
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10 text-center">
           <motion.div
@@ -122,10 +121,6 @@ export default function SolutionsPage() {
           {solutions.map((item, index) => (
             <motion.div
               key={item.id}
-              initial={{ opacity: 0, y: 24 }}
-              whileInView={{ opacity: 1, y: 0 }}
-              viewport={{ once: true, margin: "-100px" }}
-              transition={{ duration: 0.6, delay: index * 0.1 }}
               className={`grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center ${
                 index % 2 === 1 ? "lg:flex-row-reverse" : ""
               }`}
@@ -159,7 +154,7 @@ export default function SolutionsPage() {
                 <div className="pt-4">
                   <Link
                     href={item.ctaLink}
-                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#1e1e1a] text-white hover:bg-black font-semibold text-xs sm:text-sm tracking-wide shadow-sm hover:shadow transition-all duration-200 group"
+                    className="inline-flex items-center gap-2 px-6 py-3 rounded-full bg-[#1e1e1a] text-white hover:bg-black font-semibold text-xs sm:text-sm tracking-wide shadow-sm hover:shadow transition duration-200 group"
                   >
                     <span>{item.ctaText}</span>
                     <ArrowRight className="w-4 h-4 text-[#e05934] group-hover:translate-x-1 transition-transform" />
@@ -169,7 +164,7 @@ export default function SolutionsPage() {
 
               {/* Stats Card Column */}
               <div className={`lg:col-span-5 ${index % 2 === 1 ? "lg:order-1" : ""}`}>
-                <div className="bg-white border border-[#f3ede4] rounded-2xl p-6 sm:p-8 shadow-xs hover:border-orange-200/70 transition-all space-y-6">
+                <div className="bg-white border border-[#f3ede4] rounded-2xl p-6 sm:p-8 shadow-xs hover:border-orange-200/70 transition space-y-6">
                   <h4 className="font-mono text-xs uppercase tracking-wider text-gray-400 font-bold border-b border-gray-100 pb-3">
                     Key Performance Metrics
                   </h4>

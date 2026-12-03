@@ -92,7 +92,7 @@ export default function ContactModal({ isOpen, onClose, initialType = "contact" 
                 <div className="space-y-3 pt-2">
                   {/* Full Name */}
                   <div>
-                    <label className="text-[10px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Your Name</label>
+                    <label className="text-[11px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Your Name</label>
                     <input
                       ref={nameInputRef}
                       type="text"
@@ -100,46 +100,46 @@ export default function ContactModal({ isOpen, onClose, initialType = "contact" 
                       placeholder="e.g. Dr. Ramesh Kumar"
                       value={formData.name}
                       onChange={(e) => setFormData({ ...formData, name: e.target.value })}
-                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition-all"
+                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition"
                     />
                   </div>
 
                   {/* Email */}
                   <div>
-                    <label className="text-[10px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Institutional Email</label>
+                    <label className="text-[11px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Institutional Email</label>
                     <input
                       type="email"
                       required
                       placeholder="ramesh@dpsvasantkunj.edu.in"
                       value={formData.email}
                       onChange={(e) => setFormData({ ...formData, email: e.target.value })}
-                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition-all"
+                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition"
                     />
                   </div>
 
                   {/* School Name */}
                   <div>
-                    <label className="text-[10px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">School / College Name</label>
+                    <label className="text-[11px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">School / College Name</label>
                     <input
                       type="text"
                       required
                       placeholder="Delhi Public School Vasant Kunj"
                       value={formData.school}
                       onChange={(e) => setFormData({ ...formData, school: e.target.value })}
-                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition-all"
+                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition"
                     />
                   </div>
 
                   {/* Role */}
                   <div>
-                    <label className="text-[10px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Your Role</label>
+                    <label className="text-[11px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Your Role</label>
                     <div className="grid grid-cols-3 gap-2">
                       {["Principal", "Teacher", "Administrator"].map((role) => (
                         <button
                           key={role}
                           type="button"
                           onClick={() => setFormData({ ...formData, role })}
-                          className={`py-2 px-3.5 text-xs text-center rounded-lg border font-semibold transition-all ${
+                          className={`py-2 px-3.5 text-xs text-center rounded-lg border font-semibold transition ${
                             formData.role === role
                               ? "bg-black text-white border-transparent"
                               : "bg-white border-gray-200 text-gray-600 hover:bg-gray-50"
@@ -153,13 +153,13 @@ export default function ContactModal({ isOpen, onClose, initialType = "contact" 
 
                   {/* Additional details */}
                   <div>
-                    <label className="text-[10px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Notes (Optional)</label>
+                    <label className="text-[11px] font-mono font-bold uppercase tracking-wide text-gray-500 block mb-1">Notes (Optional)</label>
                     <textarea
                       rows={2}
                       placeholder="Describe target syllabus classes, total students, etc."
                       value={formData.message}
                       onChange={(e) => setFormData({ ...formData, message: e.target.value })}
-                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition-all resize-none"
+                      className="w-full text-xs font-semibold px-3 py-2.5 bg-white border border-gray-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-[#e05934] transition resize-none"
                     />
                   </div>
                 </div>
@@ -175,7 +175,7 @@ export default function ContactModal({ isOpen, onClose, initialType = "contact" 
                   <button
                     type="submit"
                     disabled={loading}
-                    className="flex-1 py-3 bg-[#e05934] text-white hover:bg-orange-600 rounded-full font-semibold text-xs tracking-wide shadow-md flex items-center justify-center gap-2 transition-all duration-200"
+                    className="flex-1 py-3 bg-[#e05934] text-white hover:bg-orange-600 rounded-full font-semibold text-xs tracking-wide shadow-md flex items-center justify-center gap-2 transition duration-200"
                   >
                     {loading ? (
                       <span className="animate-spin w-4.5 h-4.5 border-2 border-white border-t-transparent rounded-full" />

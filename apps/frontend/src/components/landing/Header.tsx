@@ -76,12 +76,12 @@ export default function Header({ onContactClick, onNavigate, currentView = "home
   };
 
   return (
-    <header className="sticky top-0 z-50 bg-[#fcfbf9]/85 backdrop-blur-md border-b border-[#f3ede4] transition-all duration-300">
+    <header className="sticky top-0 z-50 bg-[#fcfbf9]/85 backdrop-blur-md border-b border-[#f3ede4] transition duration-200">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-center justify-between h-20">
           {/* Logo */}
           <Link href="/" onClick={handleLogoClick} className="flex items-center space-x-2.5 group">
-            <div className="relative w-9.5 h-9.5 transform group-hover:scale-105 group-hover:rotate-3 transition-all duration-300">
+            <div className="relative w-9.5 h-9.5  transition duration-200">
               <VidyaAiLogoIcon className="w-full h-full drop-shadow-sm" />
             </div>
             <div className="flex flex-col">
@@ -101,7 +101,7 @@ export default function Header({ onContactClick, onNavigate, currentView = "home
                 className={`text-xs font-medium tracking-wide transition-colors relative py-1 group ${pathname === link.href ? 'text-black' : 'text-gray-600 hover:text-black'}`}
               >
                 {link.name}
-                <span className={`absolute bottom-0 left-0 h-0.5 bg-[#e05934] transition-all duration-200 ${pathname === link.href ? 'w-full' : 'w-0 group-hover:w-full'}`} />
+                <span className={`absolute bottom-0 left-0 h-0.5 bg-[#e05934] transition duration-200 ${pathname === link.href ? 'w-full' : 'w-0 group-hover:w-full'}`} />
               </Link>
             ))}
           </nav>
@@ -110,7 +110,7 @@ export default function Header({ onContactClick, onNavigate, currentView = "home
           <div className="hidden md:flex items-center space-x-4">
             <Link
               href="/login"
-              className="px-5 py-2.5 text-xs font-semibold tracking-wide text-gray-800 bg-[#f3ede4]/50 border border-[#f3ede4] rounded-full hover:bg-[#f3ede4] transition-all duration-200 hover:-translate-y-0.5"
+              className="px-5 py-2.5 text-xs font-semibold tracking-wide text-gray-800 bg-[#f3ede4]/50 border border-[#f3ede4] rounded-full hover:bg-[#f3ede4] transition duration-200"
             >
               Sign In
             </Link>
@@ -122,7 +122,7 @@ export default function Header({ onContactClick, onNavigate, currentView = "home
                   onContactClick();
                 }
               }}
-              className="px-5 py-2.5 text-xs font-semibold tracking-wide text-white bg-black rounded-full hover:bg-gray-800 transition-all duration-200 hover:shadow-lg hover:shadow-black/5 hover:-translate-y-0.5"
+              className="px-5 py-2.5 text-xs font-semibold tracking-wide text-white bg-black rounded-full hover:bg-gray-800 transition duration-200 hover:shadow-lg hover:shadow-black/5"
             >
               Contact Us
             </Link>

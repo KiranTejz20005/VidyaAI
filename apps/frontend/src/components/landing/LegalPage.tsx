@@ -37,7 +37,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
         {/* Navigation Tabs Header */}
         <div className="border-b border-[#f3ede4] pb-6 flex flex-col md:flex-row md:items-end justify-between gap-4">
           <div>
-            <span className="text-[10px] uppercase font-mono tracking-widest text-[#e05934] font-bold">
+            <span className="text-[11px] uppercase font-mono tracking-widest text-[#e05934] font-bold">
               Legal Compliance & Trust Framework
             </span>
             <h1 className="font-display font-black text-3xl sm:text-4xl text-gray-950 mt-1 tracking-tight">
@@ -51,7 +51,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
           <div className="flex flex-wrap gap-2 bg-[#f3ede4]/40 p-1.5 rounded-xl border border-[#f3ede4] self-start md:self-auto shrink-0">
             <button
               onClick={() => handleTabChange("privacy")}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition-all ${
+              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition ${
                 initialTab === "privacy"
                   ? "bg-white text-black shadow-xs"
                   : "text-gray-500 hover:text-black hover:bg-white/50"
@@ -62,7 +62,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
             </button>
             <button
               onClick={() => handleTabChange("terms")}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition-all ${
+              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition ${
                 initialTab === "terms"
                   ? "bg-white text-black shadow-xs"
                   : "text-gray-500 hover:text-black hover:bg-white/50"
@@ -73,7 +73,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
             </button>
             <button
               onClick={() => handleTabChange("cookie")}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition-all ${
+              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition ${
                 initialTab === "cookie"
                   ? "bg-white text-black shadow-xs"
                   : "text-gray-500 hover:text-black hover:bg-white/50"
@@ -84,7 +84,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
             </button>
             <button
               onClick={() => handleTabChange("acceptable")}
-              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition-all ${
+              className={`flex items-center space-x-2 px-3 py-2 rounded-lg text-xs font-semibold tracking-wide transition ${
                 initialTab === "acceptable"
                   ? "bg-white text-black shadow-xs"
                   : "text-gray-500 hover:text-black hover:bg-white/50"
@@ -208,7 +208,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
                 <section>
                   <h2 className="font-display font-extrabold text-base text-gray-900 border-b border-gray-100 pb-2 mb-3">3. AI Processing & Large Language Models</h2>
                   <p>VidyaAI leverages secure, enterprise-grade AI LLM model endpoints. Crucially, <strong>our model configurations explicitly opt-out of data reuse pipelines</strong>:</p>
-                  <div className="bg-[#fcfbf9] border border-[#f3ede4] p-3.5 rounded-xl font-mono text-[10px] my-3 text-gray-700 leading-normal flex items-start gap-2">
+                  <div className="bg-[#fcfbf9] border border-[#f3ede4] p-3.5 rounded-xl font-mono text-[11px] my-3 text-gray-700 leading-normal flex items-start gap-2">
                     <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
                     <span>NO STUDENT ASSESSMENTS, SCORED COERCIONS, OR FEEDBACK PARAGRAPHS ARE RETAINED BY PUBLIC TRAINING PIPELINES.</span>
                   </div>
@@ -226,7 +226,7 @@ export default function LegalPage({ initialTab }: LegalPageProps) {
                 <section>
                   <h2 className="font-display font-extrabold text-base text-gray-900 border-b border-gray-100 pb-2 mb-3">2. AI Copilot Advisory Limits</h2>
                   <p>VidyaAI serves strictly as a **subjective diagnostic assistant (Copilot)** for academic grading tasks:</p>
-                  <div className="bg-[#fcfbf9] border border-[#f3ede4] p-3.5 rounded-xl font-mono text-[10px] my-3 text-gray-700 leading-normal flex items-start gap-2">
+                  <div className="bg-[#fcfbf9] border border-[#f3ede4] p-3.5 rounded-xl font-mono text-[11px] my-3 text-gray-700 leading-normal flex items-start gap-2">
                     <AlertTriangle className="w-4 h-4 text-amber-500 shrink-0 mt-0.5" />
                     <span>THE SOFTWARE GENERATES ADVISORY SCORE PROFILES AND SUGGESTIVE FEEDBACK PARAGRAPHS BASED ON SELECTED RUBRICS. ALL RESULTS ARE EXPLICITLY CLASSIFIED AS INTERMEDIATE WORK PRODUCTS. INSTRUCTIONAL STAFF ARE MANDATED TO PERSONALLY AUDIT, ACCEPT, OR OVERRIDE ALL SCORES PRIOR TO SYNC JOINING DISTRICT LER/SIS SYSTEM SHEETS.</span>
                   </div>

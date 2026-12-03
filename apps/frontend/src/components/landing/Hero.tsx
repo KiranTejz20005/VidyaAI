@@ -12,7 +12,6 @@ export default function Hero({ onBookMeeting }: HeroProps) {
   return (
     <section className="relative pt-10 pb-20 overflow-hidden" id="home">
       {/* Background ambient lighting blobs */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -z-10 w-[600px] h-[300px] bg-orange-100/20 rounded-full blur-3xl" />
       
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 text-center relative z-10">
         
@@ -73,7 +72,7 @@ export default function Hero({ onBookMeeting }: HeroProps) {
                 if (el) el.scrollIntoView({ behavior: "smooth" });
               }
             }}
-            className="w-full sm:w-auto px-7 py-3 rounded-full bg-white text-stone-800 hover:text-black border border-[#f3ede4] hover:border-orange-200 font-semibold text-xs sm:text-sm tracking-wide shadow-xs active:scale-95 transition-all duration-200 flex items-center justify-center gap-1.5"
+            className="w-full sm:w-auto px-7 py-3 rounded-full bg-white text-stone-800 hover:text-black border border-[#f3ede4] hover:border-orange-200 font-semibold text-xs sm:text-sm tracking-wide shadow-xs active:scale-95 transition duration-200 flex items-center justify-center gap-1.5"
           >
             <span>Explore Interfaces</span>
             <ArrowUpRight className="w-4 h-4 text-[#e05934]" />

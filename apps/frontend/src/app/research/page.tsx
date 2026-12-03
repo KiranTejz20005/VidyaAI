@@ -72,7 +72,7 @@ export default function ResearchHubPage() {
               type="text"
               aria-label="Search the repository"
               placeholder="Search by title, subject or keyword..."
-              className="w-full pl-11 pr-4 py-3 text-xs sm:text-sm border border-neutral-200 rounded-xl outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/10 transition-all"
+              className="w-full pl-11 pr-4 py-3 text-xs sm:text-sm border border-neutral-200 rounded-xl outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-500/10 transition"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
             />
@@ -105,7 +105,7 @@ export default function ResearchHubPage() {
               <Card key={item.id} padding="20px" className="hover:border-neutral-300 transition-colors">
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider text-[#e05934] bg-orange-50 px-2 py-0.5 rounded border border-orange-200/60">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[#e05934] bg-orange-50 px-2 py-0.5 rounded border border-orange-200/60">
                       {item.resourceType}
                     </span>
                     <h4 className="text-sm sm:text-base font-bold text-neutral-900 mt-1.5">{item.title}</h4>
