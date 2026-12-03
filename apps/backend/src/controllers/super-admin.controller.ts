@@ -4,6 +4,7 @@ import { logger } from '../utils/logger';
 import { hashPassword } from '../services/auth.service';
 import { OrganizationService } from '../services/admin/organization.service';
 import { actorFromRequest } from '../services/admin/admin-scope';
+import { generateTemporaryPassword, toSafeUser, validatePasswordPolicy } from '../security/credentials';
 
 // ── CREATE ORGANIZATION ──
 export const createOrganization = async (req: Request, res: Response): Promise<void> => {
@@ -169,8 +170,33 @@ export const suspendOrganization = async (req: Request, res: Response): Promise<
 // ── ASSIGN ADMIN ──
 export const assignOrganizationAdmin = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { firstName, lastName, email, password } = req.body;
+    const { firstName, lastName, email, password } = req.body ?? {};
     const organizationId = req.params.id;
+
+    if (typeof email !== 'string' || !email.trim()) {
+      res.status(400).json({ success: false, error: 'Email is required.' });
+      return;
+    }
+    // A supplied password must meet the policy; otherwise a one-time password is
+    // generated and must be changed at first login.
+    let initialPassword: string;
+    let tempPassword: string | null = null;
+    if (password === undefined || password === null || password === '') {
+      initialPassword = generateTemporaryPassword();
+      tempPassword = initialPassword;
+    } else {
+      const policyError = validatePasswordPolicy(password);
+      if (policyError) {
+        res.status(400).json({ success: false, error: policyError });
+        return;
+      }
+      initialPassword = password;
+    }
+    const org = await prisma.organization.findUnique({ where: { id: organizationId }, select: { id: true } });
+    if (!org) {
+      res.status(404).json({ success: false, error: 'Organization not found.' });
+      return;
+    }
 
     const normalizedEmail = String(email).trim().toLowerCase();
     const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
@@ -179,16 +205,17 @@ export const assignOrganizationAdmin = async (req: Request, res: Response): Prom
       return;
     }
 
-    const pwdHash = await hashPassword(password);
+    const pwdHash = await hashPassword(initialPassword);
 
     const admin = await prisma.user.create({
       data: {
         email: normalizedEmail,
-        firstName,
-        lastName,
+        firstName: typeof firstName === 'string' && firstName.trim() ? firstName.trim() : 'Organization',
+        lastName: typeof lastName === 'string' && lastName.trim() ? lastName.trim() : 'Admin',
         passwordHash: pwdHash,
         role: 'ADMIN',
         organizationId,
+        forcePasswordReset: tempPassword !== null,
         hasCompletedOnboarding: true, // Auto-complete for manually assigned admins
       }
     });
@@ -205,7 +232,7 @@ export const assignOrganizationAdmin = async (req: Request, res: Response): Prom
       }
     });
 
-    res.json({ success: true, data: admin, message: 'Admin assigned successfully.' });
+    res.json({ success: true, data: toSafeUser(admin), adminTempPassword: tempPassword, message: 'Admin assigned successfully.' });
   } catch (error) {
     logger.error(`[SuperAdmin - assignAdmin] Error: ${error}`);
     res.status(500).json({ success: false, error: 'Failed to assign admin.' });
@@ -220,7 +247,7 @@ export const getOrganizationUsers = async (req: Request, res: Response): Promise
       orderBy: { createdAt: 'desc' },
       include: { department: { select: { name: true } } },
     });
-    res.json({ success: true, data: users });
+    res.json({ success: true, data: users.map((u) => toSafeUser(u)) });
   } catch (error) {
     logger.error(`[SuperAdmin - getOrganizationUsers] Error: ${error}`);
     res.status(500).json({ success: false, error: 'Failed to fetch organization users.' });
@@ -245,7 +272,7 @@ export const getAllUsers = async (req: Request, res: Response): Promise<void> =>
         department: { select: { id: true, name: true } },
       },
     });
-    res.json({ success: true, data: users });
+    res.json({ success: true, data: users.map((u) => toSafeUser(u)) });
   } catch (error) {
     logger.error(`[SuperAdmin - getAllUsers] Error: ${error}`);
     res.status(500).json({ success: false, error: 'Failed to fetch all users.' });

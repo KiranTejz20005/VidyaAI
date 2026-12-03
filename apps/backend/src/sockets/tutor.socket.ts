@@ -3,12 +3,22 @@ import { AITutorService } from '../services/ai-tutor.service';
 import { StreakService } from '../services/streak.service';
 import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
-import type { ClientToServerEvents, ServerToClientEvents } from '../types/socket.types';
+import type { ClientToServerEvents, ServerToClientEvents, SocketData } from '../types/socket.types';
+import { isBoundedText, isValidRequestId, SOCKET_LIMITS, TokenBucket } from './socket-guards';
 
 const SESSION_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Mode names are short identifiers (standard / hint / socratic); anything else is rejected. */
+const TUTOR_MODE_RE = /^[A-Za-z_]{1,20}$/;
 const activeStreams = new Map<string, AbortController>();
+/** Concurrent LLM streams per user, across all of that user's sockets. */
+const streamsPerUser = new Map<string, number>();
 
-type TutorSocket = Socket<ClientToServerEvents, ServerToClientEvents>;
+type TutorSocket = Socket<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
+
+/** Identity verified by the handshake middleware; never taken from an event payload. */
+function socketUserId(socket: TutorSocket): string | undefined {
+  return socket.data.user?.id;
+}
 
 function isValidSessionId(value: unknown): value is string {
   return typeof value === 'string' && SESSION_ID_RE.test(value.trim());
@@ -27,9 +37,13 @@ async function verifySessionAccess(sessionId: string, userId: string): Promise<b
 }
 
 export function registerTutorSocketHandlers(socket: TutorSocket): void {
-  socket.on('tutor:join_session', async ({ sessionId }) => {
+  // Per-socket budget for tutor events (separate from the general chat budget).
+  const budget = new TokenBucket(SOCKET_LIMITS.eventBurst, SOCKET_LIMITS.eventRefillPerSecond);
+
+  socket.on('tutor:join_session', async ({ sessionId } = {} as { sessionId: string }) => {
+    if (!budget.tryRemove()) return;
     if (!isValidSessionId(sessionId)) return;
-    const userId = socket.data.userId;
+    const userId = socketUserId(socket);
     if (!userId) return;
 
     const allowed = await verifySessionAccess(sessionId, userId);
@@ -41,18 +55,30 @@ export function registerTutorSocketHandlers(socket: TutorSocket): void {
     socket.join(sessionRoom(sessionId));
   });
 
-  socket.on('tutor:leave_session', ({ sessionId }) => {
+  socket.on('tutor:leave_session', ({ sessionId } = {} as { sessionId: string }) => {
     if (!isValidSessionId(sessionId)) return;
     socket.leave(sessionRoom(sessionId));
   });
 
   socket.on('tutor:stream_query', async (payload) => {
-    const { sessionId, message, mode, requestId } = payload;
-    const userId = socket.data.userId;
+    const { sessionId, message, mode, requestId } = payload ?? ({} as typeof payload);
+    const userId = socketUserId(socket);
+    const safeRequestId = isValidRequestId(requestId) ? requestId : 'unknown';
 
-    if (!userId || !isValidSessionId(sessionId) || !requestId || !message?.trim()) {
+    if (!budget.tryRemove()) {
+      socket.emit('tutor:error', { requestId: safeRequestId, error: 'Too many requests, slow down' });
+      return;
+    }
+
+    if (
+      !userId ||
+      !isValidSessionId(sessionId) ||
+      !isValidRequestId(requestId) ||
+      !isBoundedText(message, SOCKET_LIMITS.maxMessageLength) ||
+      (mode !== undefined && (typeof mode !== 'string' || !TUTOR_MODE_RE.test(mode)))
+    ) {
       socket.emit('tutor:error', {
-        requestId: requestId ?? 'unknown',
+        requestId: safeRequestId,
         error: 'Invalid tutor stream request',
       });
       return;
@@ -65,9 +91,15 @@ export function registerTutorSocketHandlers(socket: TutorSocket): void {
     }
 
     const streamKey = `${socket.id}:${requestId}`;
-    activeStreams.get(streamKey)?.abort();
+    const replacing = activeStreams.get(streamKey);
+    if (!replacing && (streamsPerUser.get(userId) ?? 0) >= SOCKET_LIMITS.maxConcurrentTutorStreamsPerUser) {
+      socket.emit('tutor:error', { requestId, error: 'Too many tutor responses in progress' });
+      return;
+    }
+    replacing?.abort();
     const abortController = new AbortController();
     activeStreams.set(streamKey, abortController);
+    streamsPerUser.set(userId, (streamsPerUser.get(userId) ?? 0) + 1);
 
     socket.join(sessionRoom(sessionId));
 
@@ -107,12 +139,16 @@ export function registerTutorSocketHandlers(socket: TutorSocket): void {
       }
     } catch (error) {
       logger.error({ err: error, sessionId, requestId }, 'Tutor stream failed');
+      // Internal error details (provider/DB messages) are logged, never sent to the client.
       socket.emit('tutor:error', {
         requestId,
-        error: (error as Error).message || 'Tutor stream failed',
+        error: 'Tutor stream failed',
       });
     } finally {
-      activeStreams.delete(streamKey);
+      if (activeStreams.get(streamKey) === abortController) activeStreams.delete(streamKey);
+      const remaining = (streamsPerUser.get(userId) ?? 1) - 1;
+      if (remaining > 0) streamsPerUser.set(userId, remaining);
+      else streamsPerUser.delete(userId);
     }
   });
 

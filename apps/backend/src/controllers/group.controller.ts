@@ -1,14 +1,22 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
+import { getRequestOrgId } from '../security/request-context';
+
+const MAX_STUDENTS_PER_REQUEST = 1000;
 
 function getUserId(req: Request): string {
   if (!(req as any).user?.id) throw new Error("Unauthorized");
   return (req as any).user.id;
 }
 
+/**
+ * Tenant from the verified token. Non-super-admins are pinned to their own
+ * organization (a token's activeOrganizationId never overrides it), and the
+ * no-organization sentinel is rejected instead of being used as a tenant id.
+ */
 function getOrgId(req: Request): string {
-  const orgId = (req as any).user?.activeOrganizationId || (req as any).user?.organizationId;
+  const orgId = getRequestOrgId(req);
   if (!orgId) throw new Error("Unauthorized");
   return orgId;
 }
@@ -109,6 +117,11 @@ export const createGroup = async (req: Request, res: Response): Promise<void> =>
         res.status(403).json({ success: false, error: 'Invalid class or access denied' });
         return;
       }
+    }
+
+    if (Array.isArray(students) && students.length > MAX_STUDENTS_PER_REQUEST) {
+      res.status(400).json({ success: false, error: `At most ${MAX_STUDENTS_PER_REQUEST} students per request` });
+      return;
     }
 
     if (Array.isArray(students) && students.length > 0
@@ -417,6 +430,10 @@ export const bulkAddStudents = async (req: Request, res: Response): Promise<void
     const { students } = req.body;
     if (!Array.isArray(students) || students.length === 0) {
       res.status(400).json({ success: false, error: 'students array is required' });
+      return;
+    }
+    if (students.length > MAX_STUDENTS_PER_REQUEST) {
+      res.status(400).json({ success: false, error: `At most ${MAX_STUDENTS_PER_REQUEST} students per request` });
       return;
     }
     if (!(await classStudentsInOrg(students.map((s: any) => s?.classStudentId), orgId))) {

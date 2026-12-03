@@ -10,6 +10,17 @@ import {
   requireRequestOrgId,
 } from '../security/request-context';
 
+/** Upper bound for free-text fields that are interpolated into LLM prompts. */
+const MAX_FIELD = 500;
+const MAX_INSTRUCTIONS = 4000;
+
+/** True when every given value is absent or a string/number within `max` characters. */
+function withinBounds(max: number, ...values: unknown[]): boolean {
+  return values.every(
+    (v) => v === undefined || v === null || ((typeof v === 'string' || typeof v === 'number') && String(v).length <= max),
+  );
+}
+
 /**
  * Lesson plans the caller may change: their own, or (for an organization
  * admin) any plan of their own tenant. A SUPER_ADMIN is not tenant-confined.
@@ -47,6 +58,13 @@ export const generateLessonPlan = async (req: Request, res: Response): Promise<v
 
   if (!subject || !topic || !duration) {
     sendError(res, 400, 'subject, topic, and duration are required', { errorCode: 'VALIDATION_ERROR' });
+    return;
+  }
+  if (
+    !withinBounds(MAX_FIELD, subject, topic, duration) ||
+    (Array.isArray(learningOutcomes) && (learningOutcomes.length > 20 || !withinBounds(MAX_FIELD, ...learningOutcomes)))
+  ) {
+    sendError(res, 400, 'Input too long', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
 
@@ -165,6 +183,10 @@ export const executeWorkflow = async (req: Request, res: Response): Promise<void
     sendError(res, 400, 'workflowName and tasks[] are required', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
+  if (!withinBounds(MAX_FIELD, workflowName) || tasks.length > 50 || JSON.stringify(tasks).length > 20000) {
+    sendError(res, 400, 'Input too long', { errorCode: 'VALIDATION_ERROR' });
+    return;
+  }
 
   const workflow = await TeacherCopilotService.executeWorkflow(
     userId,
@@ -226,6 +248,13 @@ export const generateTestPaper = async (req: Request, res: Response): Promise<vo
 
   if (!subject || !topic) {
     sendError(res, 400, 'subject and topic are required', { errorCode: 'VALIDATION_ERROR' });
+    return;
+  }
+  if (
+    !withinBounds(MAX_FIELD, subject, topic, grade, duration, totalMarks, difficulty) ||
+    !withinBounds(MAX_INSTRUCTIONS, customInstructions)
+  ) {
+    sendError(res, 400, 'Input too long', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
 

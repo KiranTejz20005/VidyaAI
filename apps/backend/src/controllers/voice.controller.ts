@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { tenantScope } from '../security/tenant-scope';
 
 const createRoomSchema = z.object({
-  name: z.string().min(3),
+  name: z.string().trim().min(3).max(100),
   type: z.enum(['STUDY', 'PROJECT', 'CASUAL', 'INTERVIEW']).default('CASUAL'),
 });
 
@@ -46,12 +46,13 @@ export const generateToken = async (req: Request, res: Response) => {
     const { roomName } = req.params;
     const user = req.user!;
     // Tokens are only issued for active rooms of the caller's own organization.
-    await VoiceService.findActiveRoomByName(roomName, tenantScope(req));
+    const room = await VoiceService.findActiveRoomByName(roomName, tenantScope(req));
     // Fetch full user name from DB since req.user only has partial fields
     const participantIdentity = user.id;
     const participantName = user.id.slice(0, 8); // fallback
 
-    const token = await VoiceService.generateToken(roomName, participantName, participantIdentity);
+    // Grant is bound to the tenant-resolved room id, never to the client-supplied name.
+    const token = await VoiceService.generateToken(VoiceService.livekitRoomName(room), participantName, participantIdentity);
     const livekitUrl = VoiceService.getLiveKitUrl();
     res.status(200).json({ status: 'success', data: { token, livekitUrl, roomName } });
   } catch (err: any) {

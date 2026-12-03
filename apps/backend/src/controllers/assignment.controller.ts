@@ -14,6 +14,7 @@ import type { FileRef } from '../types/assignment.types';
 import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 import { getPaper } from '../services/paper.service';
+import { redactPaperForStudent } from './paper.controller';
 import { buildCanonicalGenerationState } from '../services/canonical-metadata.service';
 import { v4 as uuidv4 } from 'uuid';
 import { workflowEngine } from '../workflows/workflow-engine';
@@ -68,6 +69,18 @@ export async function createAssignmentHandler(req: Request, res: Response): Prom
     return;
   }
 
+  const organizationId = requireRequestOrgId(req);
+  const createdById = getRequestUserId(req);
+  const classId = body.classId ? String(body.classId) : null;
+  // A class from another organization must never be linked to this assignment.
+  if (classId) {
+    const ownClass = await prisma.class.findFirst({ where: { id: classId, organizationId }, select: { id: true } });
+    if (!ownClass) {
+      res.status(404).json({ success: false, error: 'Class not found' });
+      return;
+    }
+  }
+
   const storage = getStorageAdapter();
   const rawFiles = (req.files as Express.Multer.File[] ?? []);
   const files: FileRef[] = await Promise.all(rawFiles.map(async (f) => {
@@ -92,9 +105,6 @@ export async function createAssignmentHandler(req: Request, res: Response): Prom
     };
   }));
 
-  const organizationId = requireRequestOrgId(req);
-  const createdById = getRequestUserId(req);
-  const classId = body.classId ? String(body.classId) : null;
   const assignment = await createAssignment(parsed.data, files, organizationId, createdById, classId);
   
   let jobId: string, position: number, jobRecordId: string, generationSeq: number;
@@ -293,9 +303,10 @@ export async function getAssignmentHandler(req: Request, res: Response): Promise
     job: (job as any) ?? null,
     paper: (paper as any) ?? null,
   });
+  const visiblePaper = paper && isStudentRole(req.user?.role) ? redactPaperForStudent(paper) : paper;
   const assignmentWithPaper = {
     ...assignment,
-    generatedPapers: paper ? [paper] : [],
+    generatedPapers: visiblePaper ? [visiblePaper] : [],
     studentSubmission
   };
   sendSuccess(res, { assignment: assignmentWithPaper, generationState });
@@ -477,7 +488,10 @@ export async function getAssignmentHistoryHandler(req: Request, res: Response): 
       }
     });
 
-    sendSuccess(res, { papers });
+    // The stored PDF bundles the answer key, so students never get its location.
+    sendSuccess(res, {
+      papers: isStudentRole(req.user?.role) ? papers.map((p) => ({ ...p, pdfUrl: null })) : papers,
+    });
   } catch (err) {
     if (handleAccessError(res, err)) return;
     throw err;

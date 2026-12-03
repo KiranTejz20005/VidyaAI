@@ -13,12 +13,18 @@ function reviewableQuestionScope(req: Request): { organizationId?: string } {
   return { organizationId: orgId ?? '__no_organization__' };
 }
 
+const REVIEW_STATUSES = new Set(['APPROVED', 'REJECTED', 'CHANGES_REQUESTED']);
+
 export const submitReview = async (req: Request, res: Response) => {
   try {
     const { questionId, status, comments } = req.body;
     const reviewerId = req.user?.id;
     if (!reviewerId) {
       res.status(401).json({ success: false, error: 'Authentication required' });
+      return;
+    }
+    if (!REVIEW_STATUSES.has(status)) {
+      res.status(400).json({ success: false, error: 'Invalid review status' });
       return;
     }
 
@@ -49,7 +55,7 @@ export const submitReview = async (req: Request, res: Response) => {
 
     res.status(201).json({ success: true, data: review });
   } catch (error) {
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'Failed to submit review' });
+    res.status(500).json({ success: false, error: 'Failed to submit review' });
   }
 };
 

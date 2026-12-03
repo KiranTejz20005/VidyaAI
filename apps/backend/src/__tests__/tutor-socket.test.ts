@@ -34,7 +34,7 @@ describe('Tutor Socket Event Handlers & Session Authorization', () => {
 
     mockSocket = {
       id: 'socket-123',
-      data: { userId: 'student-456' },
+      data: { user: { id: 'student-456', role: 'STUDENT', organizationId: 'org-100' } },
       on: vi.fn((event: string, handler: (...args: any[]) => any) => {
         eventHandlers[event] = handler;
       }),

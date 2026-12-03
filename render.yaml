@@ -31,6 +31,18 @@ services:
         sync: false
       - key: JWT_SECRET
         sync: false
+      # Google sign-in audience check: comma-separated OAuth client IDs (unset = Google sign-in disabled).
+      - key: GOOGLE_CLIENT_ID
+        sync: false
+      # Password-reset and invitation emails (unset SMTP_HOST = emails are not sent).
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
       - key: ANTHROPIC_API_KEY
         sync: false
       - key: NVIDIA_API_KEY

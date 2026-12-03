@@ -191,11 +191,13 @@ function createSecureLocalUploadsHandler(uploadRoot: string) {
 }
 
 function parseCorsOrigins(raw?: string): string[] {
+  // Credentialed CORS: never a wildcard, and local dev origins only outside
+  // production (any process on a user's machine could otherwise ride their session).
+  const devOrigins = env.NODE_ENV === 'production'
+    ? []
+    : ['http://localhost:3000', 'http://127.0.0.1:3000', 'http://localhost:5173', 'http://127.0.0.1:5173'];
   const origins = new Set<string>([
-    'http://localhost:3000',
-    'http://127.0.0.1:3000',
-    'http://localhost:5173',
-    'http://127.0.0.1:5173',
+    ...devOrigins,
     'https://vidhyaai.tech',
     'https://www.vidhyaai.tech',
     'https://api.vidhyaai.tech',
@@ -211,6 +213,10 @@ function parseCorsOrigins(raw?: string): string[] {
       .map((s) => s.replace(/\/+$/, ''));
 
     for (const item of parsed) {
+      if (item === '*' || item.includes('*')) {
+        logger.warn('[CORS] Ignoring wildcard origin in FRONTEND_URL (incompatible with credentials)');
+        continue;
+      }
       origins.add(item);
       try {
         const u = new URL(item);
@@ -414,22 +420,25 @@ function createApp() {
   app.use(corsMiddleware);
   app.options('*', corsMiddleware);
 
-  // CSRF protection (double-submit cookie pattern) — skip webhook endpoints
-  app.use('/api/webhook', (_req, _res, next) => next());
+  // CSRF protection (double-submit cookie pattern). Webhook paths are exempted
+  // inside csrfProtection itself (isWebhookPath).
   app.use(csrfProtection);
 
-
+  const isProduction = env.NODE_ENV === 'production';
   app.use(helmet({
     crossOriginEmbedderPolicy: false,
     crossOriginResourcePolicy: { policy: 'cross-origin' },
     contentSecurityPolicy: {
+      // The API only renders HTML for Swagger UI, which needs no eval.
       directives: {
         defaultSrc: ["'self'"],
-        scriptSrc: ["'self'", "'unsafe-inline'", "'unsafe-eval'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+        scriptSrc: ["'self'", "'unsafe-inline'"],
         styleSrc: ["'self'", "'unsafe-inline'"],
-        imgSrc: ["'self'", 'data:', 'blob:', 'https:', 'http:'],
+        imgSrc: ["'self'", 'data:', 'blob:', 'https:', ...(isProduction ? [] : ['http:'])],
         fontSrc: ["'self'", 'data:', 'https:'],
-        connectSrc: ["'self'", 'ws:', 'wss:', 'http:', 'https:'],
+        connectSrc: ["'self'", 'wss:', 'https:', ...(isProduction ? [] : ['ws:', 'http:'])],
         objectSrc: ["'none'"],
         frameAncestors: ["'none'"],
       },
@@ -626,6 +635,10 @@ async function bootstrap() {
   const shutdown = async (signal: string) => {
     logger.info(`[SHUTDOWN] ${signal} received. Shutting down...`);
     isBootstrapping = false;
+    setTimeout(() => {
+      logger.warn('[SHUTDOWN] Timed out — forcing exit');
+      process.exit(1);
+    }, 15_000).unref();
     if (queueTimeoutMonitor) { clearInterval(queueTimeoutMonitor); queueTimeoutMonitor = null; }
     if (stallMonitorInterval) { clearInterval(stallMonitorInterval); stallMonitorInterval = null; }
 
@@ -647,12 +660,8 @@ async function bootstrap() {
 
     await httpClosed;
     logger.info('[SHUTDOWN] HTTP server closed');
-    await Promise.allSettled([closeRedis(), closeBullRedis()]);
+    await Promise.allSettled([closeRedis(), closeBullRedis(), prisma.$disconnect()]);
     process.exit(0);
-    setTimeout(() => {
-      logger.warn('[SHUTDOWN] Timed out — forcing exit');
-      process.exit(1);
-    }, 15_000).unref();
   };
 
   process.on('SIGTERM', () => void shutdown('SIGTERM'));

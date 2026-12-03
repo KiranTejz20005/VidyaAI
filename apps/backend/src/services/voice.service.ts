@@ -6,6 +6,15 @@ import { logger } from '../utils/logger';
 export type VoiceOrgScope = { organizationId?: string };
 
 export class VoiceService {
+  /**
+   * LiveKit room a token is scoped to. Display names are neither unique nor
+   * tenant-scoped, so two organizations' "Math" rooms must never map to the same
+   * LiveKit room; the room's UUID makes it unique and unguessable.
+   */
+  static livekitRoomName(room: { id: string }): string {
+    return `voice_${room.id}`;
+  }
+
   static async createVoiceRoom(name: string, type: string, createdById: string, organizationId?: string) {
     try {
       return prisma.voiceRoom.create({

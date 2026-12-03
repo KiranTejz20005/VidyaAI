@@ -104,8 +104,10 @@ router.get('/dashboard/stats', asyncHandler(async (req, res) => {
     };
   });
 
-  // Fetch top students from submissions
+  // Fetch top students from submissions to this teacher's own assignments
+  // (never platform-wide: that leaked other tenants' student names and scores).
   const evaluationsRaw = await prisma.submissionEvaluation.findMany({
+    where: { submission: { assignment: { createdById: userId } } },
     orderBy: { score: 'desc' },
     take: 3,
     select: {
@@ -264,12 +266,18 @@ router.post('/attendance', asyncHandler(async (req, res) => {
   }
 
   // Every student must belong to the caller's organization: never write another tenant's records.
-  if (!records.every((r: any) => typeof r?.studentId === 'string' && r.studentId.length > 0)) {
-    res.status(400).json({ success: false, error: 'Each record needs a studentId' });
+  if (!records.every((r: any) =>
+    typeof r?.studentId === 'string' && r.studentId.length > 0 &&
+    typeof r?.status === 'string' && r.status.length > 0 && r.status.length <= 32)) {
+    res.status(400).json({ success: false, error: 'Each record needs a studentId and status' });
+    return;
+  }
+  if (subject !== undefined && subject !== null && typeof subject !== 'string') {
+    res.status(400).json({ success: false, error: 'subject must be a string' });
     return;
   }
   const requestedIds: string[] = Array.from(new Set<string>(records.map((r: any) => r.studentId)));
-  const orgStudents = await prisma.user.count({ where: { id: { in: requestedIds }, organizationId: orgId } });
+  const orgStudents = await prisma.user.count({ where: { id: { in: requestedIds }, organizationId: orgId, role: 'STUDENT' } });
   if (orgStudents !== requestedIds.length) {
     res.status(404).json({ success: false, error: 'Student not found' });
     return;

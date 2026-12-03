@@ -1,9 +1,14 @@
 import { Request, Response } from 'express';
 import { AITutorService } from '../services/ai-tutor.service';
 import { sendSuccess, sendError } from '../utils/api-response.util';
-import { getRequestUserId } from '../security/request-context';
+import { getRequestOrgId, getRequestUserId } from '../security/request-context';
 import prisma from '../config/prisma';
 import { StreakService } from '../services/streak.service';
+
+const MAX_SUBJECT = 200;
+const MAX_TITLE = 200;
+const MAX_MESSAGE = 4000;
+const MODE_RE = /^[A-Za-z_]{1,20}$/;
 
 /**
  * POST /v1/tutor/sessions
@@ -12,10 +17,19 @@ import { StreakService } from '../services/streak.service';
 export const createSession = async (req: Request, res: Response): Promise<void> => {
   const { subject, tutorMode } = req.body;
   const studentId = getRequestUserId(req);
-  const organizationId = req.user?.activeOrganizationId ?? req.user?.organizationId ?? '';
+  const organizationId = getRequestOrgId(req) ?? '';
 
   if (!studentId || !subject) {
     sendError(res, 400, 'studentId and subject are required', { errorCode: 'VALIDATION_ERROR' });
+    return;
+  }
+  // `subject` and `tutorMode` are interpolated into every tutor prompt of this session.
+  if (
+    typeof subject !== 'string' ||
+    subject.length > MAX_SUBJECT ||
+    (tutorMode !== undefined && (typeof tutorMode !== 'string' || !MODE_RE.test(tutorMode)))
+  ) {
+    sendError(res, 400, 'Invalid subject or tutorMode', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
 
@@ -82,12 +96,31 @@ export const chat = async (req: Request, res: Response): Promise<void> => {
   const { sessionId } = req.params;
   const { message, mode } = req.body;
   const studentId = getRequestUserId(req);
-  const organizationId = req.user?.activeOrganizationId ?? req.user?.organizationId ?? '';
 
   if (!studentId || !message) {
     sendError(res, 400, 'studentId and message are required', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
+  if (
+    typeof message !== 'string' ||
+    message.length > MAX_MESSAGE ||
+    (mode !== undefined && (typeof mode !== 'string' || !MODE_RE.test(mode)))
+  ) {
+    sendError(res, 400, 'Invalid message or mode', { errorCode: 'VALIDATION_ERROR' });
+    return;
+  }
+
+  // RAG retrieval is scoped to the session's own tenant (same as the socket path), never
+  // to an organization id the caller could vary.
+  const owned = await prisma.tutorSession.findFirst({
+    where: { id: sessionId, studentId },
+    select: { organizationId: true },
+  });
+  if (!owned) {
+    sendError(res, 404, 'Session not found', { errorCode: 'NOT_FOUND' });
+    return;
+  }
+  const organizationId = owned.organizationId ?? '';
 
   const reply = await AITutorService.chat(sessionId, studentId, organizationId, message, mode);
 
@@ -136,7 +169,7 @@ export const renameSession = async (req: Request, res: Response): Promise<void> 
   const { title } = req.body;
   const studentId = getRequestUserId(req);
 
-  if (!title || title.trim().length === 0) {
+  if (!title || typeof title !== 'string' || title.trim().length === 0 || title.length > MAX_TITLE) {
     sendError(res, 400, 'Title is required', { errorCode: 'VALIDATION_ERROR' });
     return;
   }

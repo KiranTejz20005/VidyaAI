@@ -1,12 +1,13 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
-import { isStudentRole } from '../security/request-context';
+import { getRequestUserId, isStudentRole, orgScope, requireRequestOrgId } from '../security/request-context';
 
 export const createAssessment = async (req: Request, res: Response) => {
   try {
     const { title, subjectId, totalMarks } = req.body;
-    const authorId = req.user?.id || 'demo-author-id';
-    const organizationId = req.user?.organizationId || 'demo-org-id';
+    // Author and tenant come only from the verified token, never from the body.
+    const authorId = getRequestUserId(req);
+    const organizationId = requireRequestOrgId(req);
     
     const assessment = await prisma.assessment.create({
       data: {
@@ -21,20 +22,17 @@ export const createAssessment = async (req: Request, res: Response) => {
 
     res.status(201).json({ success: true, data: assessment });
   } catch (error) {
-    res.status(500).json({ success: false, error: error instanceof Error ? error.message : 'Failed to create assessment' });
+    res.status(500).json({ success: false, error: 'Failed to create assessment' });
   }
 };
 
 export const getAssessments = async (req: Request, res: Response) => {
   try {
-    const limit = parseInt(req.query.limit as string) || 50;
-    const skip = parseInt(req.query.skip as string) || 0;
+    const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 50));
+    const skip = Math.max(0, parseInt(req.query.skip as string) || 0);
     const subjectId = req.query.subject as string;
-    const organizationId = req.authScope?.organizationId || req.user?.organizationId;
-
-    const whereClause: any = {};
+    const whereClause: any = { ...orgScope(req) };
     if (subjectId) whereClause.subjectId = subjectId;
-    if (organizationId) whereClause.organizationId = organizationId;
     // Students never see unreleased drafts.
     if (isStudentRole(req.user?.role)) whereClause.status = { not: 'DRAFT' };
 

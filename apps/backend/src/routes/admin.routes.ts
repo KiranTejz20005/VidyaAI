@@ -91,9 +91,11 @@ router.get('/audit', asyncHandler(AdminController.getAuditLogs));
 // ── 12. Billing & Subscription Management ──
 router.get('/billing/subscriptions', asyncHandler(AdminController.getBillingSubscriptions));
 router.get('/billing/subscriptions/:organizationId', asyncHandler(AdminController.getSubscription));
-router.put('/billing/subscriptions/:organizationId', asyncHandler(AdminController.updateSubscription));
+// Changing a plan or issuing invoices is a platform (billing) action: an org ADMIN
+// must not be able to upgrade their own subscription or mint invoices.
+router.put('/billing/subscriptions/:organizationId', superAdminOnly, asyncHandler(AdminController.updateSubscription));
 router.get('/billing/invoices/:subscriptionId', asyncHandler(AdminController.getSubscriptionInvoices));
-router.post('/billing/invoices', asyncHandler(AdminController.createSubscriptionInvoice));
+router.post('/billing/invoices', superAdminOnly, asyncHandler(AdminController.createSubscriptionInvoice));
 router.get('/billing/usage/:organizationId', asyncHandler(AdminController.getBillingUsage));
 
 // ── 13. AI Provider Management ──

@@ -2,6 +2,12 @@ import { Request, Response } from 'express';
 import { ClassInsightService } from '../services/class-insight.service';
 import { sendSuccess, sendError } from '../utils/api-response.util';
 import prisma from '../config/prisma';
+import { getRequestOrgId } from '../security/request-context';
+
+/** Tenant from the verified token (sentinel/no-org resolves to ''), never `activeOrganizationId` for non-super-admins. */
+function requestOrgId(req: Request): string {
+  return getRequestOrgId(req) ?? '';
+}
 
 export const getAssignedClasses = async (req: Request, res: Response): Promise<void> => {
   const userId = req.user?.id;
@@ -9,7 +15,7 @@ export const getAssignedClasses = async (req: Request, res: Response): Promise<v
     sendError(res, 401, 'Authentication required', { errorCode: 'UNAUTHORIZED' });
     return;
   }
-  const organizationId = req.user?.activeOrganizationId ?? req.user?.organizationId ?? '';
+  const organizationId = requestOrgId(req);
 
   const classes = await ClassInsightService.getAssignedClasses(organizationId, userId);
   sendSuccess(res, classes, { message: 'Assigned classes retrieved' });
@@ -22,7 +28,7 @@ export const getDashboardInsights = async (req: Request, res: Response): Promise
     sendError(res, 401, 'Authentication required', { errorCode: 'UNAUTHORIZED' });
     return;
   }
-  const organizationId = req.user?.activeOrganizationId ?? req.user?.organizationId ?? '';
+  const organizationId = requestOrgId(req);
 
   if (!classId || typeof classId !== 'string') {
     sendError(res, 400, 'classId query parameter is required', { errorCode: 'VALIDATION_ERROR' });
@@ -48,9 +54,9 @@ export const generateProactiveInsights = async (req: Request, res: Response): Pr
     sendError(res, 401, 'Authentication required', { errorCode: 'UNAUTHORIZED' });
     return;
   }
-  const organizationId = req.user?.activeOrganizationId ?? req.user?.organizationId ?? '';
+  const organizationId = requestOrgId(req);
 
-  if (!subject) {
+  if (!subject || typeof subject !== 'string' || subject.length > 200) {
     sendError(res, 400, 'subject is required', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
@@ -70,10 +76,16 @@ export const generateProactiveInsights = async (req: Request, res: Response): Pr
  * Lists all academic reports for the authenticated user's organisation.
  */
 export const listReports = async (req: Request, res: Response): Promise<void> => {
-  const organizationId = req.user?.activeOrganizationId ?? req.user?.organizationId ?? '';
+  const organizationId = requestOrgId(req);
+
+  // Without an organization there is nothing to list — never fall back to every tenant's reports.
+  if (!organizationId) {
+    sendSuccess(res, [], { message: 'Reports retrieved' });
+    return;
+  }
 
   const reports = await prisma.academicReport.findMany({
-    where: { organizationId: organizationId || undefined },
+    where: { organizationId },
     orderBy: { createdAt: 'desc' },
     take: 100,
   });

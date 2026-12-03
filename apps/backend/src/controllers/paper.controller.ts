@@ -13,7 +13,27 @@ import {
   assertCanMutatePaper,
   handleAccessError,
 } from '../security/assignment-access';
-import { requireRequestOrgId } from '../security/request-context';
+import { requireRequestOrgId, isStudentRole } from '../security/request-context';
+
+type PaperRecord = { sections: unknown; pdfUrl?: string | null; pdfPath?: string | null };
+
+/**
+ * Students must never receive the answer key: drop every question's `answer`
+ * and the stored PDF location (the stored PDF bundles the key).
+ */
+export function redactPaperForStudent<T extends PaperRecord>(paper: T): T {
+  const sections = Array.isArray(paper.sections)
+    ? paper.sections.map((section: any) => ({
+        ...section,
+        questions: Array.isArray(section?.questions)
+          ? section.questions.map(({ answer: _answer, ...question }: any) => question)
+          : section?.questions,
+      }))
+    : paper.sections;
+  return { ...paper, sections, pdfUrl: null, pdfPath: null } as T;
+}
+
+const PDF_TYPES = new Set(['paper', 'key', 'both']);
 
 export async function getPaperHandler(req: Request, res: Response): Promise<void> {
   const { assignmentId } = req.params;
@@ -30,7 +50,10 @@ export async function getPaperHandler(req: Request, res: Response): Promise<void
     }
     const canonicalMetadata =
       assignment ? buildCanonicalPaperMetadata(assignment as any, paper as any) : paper.canonicalMetadata;
-    sendSuccess(res, { paper, canonicalMetadata });
+    sendSuccess(res, {
+      paper: isStudentRole(req.user?.role) ? redactPaperForStudent(paper) : paper,
+      canonicalMetadata,
+    });
   } catch (err) {
     if (handleAccessError(res, err)) return;
     throw err;
@@ -83,9 +106,14 @@ export async function getPaperJobStatusHandler(req: Request, res: Response): Pro
 export async function downloadPdfHandler(req: Request, res: Response): Promise<void> {
   const { filename } = req.params;
   const safeName = path.basename(filename);
-  const orgId = requireRequestOrgId(req);
 
   try {
+    // Stored PDFs include the answer key; students download via /:assignmentId/pdf.
+    if (isStudentRole(req.user?.role)) {
+      sendError(res, 'PDF file not found', 404);
+      return;
+    }
+    const orgId = requireRequestOrgId(req);
     const paper = await prisma.generatedPaper.findFirst({
       where: {
         OR: [{ pdfUrl: { contains: safeName } }, { pdfPath: { contains: safeName } }],
@@ -116,7 +144,13 @@ export async function downloadPdfHandler(req: Request, res: Response): Promise<v
 
 export async function downloadPdfByAssignmentIdHandler(req: Request, res: Response): Promise<void> {
   const { assignmentId } = req.params;
-  const type = (req.query.type as string) || 'both';
+  const requestedType = (req.query.type as string) || 'both';
+  if (!PDF_TYPES.has(requestedType)) {
+    sendError(res, 'Invalid PDF type', 400);
+    return;
+  }
+  // Students only ever get the question paper, never the answer key.
+  const type = isStudentRole(req.user?.role) ? 'paper' : requestedType;
 
   try {
     const paper = await prisma.generatedPaper.findFirst({

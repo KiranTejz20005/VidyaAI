@@ -19,88 +19,26 @@ function libraryOrgScope(req: Request): { organizationId?: string } {
   return { organizationId: requireRequestOrgId(req) };
 }
 
-async function resolveOrgId(req: Request): Promise<string> {
-  const reqOrgId = req.user?.activeOrganizationId || req.user?.organizationId;
-  if (reqOrgId) {
-    const existing = await prisma.organization.findUnique({
-      where: { id: reqOrgId },
-      select: { id: true },
-    });
-    if (existing) return existing.id;
-  }
-
-  // Check user in database
-  if (req.user?.id) {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: req.user.id },
-      select: { organizationId: true, activeOrganizationId: true },
-    });
-    if (dbUser?.organizationId) {
-      const existing = await prisma.organization.findUnique({
-        where: { id: dbUser.organizationId },
-        select: { id: true },
-      });
-      if (existing) return existing.id;
-    }
-    if (dbUser?.activeOrganizationId) {
-      const existing = await prisma.organization.findUnique({
-        where: { id: dbUser.activeOrganizationId },
-        select: { id: true },
-      });
-      if (existing) return existing.id;
-    }
-  }
-
-  // Fallback to default active organization
-  const defaultOrg = await prisma.organization.findFirst({
-    where: { status: 'ACTIVE' },
-    select: { id: true },
-  });
-
-  if (defaultOrg) return defaultOrg.id;
-
-  const anyOrg = await prisma.organization.findFirst({ select: { id: true } });
-  if (anyOrg) return anyOrg.id;
-
-  // If no org exists, create default
-  const newOrg = await prisma.organization.create({
-    data: {
-      name: 'Vidya AI Campus',
-      code: 'VIDYA-CAMPUS',
-      status: 'ACTIVE',
-    },
-  });
-  return newOrg.id;
+/**
+ * Tenant for writes and listings. Derived only from the verified token: never
+ * guessed from "any active organization" and never created on the fly.
+ */
+function resolveOrgId(req: Request): string {
+  return requireRequestOrgId(req);
 }
 
-async function resolveUserId(req: Request, organizationId: string): Promise<string> {
-  const reqUserId = req.user?.id;
-  if (reqUserId) {
-    const dbUser = await prisma.user.findUnique({
-      where: { id: reqUserId },
-      select: { id: true, organizationId: true },
-    });
-    if (dbUser) {
-      if (!dbUser.organizationId) {
-        await prisma.user.update({
-          where: { id: dbUser.id },
-          data: { organizationId },
-        }).catch(() => {});
-      }
-      return dbUser.id;
-    }
+/**
+ * Extensions a browser would render as active content. Served inline from the
+ * API origin they could run script with the viewer's session, so they are
+ * always forced to download.
+ */
+const ACTIVE_CONTENT_EXTENSIONS = new Set(['.html', '.htm', '.xhtml', '.svg', '.xml', '.js', '.mjs']);
+
+function setSafeInlineHeaders(res: Response, filePath: string, title: string): void {
+  res.setHeader('X-Content-Type-Options', 'nosniff');
+  if (ACTIVE_CONTENT_EXTENSIONS.has(path.extname(filePath).toLowerCase())) {
+    res.attachment(title || path.basename(filePath));
   }
-
-  const teacher = await prisma.user.findFirst({
-    where: { role: { in: ['TEACHER', 'ADMIN', 'SUPER_ADMIN'] } },
-    select: { id: true },
-  });
-  if (teacher) return teacher.id;
-
-  const anyUser = await prisma.user.findFirst({ select: { id: true } });
-  if (anyUser) return anyUser.id;
-
-  return reqUserId || 'system-user';
 }
 
 export const uploadResource = async (req: Request, res: Response): Promise<void> => {
@@ -111,8 +49,8 @@ export const uploadResource = async (req: Request, res: Response): Promise<void>
       return;
     }
 
-    const organizationId = await resolveOrgId(req);
-    const userId = await resolveUserId(req, organizationId);
+    const organizationId = resolveOrgId(req);
+    const userId = rawUserId;
 
     const { title, description, resourceType, subject, className } = req.body;
     const file = req.file;
@@ -217,7 +155,7 @@ export const uploadResource = async (req: Request, res: Response): Promise<void>
     res.status(201).json({ success: true, data: resource });
   } catch (error: any) {
     logger.error(`[uploadResource] Error uploading resource: ${error.message || error}`);
-    res.status(500).json({ success: false, error: error.message || 'Failed to upload resource' });
+    res.status(500).json({ success: false, error: 'Failed to upload resource' });
   }
 };
 
@@ -229,7 +167,7 @@ export const getResources = async (req: Request, res: Response): Promise<void> =
       return;
     }
 
-    const organizationId = await resolveOrgId(req);
+    const organizationId = resolveOrgId(req);
     const { subject, className, resourceType, search } = req.query;
 
     const where: any = {
@@ -490,6 +428,7 @@ export const viewResource = async (req: Request, res: Response): Promise<void> =
         if (resource.resourceType === 'PDF' || filename.endsWith('.pdf')) {
           res.setHeader('Content-Type', 'application/pdf');
         }
+        setSafeInlineHeaders(res, filePath, resource.title);
         res.sendFile(filePath);
         return;
       }
@@ -512,6 +451,7 @@ export const viewResource = async (req: Request, res: Response): Promise<void> =
         if (resource.resourceType === 'PDF' || baseFilename.endsWith('.pdf')) {
           res.setHeader('Content-Type', 'application/pdf');
         }
+        setSafeInlineHeaders(res, localPath, resource.title);
         res.sendFile(localPath);
       } else {
         res.status(404).json({ success: false, error: 'File not available on storage server' });

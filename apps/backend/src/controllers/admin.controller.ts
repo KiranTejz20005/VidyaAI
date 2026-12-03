@@ -116,6 +116,66 @@ function paperOrgWhere(orgId: string | undefined): { organizationId?: string } {
   return orgId ? { organizationId: orgId } : {};
 }
 
+/** True when `userId` is a user of `orgId` (optionally restricted to `roles`). */
+async function isUserInOrg(userId: unknown, orgId: string | null | undefined, roles?: string[]): Promise<boolean> {
+  if (typeof userId !== 'string' || !userId || !orgId) return false;
+  const found = await prisma.user.findFirst({
+    where: { id: userId, organizationId: orgId, ...(roles ? { role: { in: roles as any } } : {}) },
+    select: { id: true },
+  });
+  return Boolean(found);
+}
+
+/** Copies only the whitelisted keys present on the body (blocks mass assignment of organizationId etc.). */
+function pickFields<K extends string>(body: unknown, keys: readonly K[]): Partial<Record<K, any>> {
+  const out: Partial<Record<K, any>> = {};
+  if (!body || typeof body !== 'object') return out;
+  for (const key of keys) {
+    const value = (body as Record<string, unknown>)[key];
+    if (value !== undefined) out[key] = value;
+  }
+  return out;
+}
+
+/**
+ * Validates an optional faculty reference: null/'' clears it, anything else must
+ * be a TEACHER/ADMIN of `orgId`. Returns the value to store, or sends 400 and returns false.
+ */
+async function resolveFacultyRef(res: Response, facultyId: unknown, orgId: string | null | undefined): Promise<string | null | undefined | false> {
+  if (facultyId === undefined) return undefined;
+  if (facultyId === null || facultyId === '') return null;
+  if (!(await isUserInOrg(facultyId, orgId, ['TEACHER', 'ADMIN']))) {
+    res.status(400).json({ success: false, error: 'Invalid faculty' });
+    return false;
+  }
+  return facultyId as string;
+}
+
+/** Loads the assignment `req.params.id` within the caller's tenant; sends 403/404 and returns false otherwise. */
+async function requireScopedAssignment(req: Request, res: Response): Promise<boolean> {
+  const scope = resolveOrgScope(req, res);
+  if (!scope) return false;
+  const found = await prisma.assignment.findFirst({
+    where: { id: req.params.id, ...paperOrgWhere(scope.orgId) },
+    select: { id: true },
+  });
+  if (!found) {
+    res.status(404).json({ success: false, error: 'Assignment not found' });
+    return false;
+  }
+  return true;
+}
+
+function isHttpUrl(value: unknown): boolean {
+  if (typeof value !== 'string') return false;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'http:' || url.protocol === 'https:';
+  } catch {
+    return false;
+  }
+}
+
 export class AdminController {
   // ── 1. Organization Management ──
   static async getOrganizations(req: Request, res: Response) {
@@ -241,8 +301,12 @@ export class AdminController {
   static async createDepartment(req: Request, res: Response) {
     try {
       const orgId = getAdminOrgId(req);
-      const payload = { ...req.body, organizationId: orgId };
-      const dept = await DepartmentService.createDepartment(payload);
+      const { name, code, hodId } = req.body ?? {};
+      if (hodId && !(await isUserInOrg(hodId, orgId))) {
+        res.status(400).json({ success: false, error: 'Invalid HOD' });
+        return;
+      }
+      const dept = await DepartmentService.createDepartment({ name, code, hodId, organizationId: orgId });
       res.status(201).json({ success: true, data: dept });
     } catch (err: any) {
       logger.error(`[Admin:createDepartment] ${err}`);
@@ -260,7 +324,13 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Department belongs to another organization.' });
         return;
       }
-      const dept = await DepartmentService.updateDepartment(req.params.id, req.body);
+      // Whitelist: organizationId (tenant move) and other columns must never come from the body.
+      const data = pickFields(req.body, ['name', 'code', 'hodId', 'status'] as const);
+      if (data.hodId && !(await isUserInOrg(data.hodId, deptExists?.organizationId ?? orgId))) {
+        res.status(400).json({ success: false, error: 'Invalid HOD' });
+        return;
+      }
+      const dept = await DepartmentService.updateDepartment(req.params.id, data);
       res.json({ success: true, data: dept });
     } catch (err: any) {
       logger.error(`[Admin:updateDepartment] ${err}`);
@@ -278,12 +348,28 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Department belongs to another organization.' });
         return;
       }
-      const { hodId } = req.body;
+      const { hodId } = req.body ?? {};
+      if (typeof hodId !== 'string' || !hodId) {
+        res.status(400).json({ success: false, error: 'hodId is required' });
+        return;
+      }
       const userExists = await prisma.user.findFirst({
-        where: { id: hodId, organizationId: orgId }
+        where: { id: hodId, organizationId: orgId },
+        select: { id: true, role: true },
       });
       if (!userExists && req.user?.role !== 'SUPER_ADMIN') {
         res.status(403).json({ success: false, error: 'Access denied: HOD user belongs to another organization.' });
+        return;
+      }
+      if (req.user?.role !== 'SUPER_ADMIN') {
+        // DepartmentService.assignHOD promotes the user to ADMIN; only a SUPER_ADMIN may
+        // grant ADMIN, so an org ADMIN only links an existing faculty member as HOD.
+        if (!userExists || !['TEACHER', 'ADMIN'].includes(userExists.role)) {
+          res.status(400).json({ success: false, error: 'HOD must be a faculty member of this organization.' });
+          return;
+        }
+        const dept = await prisma.department.update({ where: { id: req.params.id }, data: { hodId } });
+        res.json({ success: true, data: dept });
         return;
       }
       const dept = await DepartmentService.assignHOD(req.params.id, hodId);
@@ -297,7 +383,11 @@ export class AdminController {
   static async transferFaculty(req: Request, res: Response) {
     try {
       const orgId = getAdminOrgId(req);
-      const { facultyId, targetDepartmentId } = req.body;
+      const { facultyId, targetDepartmentId } = req.body ?? {};
+      if (typeof facultyId !== 'string' || !facultyId || typeof targetDepartmentId !== 'string' || !targetDepartmentId) {
+        res.status(400).json({ success: false, error: 'facultyId and targetDepartmentId are required' });
+        return;
+      }
       const [facultyUser, targetDept] = await Promise.all([
         prisma.user.findFirst({ where: { id: facultyId, organizationId: orgId } }),
         prisma.department.findFirst({ where: { id: targetDepartmentId, organizationId: orgId } })
@@ -665,9 +755,11 @@ export class AdminController {
   static async createClassroom(req: Request, res: Response) {
     try {
       const orgId = getAdminOrgId(req);
-      const { grade, section, academicYear, facultyId } = req.body;
-      const classroom = await ClassroomService.createClassroom({ 
-        grade, section, academicYear, facultyId, organizationId: orgId 
+      const { grade, section, academicYear } = req.body ?? {};
+      const facultyId = await resolveFacultyRef(res, req.body?.facultyId, orgId);
+      if (facultyId === false) return;
+      const classroom = await ClassroomService.createClassroom({
+        grade, section, academicYear, facultyId: facultyId ?? undefined, organizationId: orgId
       });
       
       await AuditService.logAuditEvent({
@@ -695,7 +787,16 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Class belongs to another organization.' });
         return;
       }
-      const classroom = await ClassroomService.updateClassroom(req.params.id, req.body);
+      if (!targetClassroom) {
+        res.status(404).json({ success: false, error: 'Class not found' });
+        return;
+      }
+      // Whitelist: organizationId (tenant move) must never come from the body.
+      const data: Record<string, any> = pickFields(req.body, ['grade', 'section', 'academicYear'] as const);
+      const facultyId = await resolveFacultyRef(res, req.body?.facultyId, targetClassroom.organizationId);
+      if (facultyId === false) return;
+      if (facultyId !== undefined) data.facultyId = facultyId;
+      const classroom = await ClassroomService.updateClassroom(req.params.id, data);
       
       await AuditService.logAuditEvent({
         action: 'CLASSROOM_UPDATED',
@@ -757,8 +858,14 @@ export class AdminController {
   static async createGroup(req: Request, res: Response) {
     try {
       const orgId = getAdminOrgId(req);
-      const payload = { ...req.body, organizationId: orgId };
-      const grp = await GroupService.createGroup(payload);
+      const facultyId = await resolveFacultyRef(res, req.body?.facultyId, orgId);
+      if (facultyId === false) return;
+      const grp = await GroupService.createGroup({
+        name: req.body?.name,
+        subject: req.body?.subject,
+        facultyId: facultyId ?? undefined,
+        organizationId: orgId,
+      });
       res.status(201).json({ success: true, data: grp });
     } catch (err: any) {
       logger.error(`[Admin:createGroup] ${err}`);
@@ -774,7 +881,16 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Group belongs to another organization.' });
         return;
       }
-      const grp = await GroupService.updateGroup(req.params.id, req.body);
+      if (!targetGroup) {
+        res.status(404).json({ success: false, error: 'Group not found' });
+        return;
+      }
+      // Whitelist: organizationId (tenant move) must never come from the body.
+      const data: Record<string, any> = pickFields(req.body, ['name', 'subject'] as const);
+      const facultyId = await resolveFacultyRef(res, req.body?.facultyId, targetGroup.organizationId);
+      if (facultyId === false) return;
+      if (facultyId !== undefined) data.facultyId = facultyId;
+      const grp = await GroupService.updateGroup(req.params.id, data);
       res.json({ success: true, data: grp });
     } catch (err: any) {
       logger.error(`[Admin:updateGroup] ${err}`);
@@ -806,8 +922,13 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Group belongs to another organization.' });
         return;
       }
-      const { facultyId } = req.body;
-      const grp = await GroupService.updateGroup(req.params.id, { facultyId });
+      if (!targetGroup) {
+        res.status(404).json({ success: false, error: 'Group not found' });
+        return;
+      }
+      const facultyId = await resolveFacultyRef(res, req.body?.facultyId, targetGroup.organizationId);
+      if (facultyId === false) return;
+      const grp = await GroupService.updateGroup(req.params.id, { facultyId: facultyId as any });
       res.json({ success: true, data: grp });
     } catch (err: any) {
       logger.error(`[Admin:assignGroupFaculty] ${err}`);
@@ -1490,7 +1611,8 @@ export class AdminController {
         orderBy: { createdAt: 'desc' },
         include: { department: { select: { name: true } }, organization: true },
       });
-      res.json({ success: true, data: faculty });
+      // Never send password hashes / OAuth ids to the client.
+      res.json({ success: true, data: faculty.map((f) => toSafeUser(f)) });
     } catch (err: any) {
       logger.error(`[Admin:getFaculty] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -1592,12 +1714,13 @@ export class AdminController {
 
   static async inviteFaculty(req: Request, res: Response) {
     try {
-      const orgId = req.user?.activeOrganizationId || req.user?.organizationId;
+      // Treats the "no organization" sentinel as absent so an org-less caller is refused.
+      const orgId = getAdminOrgIdOptional(req);
       if (!orgId) { res.status(403).json({ success: false, error: 'No organization scope' }); return; }
-      const { email } = req.body;
-      if (!email) { res.status(400).json({ success: false, error: 'Email is required' }); return; }
+      const { email } = req.body ?? {};
+      if (typeof email !== 'string' || !email.trim()) { res.status(400).json({ success: false, error: 'Email is required' }); return; }
       const invitation = await createInvitation({
-        email,
+        email: email.trim().toLowerCase(),
         role: 'TEACHER',
         organizationId: orgId,
         createdById: req.user!.id,
@@ -1624,7 +1747,7 @@ export class AdminController {
   static async importFacultyCsv(req: Request, res: Response) {
     try {
       if (!req.file) { res.status(400).json({ success: false, error: 'No CSV file uploaded' }); return; }
-      const orgId = req.user?.activeOrganizationId || req.user?.organizationId;
+      const orgId = getAdminOrgIdOptional(req);
       if (!orgId) { res.status(403).json({ success: false, error: 'No organization scope' }); return; }
       const content = fs.readFileSync(req.file.path, 'utf-8');
       const lines = content.split('\n').filter((l: string) => l.trim());
@@ -1681,7 +1804,8 @@ export class AdminController {
         const pref = s.preferences || {};
         const studentClass = pref.classId ? classMap.get(pref.classId) : null;
         return {
-          ...s,
+          // Never send password hashes / OAuth ids to the client.
+          ...toSafeUser(s),
           rollNo: pref.rollNo,
           classId: pref.classId,
           section: studentClass ? studentClass.section : pref.section,
@@ -1950,6 +2074,7 @@ export class AdminController {
 
   static async approveAssessment(req: Request, res: Response) {
     try {
+      if (!(await requireScopedAssignment(req, res))) return;
       await prisma.$executeRaw`
         UPDATE "Assignment"
         SET "status" = 'PUBLISHED',
@@ -1983,7 +2108,8 @@ export class AdminController {
 
   static async rejectAssessment(req: Request, res: Response) {
     try {
-      const { reviewComments } = req.body;
+      if (!(await requireScopedAssignment(req, res))) return;
+      const { reviewComments } = req.body ?? {};
       await prisma.$executeRaw`
         UPDATE "Assignment"
         SET "status" = 'REJECTED',
@@ -2017,7 +2143,8 @@ export class AdminController {
 
   static async requestChanges(req: Request, res: Response) {
     try {
-      const { reviewComments } = req.body;
+      if (!(await requireScopedAssignment(req, res))) return;
+      const { reviewComments } = req.body ?? {};
       const updated = await prisma.assignment.update({
         where: { id: req.params.id },
         data: { status: 'DRAFT', reviewComments: reviewComments || null },
@@ -2031,6 +2158,7 @@ export class AdminController {
 
   static async publishAssessment(req: Request, res: Response) {
     try {
+      if (!(await requireScopedAssignment(req, res))) return;
       const updated = await prisma.assignment.update({
         where: { id: req.params.id },
         data: { status: 'PUBLISHED', publishedAt: new Date() },
@@ -2741,6 +2869,12 @@ export class AdminController {
         res.status(400).json({ success: false, error: 'Resource title is required.' });
         return;
       }
+      // Only absolute http(s) links: blocks javascript: URLs and "/uploads/../" paths
+      // that deleteKnowledgeResource would otherwise resolve on the server disk.
+      if (externalUrl && !isHttpUrl(externalUrl)) {
+        res.status(400).json({ success: false, error: 'externalUrl must be an http(s) URL.' });
+        return;
+      }
 
       let fileUrl = externalUrl || '';
       let fileSize = 0;
@@ -2845,8 +2979,10 @@ export class AdminController {
 
       // Delete file from disk if local upload
       if (resource.fileUrl && resource.fileUrl.startsWith('/uploads/')) {
-        const filePath = path.join(process.cwd(), resource.fileUrl);
-        if (fs.existsSync(filePath)) {
+        const uploadsRoot = path.resolve(process.cwd(), 'uploads');
+        const filePath = path.resolve(process.cwd(), `.${resource.fileUrl}`);
+        // Path-traversal guard: never unlink anything outside the uploads directory.
+        if (filePath.startsWith(uploadsRoot + path.sep) && fs.existsSync(filePath)) {
           try {
             fs.unlinkSync(filePath);
           } catch (e) {
