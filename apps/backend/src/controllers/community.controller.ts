@@ -2,20 +2,47 @@ import { Request, Response } from 'express';
 import { CommunityService } from '../services/community.service';
 import { z } from 'zod';
 import { emitToGroup } from '../sockets/socket.server';
+import {
+  CommunityInviteError,
+  MAX_EMAILS_PER_REQUEST,
+  cancelMyInvitation,
+  inviteToOrganization,
+  listMyPendingInvitations,
+  listOrganizationMembers as fetchOrganizationMembers,
+} from '../services/community-invite.service';
+
+// Input bounds: stored community content is rendered to every member of the tenant.
+const MAX_TITLE = 300;
+const MAX_POST_CONTENT = 20000;
+const MAX_COMMENT = 5000;
+const MAX_MESSAGE = 4000;
+const MAX_ATTACHMENTS = 10;
+const MAX_PAGE_SIZE = 100;
+
+function clampLimit(raw: unknown, fallback: number): number {
+  const parsed = parseInt(String(raw), 10);
+  if (!Number.isFinite(parsed) || parsed <= 0) return fallback;
+  return Math.min(parsed, MAX_PAGE_SIZE);
+}
 
 const createPostSchema = z.object({
-  title: z.string().optional(),
-  content: z.string().min(1),
+  title: z.string().max(MAX_TITLE).optional(),
+  content: z.string().min(1).max(MAX_POST_CONTENT),
   type: z.enum(['DISCUSSION', 'QUESTION', 'PROJECT', 'ANNOUNCEMENT']).default('DISCUSSION'),
   visibility: z.enum(['PUBLIC', 'PRIVATE', 'ORG_ONLY']).default('PUBLIC'),
-  attachments: z.array(z.any()).optional(),
-  tags: z.array(z.string()).optional(),
+  attachments: z.array(z.any()).max(MAX_ATTACHMENTS).optional(),
+  tags: z.array(z.string().max(50)).max(20).optional(),
 });
 
 const createGroupSchema = z.object({
-  name: z.string().min(3),
-  description: z.string().optional(),
+  name: z.string().min(3).max(100),
+  description: z.string().max(2000).optional(),
   type: z.enum(['PUBLIC', 'PRIVATE', 'INVITE_ONLY']).default('PUBLIC'),
+});
+
+const sendGroupMessageSchema = z.object({
+  content: z.string().min(1).max(MAX_MESSAGE),
+  attachments: z.array(z.any()).max(MAX_ATTACHMENTS).optional(),
 });
 
 export const createPost = async (req: Request, res: Response) => {
@@ -34,8 +61,8 @@ export const createPost = async (req: Request, res: Response) => {
 };
 
 export const getFeed = async (req: Request, res: Response) => {
-  const limit = parseInt(req.query.limit as string) || 20;
-  const cursor = req.query.cursor as string;
+  const limit = clampLimit(req.query.limit, 20);
+  const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
   const posts = await CommunityService.getFeed(req.user!.organizationId ? req.user!.organizationId : undefined, limit, cursor);
   res.status(200).json({ status: 'success', data: posts });
 };
@@ -69,7 +96,7 @@ export const joinGroup = async (req: Request, res: Response) => {
 export const inviteMember = async (req: Request, res: Response) => {
   const groupId = req.params.groupId;
   const { inviteeIdentifier } = req.body;
-  if (!inviteeIdentifier) {
+  if (!inviteeIdentifier || typeof inviteeIdentifier !== 'string' || inviteeIdentifier.length > 254) {
     res.status(400).json({ status: 'error', message: 'Identifier required' });
     return;
   }
@@ -86,19 +113,19 @@ export const getGroupMembers = async (req: Request, res: Response) => {
 
 export const getGroupMessages = async (req: Request, res: Response) => {
   const groupId = req.params.groupId;
-  const limit = req.query.limit ? parseInt(req.query.limit as string, 10) : 50;
-  const cursor = req.query.cursor as string | undefined;
+  const limit = clampLimit(req.query.limit, 50);
+  const cursor = typeof req.query.cursor === 'string' ? req.query.cursor : undefined;
   const messages = await CommunityService.getGroupMessages(groupId, req.user!.id, limit, cursor);
   res.status(200).json({ status: 'success', data: messages });
 };
 
 export const sendGroupMessage = async (req: Request, res: Response) => {
   const groupId = req.params.groupId;
-  const { content, attachments } = req.body;
-  if (!content) {
+  if (!req.body?.content) {
     res.status(400).json({ status: 'error', message: 'Content required' });
     return;
   }
+  const { content, attachments } = sendGroupMessageSchema.parse(req.body);
 
   const message = await CommunityService.sendGroupMessage(groupId, req.user!.id, content, attachments);
 
@@ -111,13 +138,13 @@ export const sendGroupMessage = async (req: Request, res: Response) => {
 // --- New Controller Methods ---
 
 const updatePostSchema = z.object({
-  title: z.string().optional(),
-  content: z.string().optional(),
-  status: z.string().optional(),
+  title: z.string().max(MAX_TITLE).optional(),
+  content: z.string().min(1).max(MAX_POST_CONTENT).optional(),
+  // `status` is intentionally not author-editable: it is moderator-controlled.
 });
 
 const addCommentSchema = z.object({
-  content: z.string().min(1),
+  content: z.string().min(1).max(MAX_COMMENT),
 });
 
 export const getPost = async (req: Request, res: Response) => {
@@ -144,6 +171,10 @@ export const deletePost = async (req: Request, res: Response) => {
 
 export const kickMember = async (req: Request, res: Response) => {
   const { memberId } = req.body;
+  if (!memberId || typeof memberId !== 'string') {
+    res.status(400).json({ success: false, message: 'memberId required' });
+    return;
+  }
   await CommunityService.kickMember(req.params.groupId, req.user!.id, memberId);
   res.json({ success: true, message: 'Member removed from the group' });
 };
@@ -167,8 +198,8 @@ export const toggleSavePost = async (req: Request, res: Response) => {
 export const searchUsers = async (req: Request, res: Response) => {
   const { q, excludeGroupId } = req.query;
   const users = await CommunityService.searchUsers(
-    q as string, 
-    excludeGroupId as string | undefined,
+    typeof q === 'string' ? q.slice(0, 100) : '',
+    typeof excludeGroupId === 'string' ? excludeGroupId : undefined,
     req.user!.organizationId ?? undefined
   );
   res.json({ success: true, data: users });
@@ -179,3 +210,67 @@ export const getTopContributors = async (req: Request, res: Response) => {
   res.status(200).json({ status: 'success', data: topUsers });
 };
 
+
+// --- Organization invitations (member-issued, STUDENT role only) ---
+
+const inviteEmailsSchema = z.object({
+  emails: z.array(z.string().trim().toLowerCase().email().max(254)).min(1).max(MAX_EMAILS_PER_REQUEST),
+});
+
+const cancelInviteSchema = z.object({
+  email: z.string().trim().toLowerCase().email().max(254),
+});
+
+function actorOf(req: Request) {
+  return { id: req.user!.id, organizationId: req.user!.organizationId ?? null };
+}
+
+function sendInviteError(res: Response, error: unknown): void {
+  if (error instanceof CommunityInviteError) {
+    res.status(error.statusCode).json({ status: 'error', message: error.message });
+    return;
+  }
+  throw error;
+}
+
+export const createOrganizationInvitations = async (req: Request, res: Response) => {
+  const { emails } = inviteEmailsSchema.parse(req.body);
+  try {
+    const results = await inviteToOrganization(actorOf(req), emails);
+    res.status(201).json({ status: 'success', data: results });
+  } catch (error) {
+    sendInviteError(res, error);
+  }
+};
+
+export const listOrganizationInvitations = async (req: Request, res: Response) => {
+  try {
+    const invitations = await listMyPendingInvitations(actorOf(req));
+    res.status(200).json({ status: 'success', data: invitations });
+  } catch (error) {
+    sendInviteError(res, error);
+  }
+};
+
+export const cancelOrganizationInvitation = async (req: Request, res: Response) => {
+  const { email } = cancelInviteSchema.parse({ email: req.query.email });
+  try {
+    const cancelled = await cancelMyInvitation(actorOf(req), email);
+    if (!cancelled) {
+      res.status(404).json({ status: 'error', message: 'Invitation not found' });
+      return;
+    }
+    res.status(200).json({ status: 'success', message: 'Invitation cancelled' });
+  } catch (error) {
+    sendInviteError(res, error);
+  }
+};
+
+export const listOrganizationMembers = async (req: Request, res: Response) => {
+  try {
+    const members = await fetchOrganizationMembers(actorOf(req));
+    res.status(200).json({ status: 'success', data: members });
+  } catch (error) {
+    sendInviteError(res, error);
+  }
+};

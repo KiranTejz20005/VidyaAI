@@ -37,9 +37,14 @@ export class CommunityService {
     const user = await prisma.user.findUnique({ where: { id: userId } });
     const userEmail = user?.email || '';
 
-    const groupStudents = await prisma.groupStudent.findMany({
-      where: { email: userEmail }
-    });
+    // Roster rows are matched by email, which any teacher can type; only rosters of
+    // the caller's own organization may surface a group (no cross-tenant listing).
+    const groupStudents = userEmail && validOrgId
+      ? await prisma.groupStudent.findMany({
+          where: { email: userEmail, group: { organizationId: validOrgId } },
+          select: { groupId: true },
+        })
+      : [];
     const academicGroupIds = groupStudents.map(gs => gs.groupId);
 
     const groups = await prisma.communityGroup.findMany({
@@ -308,11 +313,15 @@ export class CommunityService {
     const groupStudents = await prisma.groupStudent.findMany({
       where: { groupId }
     });
+    const academicGroup = groupStudents.length > 0
+      ? await prisma.group.findUnique({ where: { id: groupId }, select: { organizationId: true } })
+      : null;
 
-    if (groupStudents.length > 0) {
+    if (groupStudents.length > 0 && academicGroup?.organizationId) {
       const emails = groupStudents.map(s => s.email).filter(Boolean);
+      // Roster emails only resolve to accounts of the group's own organization.
       const matchingUsers = await prisma.user.findMany({
-        where: { email: { in: emails } },
+        where: { email: { in: emails }, organizationId: academicGroup.organizationId },
         select: { id: true, firstName: true, lastName: true, avatar: true }
       });
 

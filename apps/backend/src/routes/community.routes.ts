@@ -26,6 +26,11 @@ router.post('/groups/:groupId/kick', asyncHandler(CommunityController.kickMember
 router.get('/groups/:groupId/messages', asyncHandler(CommunityController.getGroupMessages));
 router.post('/groups/:groupId/messages', asyncHandler(CommunityController.sendGroupMessage));
 
+router.get('/members', asyncHandler(CommunityController.listOrganizationMembers));
+router.post('/invitations', asyncHandler(CommunityController.createOrganizationInvitations));
+router.get('/invitations', asyncHandler(CommunityController.listOrganizationInvitations));
+router.delete('/invitations', asyncHandler(CommunityController.cancelOrganizationInvitation));
+
 router.get('/users/search', asyncHandler(CommunityController.searchUsers));
 router.get('/users/top', asyncHandler(CommunityController.getTopContributors));
 
