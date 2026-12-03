@@ -3,7 +3,7 @@ import express from 'express';
 import request from 'supertest';
 import { ZodError } from 'zod';
 import multer from 'multer';
-import { errorMiddleware } from '../../middlewares/error.middleware';
+import { errorMiddleware, UploadRejectedError } from '../../middlewares/error.middleware';
 import { AppError } from '../../api/common/errors';
 
 vi.mock('../../utils/logger', () => ({
@@ -26,6 +26,18 @@ function buildApp() {
 
   app.get('/multer-error', () => {
     throw new multer.MulterError('LIMIT_FILE_SIZE' as any, 'file');
+  });
+
+  app.get('/upload-rejected', () => {
+    throw new UploadRejectedError('File format .xyz is not supported.');
+  });
+
+  app.get('/not-allowed-internal', () => {
+    throw new Error('Operation not allowed: internal detail');
+  });
+
+  app.post('/json', (_req, res) => {
+    res.json({ ok: true });
   });
 
   app.get('/unknown-error', () => {
@@ -82,5 +94,30 @@ describe('errorMiddleware', () => {
     } finally {
       process.env.NODE_ENV = prev;
     }
+  });
+
+  it('maps an UploadRejectedError to 400 with its curated message', async () => {
+    const res = await request(app).get('/upload-rejected').expect(400);
+    expect(res.body.error).toBe('File format .xyz is not supported.');
+  });
+
+  it('does not leak plain errors that merely mention "not allowed" in production', async () => {
+    const prev = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      const res = await request(app).get('/not-allowed-internal').expect(500);
+      expect(res.body.error).toBe('Internal server error');
+    } finally {
+      process.env.NODE_ENV = prev;
+    }
+  });
+
+  it('maps a malformed JSON body to 400', async () => {
+    const res = await request(app)
+      .post('/json')
+      .set('Content-Type', 'application/json')
+      .send('{"bad":')
+      .expect(400);
+    expect(res.body.error).toBe('Malformed request body');
   });
 });

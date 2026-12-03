@@ -2,10 +2,10 @@ import { Request, Response, NextFunction } from 'express';
 import { verifyAccessToken } from '../services/auth.service';
 import { logger } from '../utils/logger';
 import prisma from '../config/prisma';
-import { normalizeRole, NO_ORGANIZATION_ID } from '../security/request-context';
+import { normalizeRole, isAdminRole, isSuperAdmin, realOrgId, NO_ORGANIZATION_ID } from '../security/request-context';
+import { isActiveUserStatus } from '../security/account-status';
 
 export { NO_ORGANIZATION_ID };
-import { isActiveUserStatus } from '../security/account-status';
 
 declare global {
   // eslint-disable-next-line @typescript-eslint/no-namespace
@@ -72,6 +72,11 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
       code: expired ? 'TOKEN_EXPIRED' : 'UNAUTHORIZED',
     });
   }
+  // A validly signed token without a subject is not an access token; reject it
+  // here instead of letting an undefined id reach the database lookup.
+  if (typeof decodedPayload.userId !== 'string' || decodedPayload.userId.length === 0) {
+    return res.status(401).json({ success: false, error: 'Invalid authentication credentials', code: 'UNAUTHORIZED' });
+  }
 
   // The JWT is only proof of a past login: re-check the account so deactivated
   // or deleted users lose access immediately and role/org changes apply at once.
@@ -81,11 +86,19 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     status: string;
     organizationId: string | null;
     forcePasswordReset: boolean;
+    organization?: { status: string } | null;
   } | null;
   try {
     dbUser = await prisma.user.findUnique({
       where: { id: decodedPayload.userId },
-      select: { id: true, role: true, status: true, organizationId: true, forcePasswordReset: true },
+      select: {
+        id: true,
+        role: true,
+        status: true,
+        organizationId: true,
+        forcePasswordReset: true,
+        organization: { select: { status: true } },
+      },
     });
   } catch (err) {
     logger.error({ err }, '[Authenticate] User status lookup failed');
@@ -95,8 +108,15 @@ export const authenticate = async (req: Request, res: Response, next: NextFuncti
     return res.status(401).json({ success: false, error: 'Account is inactive', code: 'UNAUTHORIZED' });
   }
 
+  const isSuper = isSuperAdmin(dbUser.role);
+  // Mirrors assertUserCanAuthenticate (login/refresh): suspending an
+  // organization must cut off its members' live access tokens too, not only
+  // their next login.
+  if (!isSuper && dbUser.organization && !isActiveUserStatus(dbUser.organization.status)) {
+    return res.status(403).json({ success: false, error: 'Organization is not active', code: 'ORGANIZATION_INACTIVE' });
+  }
+
   const dbOrgId = dbUser.organizationId || NO_ORGANIZATION_ID;
-  const isSuper = normalizeRole(dbUser.role) === 'SUPER_ADMIN';
   // Only a SUPER_ADMIN may act on an organization other than their own (their
   // token's selection is kept). Everyone else is pinned to the DB organization;
   // /auth/me/switch-organization only lets non-super users pick their own org,
@@ -151,8 +171,7 @@ export const requireOwnership = (_resourceType: string) => {
       return res.status(401).json({ success: false, code: 'UNAUTHORIZED', message: 'Unauthorized' });
     }
 
-    const ownerRole = normalizeRole(req.user.role);
-    if (ownerRole === 'SUPER_ADMIN' || ownerRole === 'ADMIN') {
+    if (isAdminRole(req.user.role)) {
       return next();
     }
 
@@ -171,14 +190,16 @@ export const requireOrganizationScope = () => {
       return res.status(401).json({ success: false, code: 'UNAUTHORIZED', message: 'Unauthorized' });
     }
 
-    if (req.user.role === 'SUPER_ADMIN') {
-      const selected = req.user.activeOrganizationId || undefined;
+    if (isSuperAdmin(req.user.role)) {
+      const selected = realOrgId(req.user.activeOrganizationId);
       if (selected) req.authScope = { ...req.authScope, organizationId: selected };
       return next();
     }
 
-    const orgId = req.user.activeOrganizationId || req.user.organizationId;
-    if (!orgId || orgId === NO_ORGANIZATION_ID) {
+    // `authenticate` pins activeOrganizationId to the DB organization for
+    // non-super users, so both fields name the same tenant here.
+    const orgId = realOrgId(req.user.organizationId) ?? realOrgId(req.user.activeOrganizationId);
+    if (!orgId) {
       return res.status(403).json({ success: false, code: 'FORBIDDEN', message: 'User does not belong to an organization' });
     }
 
@@ -191,20 +212,15 @@ export const requireOrganizationScope = () => {
  * Middleware to enforce strict role-based access control (RBAC).
  * Allows access if the user's role is in the allowedRoles array or if they are a SUPER_ADMIN.
  */
-export const authorize = (allowedRoles: string[]) => {
+export const authorize = (allowedRoles: readonly string[]) => {
+  const normalizedAllowedRoles = allowedRoles.map(normalizeRole).filter(Boolean);
   return (req: Request, res: Response, next: NextFunction) => {
     if (!req.user) {
-      return res.status(401).json({ success: false, error: 'Unauthorized' });
+      return res.status(401).json({ success: false, error: 'Unauthorized', code: 'UNAUTHORIZED' });
     }
     const role = normalizeRole(req.user.role);
 
-    if (role === 'SUPER_ADMIN') {
-      return next();
-    }
-
-    const normalizedAllowedRoles = allowedRoles.map(normalizeRole);
-
-    if (normalizedAllowedRoles.includes(role)) {
+    if (isSuperAdmin(role) || (role !== '' && normalizedAllowedRoles.includes(role))) {
       return next();
     }
 

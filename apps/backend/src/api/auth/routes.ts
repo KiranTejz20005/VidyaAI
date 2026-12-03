@@ -52,6 +52,21 @@ const authLimiter = limiter('auth', 15 * 60 * 1000, 20, 'Too many authentication
 const refreshLimiter = limiter('refresh', 60 * 1000, 5, 'Too many refresh attempts. Please try again later.');
 const recoveryLimiter = limiter('recovery', 60 * 60 * 1000, 10, 'Too many password reset requests. Please try again later.');
 
+// Per-address cap on reset emails so one victim's inbox cannot be flooded from
+// many IPs. Keyed on the normalised address; the response stays identical.
+const recoveryEmailLimiter = rateLimit({
+  windowMs: 60 * 60 * 1000,
+  max: 5,
+  store: new ResilientRedisStore('recovery-email'),
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => {
+    const raw = (req.body as { email?: unknown } | undefined)?.email;
+    return typeof raw === 'string' && raw.trim() ? `email:${raw.trim().toLowerCase().slice(0, 254)}` : `ip:${req.ip}`;
+  },
+  message: { success: false, error: 'Too many password reset requests. Please try again later.', code: 'RATE_LIMITED' },
+});
+
 const publicLimiter = limiter('public', 60 * 1000, 30, 'Too many requests. Please try again later.');
 
 router.get('/public-organizations', publicLimiter, asyncHandler(getPublicOrganizations));
@@ -59,7 +74,7 @@ router.post('/signup', authLimiter, validate(signupSchema), asyncHandler(signup)
 router.post('/accept-invite', authLimiter, validate(acceptInviteSchema), asyncHandler(acceptInvite));
 router.post('/login', authLimiter, validate(loginSchema), asyncHandler(login));
 router.post('/google', authLimiter, validate(googleSigninSchema), asyncHandler(googleSignin));
-router.post('/forgot-password', recoveryLimiter, validate(forgotPasswordSchema), asyncHandler(forgotPassword));
+router.post('/forgot-password', recoveryLimiter, recoveryEmailLimiter, validate(forgotPasswordSchema), asyncHandler(forgotPassword));
 router.post('/reset-password', recoveryLimiter, validate(resetPasswordSchema), asyncHandler(resetPassword));
 router.post('/refresh', refreshLimiter, asyncHandler(refresh));
 router.post('/logout', authLimiter, asyncHandler(logout));

@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import { Permission } from './permissions';
 import { hasPermission } from './roles';
+import { isAdminRole, isSuperAdmin } from './request-context';
 
 /**
  * Middleware to enforce granular RBAC permissions.
@@ -31,7 +32,7 @@ export const requirePermission = (permission: Permission) => {
  * Otherwise, it validates that req.user.id matches the owner field of the resource.
  */
 export const validateOwnership = (resourceOwnerId: string | null | undefined, userId: string, role: string): boolean => {
-  if (role === 'SUPER_ADMIN' || role === 'ADMIN') return true;
+  if (isAdminRole(role)) return true;
   if (!resourceOwnerId) return false;
   return resourceOwnerId === userId;
 };
@@ -42,7 +43,7 @@ export const validateOwnership = (resourceOwnerId: string | null | undefined, us
  * Otherwise, the resource's organizationId must match the user's organizationId.
  */
 export const validateOrganizationScope = (resourceOrganizationId: string | null | undefined, userOrganizationId: string | null | undefined, role: string): boolean => {
-  if (role === 'SUPER_ADMIN') return true;
+  if (isSuperAdmin(role)) return true;
   if (!resourceOrganizationId || !userOrganizationId) return false;
   return resourceOrganizationId === userOrganizationId;
 };

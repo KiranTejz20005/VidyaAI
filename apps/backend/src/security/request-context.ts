@@ -1,15 +1,25 @@
 import type { Request } from 'express';
 import { AuthError, ForbiddenError, NotFoundError } from '../api/common/errors';
+import { ROLES, ROLE_ALIASES, isRole, type Role } from './permissions';
 
-export type SystemRole = 'SUPER_ADMIN' | 'ADMIN' | 'TEACHER' | 'FACULTY' | 'STUDENT';
+/** Role spellings accepted on input; `normalizeRole` maps them to a canonical `Role`. */
+export type SystemRole = Role | 'FACULTY' | 'ORG_ADMIN';
 
-/** Normalize role aliases used in JWT / frontend to permission keys. */
+/**
+ * The single role normalizer for the backend: case-insensitive, trims
+ * whitespace and collapses aliases (FACULTY -> TEACHER, ORG_ADMIN -> ADMIN).
+ * Unknown values come back upper-cased so they never match a real role.
+ */
 export function normalizeRole(role: string | undefined | null): string {
-  if (!role) return '';
-  const upper = role.toUpperCase();
-  if (upper === 'FACULTY') return 'TEACHER';
-  if (upper === 'ORG_ADMIN') return 'ADMIN';
-  return upper;
+  if (typeof role !== 'string') return '';
+  const upper = role.trim().toUpperCase();
+  return ROLE_ALIASES[upper] ?? upper;
+}
+
+/** Canonical role, or null when the value is not a known role or alias. */
+export function toRole(role: string | undefined | null): Role | null {
+  const normalized = normalizeRole(role);
+  return isRole(normalized) ? normalized : null;
 }
 
 /**
@@ -83,19 +93,19 @@ export function requireInOrg<T extends { organizationId?: string | null }>(
 }
 
 export function isSuperAdmin(role: string | undefined | null): boolean {
-  return normalizeRole(role) === 'SUPER_ADMIN';
+  return normalizeRole(role) === ROLES.SUPER_ADMIN;
 }
 
+/** True for org ADMINs and SUPER_ADMINs. */
 export function isAdminRole(role: string | undefined | null): boolean {
   const r = normalizeRole(role);
-  return r === 'SUPER_ADMIN' || r === 'ADMIN';
+  return r === ROLES.SUPER_ADMIN || r === ROLES.ADMIN;
 }
 
 export function isFacultyRole(role: string | undefined | null): boolean {
-  const r = normalizeRole(role);
-  return r === 'TEACHER';
+  return normalizeRole(role) === ROLES.TEACHER;
 }
 
 export function isStudentRole(role: string | undefined | null): boolean {
-  return normalizeRole(role) === 'STUDENT';
+  return normalizeRole(role) === ROLES.STUDENT;
 }

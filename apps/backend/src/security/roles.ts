@@ -1,8 +1,9 @@
-import { PERMISSIONS, Permission } from './permissions';
-import { normalizeRole } from './request-context';
+import { PERMISSIONS, ROLES, type Permission, type Role } from './permissions';
+import { toRole } from './request-context';
 
-export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
-  SUPER_ADMIN: [
+/** Keyed by canonical role only: aliases (FACULTY, ORG_ADMIN) are normalized before lookup. */
+export const ROLE_PERMISSIONS: Readonly<Record<Role, readonly Permission[]>> = {
+  [ROLES.SUPER_ADMIN]: [
     PERMISSIONS.MANAGE_SYSTEM,
     PERMISSIONS.CREATE_ASSIGNMENT,
     PERMISSIONS.EDIT_ASSIGNMENT,
@@ -25,7 +26,7 @@ export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     PERMISSIONS.MANAGE_SYLLABUS,
     PERMISSIONS.VIEW_AUDIT_LOGS,
   ],
-  ADMIN: [
+  [ROLES.ADMIN]: [
     PERMISSIONS.VIEW_ASSIGNMENT,
     PERMISSIONS.VIEW_PAPER,
     PERMISSIONS.APPROVE_PAPER,
@@ -39,7 +40,7 @@ export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     PERMISSIONS.VIEW_AUDIT_LOGS,
     PERMISSIONS.MANAGE_QUESTION_BANK,
   ],
-  TEACHER: [
+  [ROLES.TEACHER]: [
     PERMISSIONS.CREATE_ASSIGNMENT,
     PERMISSIONS.EDIT_ASSIGNMENT,
     PERMISSIONS.DELETE_ASSIGNMENT,
@@ -55,23 +56,7 @@ export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
     PERMISSIONS.MANAGE_SYLLABUS,
     PERMISSIONS.MANAGE_GROUPS,
   ],
-  FACULTY: [
-    PERMISSIONS.CREATE_ASSIGNMENT,
-    PERMISSIONS.EDIT_ASSIGNMENT,
-    PERMISSIONS.DELETE_ASSIGNMENT,
-    PERMISSIONS.VIEW_ASSIGNMENT,
-    PERMISSIONS.GENERATE_PAPER,
-    PERMISSIONS.VIEW_PAPER,
-    PERMISSIONS.SUBMIT_FOR_APPROVAL,
-    PERMISSIONS.VIEW_ANALYTICS,
-    PERMISSIONS.VIEW_ROSTER,
-    PERMISSIONS.GRADE_ASSESSMENT,
-    PERMISSIONS.PUBLISH_RESULTS,
-    PERMISSIONS.MANAGE_QUESTION_BANK,
-    PERMISSIONS.MANAGE_SYLLABUS,
-    PERMISSIONS.MANAGE_GROUPS,
-  ],
-  STUDENT: [
+  [ROLES.STUDENT]: [
     PERMISSIONS.VIEW_ASSIGNMENT,
     PERMISSIONS.VIEW_PAPER,
     PERMISSIONS.ATTEMPT_ASSESSMENT,
@@ -81,9 +66,8 @@ export const ROLE_PERMISSIONS: Record<string, Permission[]> = {
 };
 
 export const hasPermission = (role: string, permission: Permission): boolean => {
-  const normalizedRole = normalizeRole(role);
-  if (normalizedRole === 'SUPER_ADMIN') return true;
-  const permissions = ROLE_PERMISSIONS[normalizedRole];
-  if (!permissions) return false;
-  return permissions.includes(permission);
+  const canonical = toRole(role);
+  if (!canonical) return false;
+  if (canonical === ROLES.SUPER_ADMIN) return true;
+  return ROLE_PERMISSIONS[canonical].includes(permission);
 };

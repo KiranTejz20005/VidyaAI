@@ -4,6 +4,9 @@ import crypto from 'crypto';
 import fs from 'fs';
 import { env } from '../config/env';
 import { logger } from '../utils/logger';
+import { UploadRejectedError } from './error.middleware';
+
+export { UploadRejectedError };
 
 const uploadDir = path.resolve(env.UPLOAD_DIR);
 if (!fs.existsSync(uploadDir)) {
@@ -13,8 +16,10 @@ if (!fs.existsSync(uploadDir)) {
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, uploadDir),
   filename: (_req, file, cb) => {
-    const unique = crypto.randomBytes(12).toString('hex');
-    const ext = path.extname(file.originalname);
+    // The stored name never derives from client input beyond an allow-listed
+    // extension (enforced in fileFilter), so traversal via originalname is impossible.
+    const unique = crypto.randomBytes(16).toString('hex');
+    const ext = path.extname(file.originalname || '').toLowerCase();
     cb(null, `${unique}${ext}`);
   },
 });
@@ -23,6 +28,23 @@ const storage = multer.diskStorage({
 const BLOCKED_EXTENSIONS = [
   '.exe', '.bat', '.cmd', '.sh', '.ps1', '.msi', '.dll', '.vbs', '.com', '.scr', '.jar', '.bin', '.pif', '.cpl'
 ];
+
+// Executable MIME types are refused even when the extension looks harmless
+// (e.g. a renamed binary declared as application/x-msdownload).
+const BLOCKED_MIME_TYPES = new Set([
+  'application/x-msdownload',
+  'application/x-msdos-program',
+  'application/x-dosexec',
+  'application/x-executable',
+  'application/x-elf',
+  'application/x-sh',
+  'application/x-shellscript',
+  'application/x-bat',
+  'application/x-msi',
+  'application/java-archive',
+  'application/x-java-archive',
+  'application/vnd.microsoft.portable-executable',
+]);
 
 // Comprehensive list of educational, document, presentation, media, and archive extensions
 const ALLOWED_EXTENSIONS = [
@@ -47,14 +69,14 @@ function fileFilter(
   const mime = (file.mimetype || '').toLowerCase();
 
   // 1. Immediately reject dangerous executable extensions
-  if (BLOCKED_EXTENSIONS.includes(fileExt)) {
+  if (BLOCKED_EXTENSIONS.includes(fileExt) || BLOCKED_MIME_TYPES.has(mime)) {
     logger.warn({
       userId: req.user?.id || 'anonymous',
       fileName: file.originalname,
       mime,
       ext: fileExt,
     }, '[Upload] Rejected file — blocked executable extension');
-    cb(new Error(`Security violation: Executable files (${fileExt}) are strictly prohibited.`));
+    cb(new UploadRejectedError(`Security violation: Executable files (${fileExt || mime || 'unknown'}) are strictly prohibited.`));
     return;
   }
 
@@ -71,7 +93,7 @@ function fileFilter(
     ext: fileExt,
   }, '[Upload] Rejected file — extension not in allowed list');
   
-  cb(new Error(`File format ${fileExt || 'unknown'} is not supported. Please upload standard document, presentation, media, or archive files.`));
+  cb(new UploadRejectedError(`File format ${fileExt || 'unknown'} is not supported. Please upload standard document, presentation, media, or archive files.`));
 }
 
 export const uploadMiddleware = multer({

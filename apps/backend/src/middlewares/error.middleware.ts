@@ -4,6 +4,17 @@ import multer from 'multer';
 import { AppError } from '../api/common/errors';
 import { logger as baseLogger } from '../utils/logger';
 
+/**
+ * A file rejected by the upload filter. Its message is curated, user-facing
+ * copy, so it is returned as a 400 even in production.
+ */
+export class UploadRejectedError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'UploadRejectedError';
+  }
+}
+
 function getRequestLogger(req: Request) {
   const reqLogger = (req as any).logger;
   return reqLogger ?? baseLogger;
@@ -65,14 +76,20 @@ export function errorMiddleware(
     return;
   }
 
-  // Handle custom upload/filter errors thrown in multer fileFilter callback.
-  // These are curated messages (not raw internals), so safe to return as-is.
-  if (error.message.includes('not allowed') || error.message.includes('Only PDF')) {
+  // Upload filter rejections carry curated, user-facing copy. Matched by type
+  // (not by message substring) so arbitrary internal errors never leak.
+  if (error instanceof UploadRejectedError) {
     res.status(400).json({
       success: false,
       error: error.message,
       requestId,
     });
+    return;
+  }
+
+  // Malformed JSON body (body-parser): a client error, not a 500.
+  if ((error as any).type === 'entity.parse.failed') {
+    res.status(400).json({ success: false, error: 'Malformed request body', requestId });
     return;
   }
 

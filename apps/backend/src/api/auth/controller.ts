@@ -294,13 +294,15 @@ export const acceptInvite = async (req: Request, res: Response): Promise<void> =
     // Claim the invitation and create the account atomically so an invite can
     // only ever produce one account, even under concurrent submissions.
     const user = await prisma.$transaction(async (tx) => {
+      // Check for an existing account BEFORE claiming, so a failed accept does
+      // not burn the invitation (returning null does not roll back a transaction).
+      const existing = await tx.user.findUnique({ where: { email }, select: { id: true } });
+      if (existing) return null;
       const claimed = await tx.invitation.updateMany({
         where: { id: invitation.id, status: 'PENDING' },
         data: { status: 'ACCEPTED', acceptedAt: new Date() },
       });
       if (claimed.count !== 1) return null;
-      const existing = await tx.user.findUnique({ where: { email }, select: { id: true } });
-      if (existing) return null;
       return tx.user.create({
         data: {
           email,
