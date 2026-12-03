@@ -14,6 +14,7 @@ import documentsRouter from './documents/routes';
 import knowledgeRouter from './knowledge/routes';
 import ragRouter from './rag/routes';
 import gradingRouter from './grading/routes';
+import gradingReviewRouter from './grading/review.routes';
 import rubricsRouter from './rubrics/routes';
 import questionPaperRouter from './question-paper/routes';
 import quizzesRouter from './quizzes/routes';
@@ -27,6 +28,7 @@ import copilotRouter from './copilot/routes';
 import jobsRouter from './jobs/routes';
 import obeRouter from './obe/routes';
 import storageRouter from './storage/routes';
+import bulkAssessmentRouter from './bulk-assessment/routes';
 
 const apiGateway = Router();
 
@@ -50,6 +52,7 @@ apiGateway.use('/syllabus', syllabusRouter);
 apiGateway.use('/documents', documentsRouter);
 apiGateway.use('/knowledge', knowledgeRouter);
 apiGateway.use('/rag', ragRouter);
+apiGateway.use('/grading/review', gradingReviewRouter);
 apiGateway.use('/grading', gradingRouter);
 apiGateway.use('/rubrics', rubricsRouter);
 apiGateway.use('/question-paper', questionPaperRouter);
@@ -64,6 +67,7 @@ apiGateway.use('/copilot', copilotRouter);
 apiGateway.use('/jobs', jobsRouter);
 apiGateway.use('/obe', obeRouter);
 apiGateway.use('/storage', storageRouter);
+apiGateway.use('/bulk-assessment', bulkAssessmentRouter);
 apiGateway.use(metricsRouter);
 
 

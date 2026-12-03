@@ -86,6 +86,7 @@ export interface DomainScoringResult {
   evaluationStatus: EvaluationStatus;
   reviewRouting: ReviewRouting;
   scoreIssues: string[];
+  gradingConfidence: number;
 }
 
 export function applyDomainScoring(input: DomainScoringInput): DomainScoringResult {
@@ -121,6 +122,7 @@ export function applyDomainScoring(input: DomainScoringInput): DomainScoringResu
       evaluationStatus: nextStatusAfterAi(routing),
       reviewRouting: routing,
       scoreIssues: [],
+      gradingConfidence: 0.75,
     };
   }
 
@@ -158,6 +160,7 @@ export function applyDomainScoring(input: DomainScoringInput): DomainScoringResu
     evaluationStatus: nextStatusAfterAi(routing),
     reviewRouting: routing,
     scoreIssues: scoreResult.issues,
+    gradingConfidence,
   };
 }
 
@@ -402,6 +405,15 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
         : undefined,
     };
 
+    // Immutable snapshot of what the AI produced, plus the confidence/flags that drive the review queue.
+    const aiReviewFields = {
+      aiScore: finalScore,
+      aiCriteriaGrades: computedCriteria as unknown as Prisma.InputJsonValue,
+      aiConfidence: Math.min(ocrConfidence, matchConfidence, domainScoring.gradingConfidence),
+      flaggedReasons: domainScoring.reviewRouting.reasons as unknown as Prisma.InputJsonValue,
+      aiEvaluatedAt: new Date(),
+    };
+
     // Save evaluation to database with regions, pages, and question evaluations
     const evaluation = await prisma.submissionEvaluation.upsert({
       where: { submissionId },
@@ -412,6 +424,7 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
         generalFeedback: data.generalFeedback || data.feedback || '',
         criteriaGrades: computedCriteria as unknown as Prisma.InputJsonValue,
         answerRegions: answerRegionsPayload as unknown as Prisma.InputJsonValue,
+        ...aiReviewFields,
       },
       update: {
         score: finalScore,
@@ -419,6 +432,15 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
         generalFeedback: data.generalFeedback || data.feedback || '',
         criteriaGrades: computedCriteria as unknown as Prisma.InputJsonValue,
         answerRegions: answerRegionsPayload as unknown as Prisma.InputJsonValue,
+        ...aiReviewFields,
+        // A fresh AI run supersedes any earlier review: it must be re-approved and re-published.
+        isOverridden: false,
+        reviewStatus: 'PENDING_REVIEW',
+        reviewedBy: null,
+        reviewedAt: null,
+        publishedAt: null,
+        publishedBy: null,
+        version: { increment: 1 },
       },
     });
 

@@ -124,47 +124,20 @@ export const bulkAIEvaluation = async (req: Request, res: Response): Promise<voi
       return;
     }
 
-    // Delegate to BullMQ (same path as /grading/bulk-evaluate) — do not grade synchronously in HTTP
-    const {
-      BULK_ASSESSMENT_STATUS_PREFIX,
-      getAssessmentQueue,
-      serializeBulkJobMeta,
-    } = await import('../queues/assessment.queue');
-
+    // Delegate to BullMQ (same path as /grading/bulk-evaluate); the run is persisted in BulkAssessmentJob.
+    const { startBulkAssessmentRun } = await import('../services/bulk-assessment.service');
     const submissionIds = submissions.map((s) => s.id);
-    const bulkMeta = { total: submissionIds.length, completed: 0, failed: 0, errors: [] as string[] };
-
-    const job = await prisma.generationJob.create({
-      data: {
-        assignmentId,
-        organizationId: orgId,
-        status: `${BULK_ASSESSMENT_STATUS_PREFIX}queued`,
-        progress: 0,
-        progressVersion: 0,
-        stageIndex: 0,
-        error: serializeBulkJobMeta(bulkMeta),
-        startedAt: new Date(),
-      },
+    const { jobId } = await startBulkAssessmentRun({
+      assignmentId,
+      organizationId: orgId,
+      createdById: getRequestUserId(req),
+      submissionIds,
     });
-
-    const bullmqJobId = `bulk-assessment-${job.id}`;
-    await getAssessmentQueue().add(
-      'bulk-assessment-coordinator',
-      {
-        kind: 'coordinator',
-        jobRecordId: job.id,
-        assignmentId,
-        organizationId: orgId,
-        submissionIds,
-      },
-      { jobId: bullmqJobId, attempts: 2 },
-    );
-    await prisma.generationJob.update({ where: { id: job.id }, data: { bullmqJobId } });
 
     res.status(202).json({
       success: true,
       message: `Queued bulk grading for ${submissionIds.length} submissions.`,
-      data: { jobId: job.id, submissionCount: submissionIds.length },
+      data: { jobId, submissionCount: submissionIds.length },
     });
   } catch (err) {
     if (handleAccessError(res, err)) return;
