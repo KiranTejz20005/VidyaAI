@@ -171,7 +171,7 @@ export function CommandPalette() {
                   key={action.path + action.title}
                   onClick={() => handleAction(action.path)}
                   onMouseEnter={() => setSelectedIndex(i)}
-                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl cursor-pointer transition-all ${
+                  className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl cursor-pointer transition ${
                     isSelected
                       ? 'bg-neutral-100 text-neutral-900'
                       : 'text-neutral-700 hover:bg-neutral-50'
@@ -191,7 +191,7 @@ export function CommandPalette() {
                       <span className="text-xs font-semibold text-neutral-900 truncate">
                         {action.title}
                       </span>
-                      <span className="text-[10px] text-neutral-400 truncate">
+                      <span className="text-[11px] text-neutral-400 truncate">
                         {action.category}
                       </span>
                     </div>
@@ -218,12 +218,12 @@ export function CommandPalette() {
         <div className="px-4 py-2 bg-neutral-50/80 border-t border-neutral-100 flex items-center justify-between text-[11px] text-neutral-400">
           <div className="flex items-center gap-3">
             <span>
-              <kbd className="font-mono bg-white border border-neutral-200 px-1 py-0.5 rounded text-[10px] text-neutral-600 shadow-2xs mr-1">↑</kbd>
-              <kbd className="font-mono bg-white border border-neutral-200 px-1 py-0.5 rounded text-[10px] text-neutral-600 shadow-2xs mr-1">↓</kbd>
+              <kbd className="font-mono bg-white border border-neutral-200 px-1 py-0.5 rounded text-[11px] text-neutral-600 shadow-2xs mr-1">↑</kbd>
+              <kbd className="font-mono bg-white border border-neutral-200 px-1 py-0.5 rounded text-[11px] text-neutral-600 shadow-2xs mr-1">↓</kbd>
               Navigate
             </span>
             <span>
-              <kbd className="font-mono bg-white border border-neutral-200 px-1 py-0.5 rounded text-[10px] text-neutral-600 shadow-2xs mr-1">↵</kbd>
+              <kbd className="font-mono bg-white border border-neutral-200 px-1 py-0.5 rounded text-[11px] text-neutral-600 shadow-2xs mr-1">↵</kbd>
               Select
             </span>
           </div>

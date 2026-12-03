@@ -21,6 +21,16 @@ const eslintConfig = defineConfig([
       "unused-imports/no-unused-vars": "off"
     }
   },
+  // Vendored Remold UI components (installed via shadcn registry). They write refs
+  // during render by design; keep the app-wide React Compiler rules for our own code.
+  {
+    files: ["src/components/remold/**"],
+    rules: {
+      "react-hooks/refs": "off",
+      "react-hooks/purity": "off",
+      "react-hooks/incompatible-library": "off",
+    },
+  },
   // Override default ignores of eslint-config-next.
   globalIgnores([
     // Default ignores of eslint-config-next:

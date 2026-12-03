@@ -15,7 +15,7 @@ export function PromptInput({
 }: PromptInputProps) {
   return (
     <div
-      className={`relative flex w-full flex-col rounded-2xl border border-neutral-200/90 bg-white shadow-xs focus-within:border-orange-500/80 focus-within:ring-3 focus-within:ring-orange-500/10 transition-all duration-200 ${className}`}
+      className={`relative flex w-full flex-col rounded-2xl border border-neutral-200/90 bg-white shadow-xs focus-within:border-orange-500/80 focus-within:ring-3 focus-within:ring-orange-500/10 transition duration-200 ${className}`}
     >
       {children}
     </div>

@@ -125,7 +125,7 @@ export const FlashcardModal: React.FC<FlashcardModalProps> = ({ open, onClose, f
                     gap: 6,
                     fontSize: 12,
                     fontWeight: 600,
-                    transition: 'all 0.2s'
+                    transition: 'transform 0.2s, opacity 0.2s'
                   }}
                   onMouseEnter={(e) => { e.currentTarget.style.borderColor = 'var(--brand)'; e.currentTarget.style.color = 'var(--brand)'; }}
                   onMouseLeave={(e) => { e.currentTarget.style.borderColor = 'var(--border-subtle)'; e.currentTarget.style.color = 'var(--text-secondary)'; }}
@@ -238,7 +238,7 @@ export const FlashcardModal: React.FC<FlashcardModalProps> = ({ open, onClose, f
                   color: currentIndex === 0 ? 'var(--text-disabled)' : 'var(--text-primary)',
                   cursor: currentIndex === 0 ? 'not-allowed' : 'pointer',
                   boxShadow: currentIndex === 0 ? 'none' : 'var(--shadow-sm)',
-                  transition: 'all 0.2s'
+                  transition: 'transform 0.2s, opacity 0.2s'
                 }}
               >
                 <ChevronLeft size={24} />
@@ -259,7 +259,7 @@ export const FlashcardModal: React.FC<FlashcardModalProps> = ({ open, onClose, f
                   color: currentIndex === flashcards.length - 1 ? 'var(--text-disabled)' : 'var(--text-primary)',
                   cursor: currentIndex === flashcards.length - 1 ? 'not-allowed' : 'pointer',
                   boxShadow: currentIndex === flashcards.length - 1 ? 'none' : 'var(--shadow-sm)',
-                  transition: 'all 0.2s'
+                  transition: 'transform 0.2s, opacity 0.2s'
                 }}
               >
                 <ChevronRight size={24} />

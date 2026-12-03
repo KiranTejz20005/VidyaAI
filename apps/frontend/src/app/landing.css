@@ -33,12 +33,7 @@
 
   /* Looping animations */
   --animate-marquee: marquee 44s linear infinite;
-  --animate-aurora: aurora 18s ease-in-out infinite alternate;
   --animate-scan: scan 2.8s var(--ease-in-out-strong) infinite alternate;
-  --animate-float: float 7s ease-in-out infinite;
-  --animate-orbit: orbit 46s linear infinite;
-  --animate-orbit-reverse: orbit 30s linear infinite reverse;
-  --animate-ping-soft: ping-soft 2.4s var(--ease-out-strong) infinite;
   --animate-dash: dash 2.6s linear infinite;
   --animate-travel: travel 3.6s var(--ease-in-out-strong) infinite;
   --animate-work: work 2.6s linear infinite;
@@ -50,41 +45,12 @@
       transform: translateX(-50%);
     }
   }
-  @keyframes aurora {
-    to {
-      transform: translate3d(3%, -4%, 0) rotate(6deg) scale(1.08);
-    }
-  }
   @keyframes scan {
     from {
       transform: translateY(-20%);
     }
     to {
       transform: translateY(420%);
-    }
-  }
-  @keyframes float {
-    0%,
-    100% {
-      transform: translateY(0);
-    }
-    50% {
-      transform: translateY(-8px);
-    }
-  }
-  @keyframes orbit {
-    to {
-      transform: rotate(360deg);
-    }
-  }
-  @keyframes ping-soft {
-    0% {
-      transform: scale(1);
-      opacity: 0.55;
-    }
-    100% {
-      transform: scale(1.9);
-      opacity: 0;
     }
   }
   @keyframes dash {
@@ -135,15 +101,6 @@
 }
 
 /* Decorative layers for the marketing home page */
-.aurora {
-  background:
-    radial-gradient(38% 48% at 22% 32%, #ffd6c4 0%, transparent 70%),
-    radial-gradient(34% 44% at 78% 22%, #ffe8c2 0%, transparent 70%),
-    radial-gradient(30% 40% at 56% 62%, #ffe1d6 0%, transparent 70%);
-  filter: blur(70px);
-  animation: var(--animate-aurora);
-  will-change: transform;
-}
 
 .grid-lines {
   background-image:
@@ -213,7 +170,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aurora,
   .pulse-dash,
   .marquee-track {
     animation: none !important;

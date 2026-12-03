@@ -110,7 +110,7 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
           disabled={disabled}
           onClick={toggleOpen}
           className={cn(
-            'flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold transition-all cursor-pointer select-none',
+            'flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-xs font-bold transition cursor-pointer select-none',
             'bg-white border-neutral-200/90 text-neutral-800 shadow-2xs hover:bg-neutral-50 hover:border-neutral-300 active:scale-[0.98]',
             'focus:outline-none focus:ring-2 focus:ring-orange-500/20 focus:border-orange-500',
             disabled && 'opacity-50 cursor-not-allowed',

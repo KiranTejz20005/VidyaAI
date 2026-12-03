@@ -75,7 +75,7 @@ export function DailyLimitIndicator({ type, showFullStatus = false }: Props) {
 
         <div className="w-full bg-gray-200 rounded-full h-2">
           <div
-            className={`h-2 rounded-full transition-all ${
+            className={`h-2 rounded-full transition ${
               isExceeded ? 'bg-red-500' : isWarning ? 'bg-amber-500' : 'bg-green-500'
             }`}
             style={{ width: `${Math.min(percentage, 100)}%` }}
@@ -171,7 +171,7 @@ export function DailyLimitStatus({ showDialog = false }: FullStatusProps) {
 
             <div className="w-full bg-gray-200 rounded-full h-2.5">
               <div
-                className={`h-2.5 rounded-full transition-all ${
+                className={`h-2.5 rounded-full transition ${
                   stat.remaining <= 0 ? 'bg-red-500' :
                   stat.remaining <= 1 ? 'bg-amber-500' :
                   'bg-green-500'

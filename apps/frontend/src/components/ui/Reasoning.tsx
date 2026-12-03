@@ -57,7 +57,7 @@ export function Reasoning({
       }}
     >
       <div
-        className={`w-full rounded-xl border border-neutral-200/70 bg-neutral-50/50 overflow-hidden transition-all duration-200 ${className}`}
+        className={`w-full rounded-xl border border-neutral-200/70 bg-neutral-50/50 overflow-hidden transition duration-200 ${className}`}
       >
         {children}
       </div>

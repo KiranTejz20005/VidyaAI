@@ -70,7 +70,7 @@ export function PdfViewer({
       <button
         type="button"
         onClick={() => setIsOpen(true)}
-        className={`inline-flex items-center gap-2 rounded-xl bg-orange-50 hover:bg-orange-100/80 text-[#e05934] border border-orange-200 px-3.5 py-2 text-xs font-semibold shadow-2xs transition-all hover:scale-102 active:scale-97 cursor-pointer ${buttonClassName}`}
+        className={`inline-flex items-center gap-2 rounded-xl bg-orange-50 hover:bg-orange-100/80 text-[#e05934] border border-orange-200 px-3.5 py-2 text-xs font-semibold shadow-2xs transition hover:scale-102 active:scale-97 cursor-pointer ${buttonClassName}`}
       >
         <FileText className="w-4 h-4 text-[#e05934]" />
         <span>{buttonText}</span>

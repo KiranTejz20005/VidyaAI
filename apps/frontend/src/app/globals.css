@@ -274,14 +274,13 @@ h3,
   cursor: pointer;
   text-decoration: none;
   box-shadow: 0 4px 12px rgba(232, 83, 29, 0.12);
-  transition: all 0.2s cubic-bezier(0.4, 0, 0.2, 1);
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out);
 }
 
 .sidebar-create-btn:hover {
   background: #1a1a1a;
   border-color: #f06a38;
   box-shadow: 0 6px 16px rgba(232, 83, 29, 0.25);
-  transform: translateY(-1px);
 }
 
 .sidebar-nav {
@@ -303,7 +302,7 @@ h3,
   font-weight: 500;
   color: #7C7C7C;
   text-decoration: none;
-  transition: all 0.15s ease;
+  transition: background-color 120ms var(--ease-out), color 120ms var(--ease-out);
   position: relative;
   min-height: 40px;
 }
@@ -559,7 +558,7 @@ h3,
   justify-content: center;
   cursor: pointer;
   color: var(--text-secondary);
-  transition: all 0.15s;
+  transition: background-color 150ms var(--ease-out), color 150ms var(--ease-out), border-color 150ms var(--ease-out);
   position: relative;
 }
 
@@ -703,7 +702,7 @@ h3,
   border-radius: var(--radius-lg);
   padding: clamp(14px, 1.8vw, 18px) clamp(16px, 2vw, 20px);
   box-shadow: var(--shadow-sm);
-  transition: all 0.2s ease;
+  transition: box-shadow 150ms var(--ease-out), border-color 150ms var(--ease-out);
   position: relative;
   overflow: visible;
   min-width: 0;
@@ -724,12 +723,13 @@ h3,
   font-weight: 600;
   cursor: pointer;
   border: none;
-  transition: all 0.15s ease;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out), color 150ms var(--ease-out), box-shadow 150ms var(--ease-out), transform 150ms var(--ease-out);
   text-decoration: none;
   white-space: nowrap;
   line-height: 1.3;
 }
 
+.btn:active { transform: scale(0.97); }
 .btn-primary { background: var(--brand); color: white; }
 .btn-primary:hover { background: var(--brand-hover); box-shadow: 0 4px 12px rgba(232, 83, 29, 0.3); }
 
@@ -1362,7 +1362,7 @@ select.input {
   text-align: center;
   background: var(--bg-input);
   cursor: pointer;
-  transition: all 0.2s;
+  transition: background-color 150ms var(--ease-out), border-color 150ms var(--ease-out);
 }
 
 .upload-zone:hover, .upload-zone.dragging { border-color: var(--brand); background: var(--brand-light); }
@@ -1856,17 +1856,6 @@ hr { border: none; border-top: 1px solid var(--border); }
 }
 
 /* ── Animations ── */
-@keyframes fade-in-up {
-  from { opacity: 0; transform: translateY(12px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-.animate-fade-in-up { animation: fade-in-up 0.3s ease forwards; }
-
-@keyframes pulse-ring {
-  0%, 100% { opacity: 0.6; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.05); }
-}
 
 @keyframes spin {
   from { transform: rotate(0deg); }
@@ -1895,35 +1884,13 @@ hr { border: none; border-top: 1px solid var(--border); }
   font-weight: 600;
   white-space: nowrap;
   border: 1px solid transparent;
-  transition: all 0.2s;
+  transition: background-color 200ms var(--ease-out), color 200ms var(--ease-out), border-color 200ms var(--ease-out);
 }
 
 /* ── Toasts ── */
 .toast-container { font-family: var(--font-sans); }
 
 /* ── Generation Screen Animations ── */
-@keyframes float-slow {
-  0%, 100% { transform: translateY(0px); }
-  50% { transform: translateY(-6px); }
-}
-
-@keyframes shimmer-tile {
-  0% { background-position: 200% 0; }
-  100% { background-position: -200% 0; }
-}
-
-@keyframes glow-pulse {
-  0%, 100% { box-shadow: 0 0 8px rgba(232, 83, 29, 0.08); }
-  50% { box-shadow: 0 0 24px rgba(232, 83, 29, 0.18); }
-}
-
-.animate-float-slow { animation: float-slow 3s ease-in-out infinite; }
-.animate-shimmer-tile {
-  background: linear-gradient(90deg, transparent 25%, rgba(232,83,29,0.04) 50%, transparent 75%);
-  background-size: 200% 100%;
-  animation: shimmer-tile 2s linear infinite;
-}
-.animate-glow-pulse { animation: glow-pulse 2s ease-in-out infinite; }
 
 /* ── Generation full-screen overlay (portaled to body) ── */
 .generation-overlay {
@@ -3514,10 +3481,9 @@ hr { border: none; border-top: 1px solid var(--border); }
 }
 
 .card-hover-effect {
-  transition: all 0.4s cubic-bezier(0.16, 1, 0.3, 1);
+  transition: box-shadow 200ms var(--ease-out), border-color 200ms var(--ease-out);
 }
 .card-hover-effect:hover {
-  transform: translateY(-4px);
   box-shadow: 0 12px 30px -10px rgba(139, 92, 26, 0.12);
   border-color: rgba(224, 89, 52, 0.3);
 }

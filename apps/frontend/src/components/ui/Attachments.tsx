@@ -168,7 +168,7 @@ export function Attachments({
 
 export function AttachmentsDropOverlay() {
   return (
-    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-orange-500 bg-orange-50/90 backdrop-blur-xs text-orange-950 p-4 transition-all">
+    <div className="absolute inset-0 z-30 flex flex-col items-center justify-center gap-2 rounded-2xl border-2 border-dashed border-orange-500 bg-orange-50/90 backdrop-blur-xs text-orange-950 p-4 transition">
       <UploadCloud className="w-8 h-8 text-orange-600 animate-bounce" />
       <p className="text-xs sm:text-sm font-semibold">Drop files here to attach</p>
     </div>
@@ -263,7 +263,7 @@ export function Attachment({
       initial={{ opacity: 0, scale: 0.95 }}
       animate={{ opacity: 1, scale: 1 }}
       exit={{ opacity: 0, scale: 0.95 }}
-      className={`group relative flex items-center gap-2 rounded-xl border border-neutral-200/80 bg-white px-2.5 py-1.5 text-xs shadow-2xs transition-all hover:border-neutral-300 ${className}`}
+      className={`group relative flex items-center gap-2 rounded-xl border border-neutral-200/80 bg-white px-2.5 py-1.5 text-xs shadow-2xs transition hover:border-neutral-300 ${className}`}
     >
       {/* Icon or Thumbnail */}
       {attachment.url && (attachment.type === 'image' || attachment.mimeType?.startsWith('image/')) ? (
@@ -284,7 +284,7 @@ export function Attachment({
           {attachment.name}
         </span>
         {variant !== 'inline' && (
-          <div className="flex items-center gap-1.5 text-[10px] text-neutral-400">
+          <div className="flex items-center gap-1.5 text-[11px] text-neutral-400">
             {attachment.source === 'paste' ? (
               <span className="text-orange-600 font-semibold">Pasted text</span>
             ) : (
@@ -296,7 +296,7 @@ export function Attachment({
 
       {/* Progress */}
       {progress !== undefined && progress < 100 && (
-        <div className="flex items-center gap-1 text-[10px] text-orange-600 font-mono">
+        <div className="flex items-center gap-1 text-[11px] text-orange-600 font-mono">
           <Loader2 className="w-3 h-3 animate-spin" />
           <span>{progress}%</span>
         </div>

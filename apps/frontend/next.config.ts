@@ -3,6 +3,12 @@ import path from "path";
 
 const DEFAULT_BACKEND = "https://vidyaai-test.onrender.com";
 
+const isDev = process.env.NODE_ENV !== "production";
+
+// 'unsafe-eval' and plain-http/localhost sources are only needed by the Next dev
+// server (React Refresh, local backend); production builds never get them.
+const devOnly = (sources: string) => (isDev ? ` ${sources}` : "");
+
 const securityHeaders = [
   { key: "X-Frame-Options", value: "DENY" },
   { key: "X-Content-Type-Options", value: "nosniff" },
@@ -12,13 +18,18 @@ const securityHeaders = [
     key: "Content-Security-Policy",
     value: [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://accounts.google.com https://apis.google.com",
-      "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://api.fontshare.com",
-      "img-src 'self' data: https: blob: http: http://localhost:* http://127.0.0.1:*",
+      "base-uri 'self'",
+      "form-action 'self'",
+      "object-src 'none'",
+      `script-src 'self' 'unsafe-inline'${devOnly("'unsafe-eval'")} https://accounts.google.com https://apis.google.com`,
+      "style-src 'self' 'unsafe-inline' https://accounts.google.com/gsi/style https://fonts.googleapis.com https://api.fontshare.com",
+      `img-src 'self' data: https: blob:${devOnly("http: http://localhost:* http://127.0.0.1:*")}`,
       "font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com https://cdn.fontshare.com",
-      "connect-src 'self' https: wss: http://localhost:* ws://localhost:* https://apis.google.com https://api.fontshare.com",
+      `connect-src 'self' https: wss:${devOnly("http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*")}`,
+      "worker-src 'self' blob:",
       "frame-src 'self' https://accounts.google.com",
       "frame-ancestors 'none'",
+      ...(isDev ? [] : ["upgrade-insecure-requests"]),
     ].join("; "),
   },
   { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },

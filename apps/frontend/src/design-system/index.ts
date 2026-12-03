@@ -23,3 +23,5 @@ export { ActivityCard } from './ActivityCard';
 export { Avatar } from './Avatar';
 export { Tabs } from './Tabs';
 export { DatePicker } from './DatePicker';
+export { ConfirmProvider, useConfirm } from './ConfirmDialog';
+export { AiThinking } from './AiThinking';

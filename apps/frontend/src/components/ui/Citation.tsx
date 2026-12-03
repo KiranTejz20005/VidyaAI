@@ -108,7 +108,7 @@ export function CitationTrigger({
       type="button"
       onClick={() => setIsOpen(!isOpen)}
       aria-expanded={isOpen}
-      className={`inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.2 rounded-md bg-orange-50 hover:bg-orange-100/80 text-[#e05934] border border-orange-200/60 font-mono text-[11px] font-semibold transition-all hover:scale-105 active:scale-95 select-none cursor-pointer ${
+      className={`inline-flex items-center gap-1 mx-0.5 px-1.5 py-0.2 rounded-md bg-orange-50 hover:bg-orange-100/80 text-[#e05934] border border-orange-200/60 font-mono text-[11px] font-semibold transition hover:scale-105 active:scale-95 select-none cursor-pointer ${
         isOpen ? 'ring-2 ring-orange-400/40 bg-orange-100' : ''
       } ${className}`}
       title={primarySource?.title || 'View Citation'}
@@ -220,7 +220,7 @@ export function CitationItem({
         </div>
 
         {data.page && (
-          <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-[10px] font-mono font-medium text-neutral-600 border border-neutral-200/60">
+          <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-[11px] font-mono font-medium text-neutral-600 border border-neutral-200/60">
             p. {data.page}
           </span>
         )}
@@ -259,12 +259,12 @@ export function CitationItem({
             {copied ? (
               <>
                 <Check className="w-3 h-3 text-emerald-600" />
-                <span className="text-emerald-600 text-[10px]">Copied</span>
+                <span className="text-emerald-600 text-[11px]">Copied</span>
               </>
             ) : (
               <>
                 <Copy className="w-3 h-3" />
-                <span className="text-[10px]">Copy</span>
+                <span className="text-[11px]">Copy</span>
               </>
             )}
           </button>

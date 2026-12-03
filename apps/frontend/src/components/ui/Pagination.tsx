@@ -2,7 +2,7 @@
 
 import * as React from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { HiOutlineArrowLeft, HiOutlineArrowRight } from 'react-icons/hi2';
+import { ArrowLeft, ArrowRight } from 'lucide-react';
 
 export interface PaginationProps {
   totalPages?: number;
@@ -93,7 +93,7 @@ export function Pagination({
             : 'cursor-pointer'
             }`}
         >
-          <HiOutlineArrowLeft className="h-3 w-3" />
+          <ArrowLeft className="h-3 w-3" aria-hidden="true" />
         </motion.button>
 
         <div className="flex items-center px-1 text-xs font-semibold text-neutral-600 select-none">
@@ -145,7 +145,7 @@ export function Pagination({
             : 'cursor-pointer'
             }`}
         >
-          <HiOutlineArrowRight className="h-3 w-3" />
+          <ArrowRight className="h-3 w-3" aria-hidden="true" />
         </motion.button>
       </div>
     </div>

@@ -39,7 +39,7 @@ export function ChainOfThought({
   return (
     <ChainOfThoughtContext.Provider value={{ isExpanded, setIsExpanded }}>
       <div
-        className={`w-full rounded-2xl border border-neutral-200/90 bg-white shadow-xs overflow-hidden transition-all duration-300 ${className}`}
+        className={`w-full rounded-2xl border border-neutral-200/90 bg-white shadow-xs overflow-hidden transition duration-200 ${className}`}
       >
         {children}
       </div>
@@ -82,7 +82,7 @@ export function ChainOfThoughtTrigger({
               {children}
             </span>
             {isGenerating && (
-              <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 animate-pulse">
+              <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-orange-100 text-orange-800 animate-pulse">
                 <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
                 Live Reasoning
               </span>

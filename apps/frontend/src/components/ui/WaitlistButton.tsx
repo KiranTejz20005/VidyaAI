@@ -81,8 +81,7 @@ export function WaitlistButton({
         type="button"
         onClick={onClick}
         whileTap={{ scale: 0.96 }}
-        whileHover={{ scale: 1.02 }}
-        className="relative inline-flex items-center gap-2 rounded-full bg-[#e05934] hover:bg-[#c94a2a] px-6 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-orange-500/20 hover:shadow-orange-500/30 transition-all cursor-pointer"
+        className="relative inline-flex items-center gap-2 rounded-full bg-[#e05934] hover:bg-[#c94a2a] px-6 py-3 text-xs sm:text-sm font-bold text-white shadow-lg shadow-orange-500/20 hover:shadow-orange-500/30 transition cursor-pointer"
       >
         <Sparkles className="w-4 h-4 text-orange-200" />
         <span>{label}</span>

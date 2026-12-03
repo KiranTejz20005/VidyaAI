@@ -201,7 +201,7 @@ export function QuestionOption({
     <button
       type="button"
       onClick={handleToggle}
-      className={`w-full flex items-center justify-between p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all text-left cursor-pointer active:scale-99 ${
+      className={`w-full flex items-center justify-between p-3 rounded-xl border text-xs sm:text-sm font-medium transition text-left cursor-pointer active:scale-99 ${
         isSelected
           ? 'bg-orange-50/80 border-[#e05934] text-neutral-900 font-semibold shadow-2xs'
           : 'bg-neutral-50/50 border-neutral-200/80 text-neutral-700 hover:bg-neutral-100/70'
@@ -244,7 +244,7 @@ export function QuestionOther({
       <button
         type="button"
         onClick={() => setIsCustomActive((prev) => !prev)}
-        className={`w-full flex items-center justify-between p-3 rounded-xl border text-xs sm:text-sm font-medium transition-all text-left cursor-pointer ${
+        className={`w-full flex items-center justify-between p-3 rounded-xl border text-xs sm:text-sm font-medium transition text-left cursor-pointer ${
           isCustomActive
             ? 'bg-orange-50/80 border-[#e05934] text-neutral-900 font-semibold shadow-2xs'
             : 'bg-neutral-50/50 border-neutral-200/80 text-neutral-700 hover:bg-neutral-100/70'
@@ -401,7 +401,7 @@ export function QuestionsSubmit({
       type="button"
       onClick={handleSubmit}
       disabled={isDisabled}
-      className="ml-auto inline-flex items-center gap-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition-all hover:scale-102 active:scale-97 disabled:opacity-50 cursor-pointer"
+      className="ml-auto inline-flex items-center gap-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] px-4 py-2 text-xs sm:text-sm font-bold text-white shadow-xs transition hover:scale-102 active:scale-97 disabled:opacity-50 cursor-pointer"
     >
       <Send className="w-3.5 h-3.5" />
       <span>{label}</span>
