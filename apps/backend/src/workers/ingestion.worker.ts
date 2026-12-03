@@ -60,7 +60,7 @@ export function createIngestionWorker(): Worker<IngestionJobData> {
     } catch (error) {
       logger.error(`Error ingesting document ${filename}: ${error}`);
       if (data.documentId) {
-        await prisma.knowledgeDocument.update({ where: { id: data.documentId }, data: { status: 'FAILED' } }).catch(() => undefined);
+        await prisma.knowledgeDocument.update({ where: { id: data.documentId }, data: { status: 'FAILED' } }).catch((statusErr) => logger.error({ statusErr, documentId: data.documentId }, 'Failed to mark KnowledgeDocument FAILED'));
       }
       throw error;
     }

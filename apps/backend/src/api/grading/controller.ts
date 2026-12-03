@@ -14,14 +14,10 @@ import {
   NotFoundError as AccessNotFoundError,
 } from '../../security/assignment-access';
 import prisma from '../../config/prisma';
+import type { BulkEvaluateJobDto } from './dto';
 import { serializeGradingConfig, serializeSubmission, serializeEvaluation, serializeBulkEvaluateJob } from './serializers';
-import {
-  BULK_ASSESSMENT_STATUS_PREFIX,
-  getAssessmentQueue,
-  mapBulkStatusForDto,
-  parseBulkJobMeta,
-  serializeBulkJobMeta,
-} from '../../queues/assessment.queue';
+import { startBulkAssessmentRun } from '../../services/bulk-assessment.service';
+import { BULK_JOB_STATUS } from '../../queues/assessment.queue';
 
 /** Maps the access-layer errors onto API errors so they render as 403/404 instead of 500. */
 async function withAccessErrors<T>(promise: Promise<T>): Promise<T> {
@@ -264,6 +260,9 @@ export const overrideGrade = async (req: Request, res: Response): Promise<void> 
       overriddenBy: userId,
       overriddenAt: new Date(),
       overrideReason: reason,
+      // Legacy override path: bump the version so review-API optimistic locks see this write.
+      reviewStatus: 'PENDING_REVIEW',
+      version: { increment: 1 },
     },
   });
 
@@ -331,63 +330,20 @@ export const bulkEvaluate = async (req: Request, res: Response): Promise<void> =
     throw ApiError.badRequest('No submissions to evaluate');
   }
 
-  const submissionIds = submissions.map((s) => s.id);
-  const bulkMeta = {
-    total: submissionIds.length,
-    completed: 0,
-    failed: 0,
-    errors: [] as string[],
-  };
-
-  const job = await prisma.generationJob.create({
-    data: {
+  let started: { jobId: string; submissionCount: number };
+  try {
+    started = await startBulkAssessmentRun({
       assignmentId,
       organizationId: orgId,
-      status: `${BULK_ASSESSMENT_STATUS_PREFIX}queued`,
-      progress: 0,
-      progressVersion: 0,
-      stageIndex: 0,
-      error: serializeBulkJobMeta(bulkMeta),
-      startedAt: new Date(),
-    },
-  });
-
-  const bullmqJobId = `bulk-assessment-${job.id}`;
-  const queue = getAssessmentQueue();
-
-  try {
-    await queue.add(
-      'bulk-assessment-coordinator',
-      {
-        kind: 'coordinator',
-        jobRecordId: job.id,
-        assignmentId,
-        organizationId: orgId,
-        submissionIds,
-        force,
-      },
-      { jobId: bullmqJobId, attempts: 2 }
-    );
-  } catch (err) {
-    await prisma.generationJob.update({
-      where: { id: job.id },
-      data: {
-        status: `${BULK_ASSESSMENT_STATUS_PREFIX}failed`,
-        completedAt: new Date(),
-        error: serializeBulkJobMeta({
-          ...bulkMeta,
-          failed: bulkMeta.total,
-          errors: ['Failed to enqueue bulk evaluation job'],
-        }),
-      },
+      createdById: userId,
+      submissionIds: submissions.map((s) => s.id),
+      force,
     });
+  } catch (err) {
+    logger.error({ err, assignmentId }, '[grading:bulkEvaluate] failed to start bulk run');
     throw ApiError.internal('Failed to start bulk evaluation job');
   }
-
-  await prisma.generationJob.update({
-    where: { id: job.id },
-    data: { bullmqJobId },
-  });
+  const job = { id: started.jobId };
 
   await AuditService.logAuditEvent({
     userId,
@@ -401,27 +357,43 @@ export const bulkEvaluate = async (req: Request, res: Response): Promise<void> =
   sendAccepted(res, { jobId: job.id, submissionCount: submissions.length });
 };
 
+function mapBulkStatusForDto(status: string): BulkEvaluateJobDto['status'] {
+  switch (status) {
+    case BULK_JOB_STATUS.QUEUED:
+      return 'queued';
+    case BULK_JOB_STATUS.COMPLETED:
+      return 'completed';
+    case BULK_JOB_STATUS.FAILED:
+    case BULK_JOB_STATUS.CANCELLED:
+      return 'failed';
+    default:
+      return 'processing';
+  }
+}
+
 export const getBulkEvaluateJobStatus = async (req: Request, res: Response): Promise<void> => {
   const { jobId } = req.params;
 
-  const job = await prisma.generationJob.findFirst({
-    where: { id: jobId, assignment: { ...orgScope(req) } },
+  const job = await prisma.bulkAssessmentJob.findFirst({
+    where: { id: jobId, organizationId: requireRequestOrgId(req), assignment: { ...orgScope(req) } },
   });
 
-  if (!job || !job.status.startsWith(BULK_ASSESSMENT_STATUS_PREFIX)) {
+  if (!job) {
     throw ApiError.notFound('Bulk evaluation job not found');
   }
 
-  const meta = parseBulkJobMeta(job.error);
+  const errors: string[] = [];
+  if (job.status === BULK_JOB_STATUS.CANCELLED) errors.push('Bulk evaluation was cancelled');
+  if (job.error) errors.push(job.error);
   sendSuccess(res, {
     data: serializeBulkEvaluateJob({
       ...job,
       status: mapBulkStatusForDto(job.status),
       progress: job.progress ?? 0,
-      total: meta?.total ?? 0,
-      completed: meta?.completed ?? 0,
-      failed: meta?.failed ?? 0,
-      errors: meta?.errors.length ? meta.errors : undefined,
+      total: job.total,
+      completed: job.succeeded + job.awaitingReview,
+      failed: job.failed,
+      errors: errors.length ? errors : undefined,
     }),
   });
 };

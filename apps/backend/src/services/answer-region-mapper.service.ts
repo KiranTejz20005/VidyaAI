@@ -46,6 +46,12 @@ export interface ExpectedQuestion {
 export interface MappingResult {
   regions: AnswerRegionMap[];
   pages: SubmissionPageInfo[];
+  /** Expected descriptive questions for which no region was located (feeds review reason UNMAPPED_ANSWER). */
+  unmappedQuestions?: string[];
+  /** Page numbers whose layout-mapping call failed. */
+  failedPages?: number[];
+  /** True when the whole mapping step failed; regions are then empty by failure, not by absence. */
+  mappingFailed?: boolean;
 }
 
 const normaliseQuestionNumber = (value: unknown): string => {
@@ -71,7 +77,8 @@ function resolveSubmissionPath(filePath: string): string {
  */
 async function extractPageBuffers(
   filePath: string,
-  fileType: string
+  fileType: string,
+  writtenPageFiles?: string[],
 ): Promise<Array<{ pageNumber: number; buffer: Buffer; mimeType: string; relativeUrl?: string }>> {
   const resolved = resolveSubmissionPath(filePath);
   const ext = path.extname(resolved).toLowerCase();
@@ -90,7 +97,7 @@ async function extractPageBuffers(
   const embeddedImages = extractEmbeddedImagesFromPdfBuffer(buffer);
   if (embeddedImages.length > 0) {
     const pagesDir = path.resolve(process.cwd(), 'uploads', 'pages');
-    await fs.mkdir(pagesDir, { recursive: true }).catch(() => {});
+    await fs.mkdir(pagesDir, { recursive: true });
 
     const stem = path.basename(resolved, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
     const result: Array<{ pageNumber: number; buffer: Buffer; mimeType: string; relativeUrl: string }> = [];
@@ -100,7 +107,13 @@ async function extractPageBuffers(
       const img = embeddedImages[i];
       const pageFilename = `${stem}_p${pageNum}.jpg`;
       const pageDiskPath = path.join(pagesDir, pageFilename);
-      await fs.writeFile(pageDiskPath, img.buffer).catch(() => {});
+      try {
+        await fs.writeFile(pageDiskPath, img.buffer);
+        writtenPageFiles?.push(pageDiskPath);
+      } catch (writeErr) {
+        logger.warn({ writeErr, pageDiskPath }, 'Failed to persist extracted answer-sheet page image');
+        continue;
+      }
       result.push({
         pageNumber: pageNum,
         buffer: img.buffer,
@@ -130,8 +143,10 @@ export async function mapAnswerRegions(
     return { regions: [], pages: [] };
   }
 
+  // Page images written during this call; removed again if mapping throws so failed runs leave no orphans.
+  const writtenPageFiles: string[] = [];
   try {
-    const pageBuffers = await extractPageBuffers(filePath, fileType);
+    const pageBuffers = await extractPageBuffers(filePath, fileType, writtenPageFiles);
     const pages: SubmissionPageInfo[] = pageBuffers.map((p) => ({
       pageNumber: p.pageNumber,
       title: `Page ${p.pageNumber}`,
@@ -160,6 +175,7 @@ export async function mapAnswerRegions(
     const expectedNumbers = new Set(longQuestions.map((q) => normaliseQuestionNumber(q.number)));
 
     const allRegions: AnswerRegionMap[] = [];
+    const failedPages: number[] = [];
 
     for (const pageItem of pageBuffers) {
       // Only process image buffers through AI vision layout mapper
@@ -237,6 +253,7 @@ export async function mapAnswerRegions(
 
         allRegions.push(...validForPage);
       } catch (pageError) {
+        failedPages.push(pageItem.pageNumber);
         logger.warn({ pageError, page: pageItem.pageNumber }, 'AI layout mapping failed for page');
       }
     }
@@ -262,9 +279,18 @@ export async function mapAnswerRegions(
         return a.topPercent - b.topPercent;
       });
 
-    return { regions: finalRegions, pages };
+    const mappedNumbers = new Set(finalRegions.map((r) => normaliseQuestionNumber(r.questionNumber)));
+    const unmappedQuestions = longQuestions
+      .filter((q) => !mappedNumbers.has(normaliseQuestionNumber(q.number)))
+      .map((q) => q.number);
+    return { regions: finalRegions, pages, unmappedQuestions, failedPages };
   } catch (error) {
     logger.warn({ error, filePath }, 'Answer-sheet layout mapping failed; no estimated regions will be shown');
-    return { regions: [], pages: [] };
+    await Promise.all(
+      writtenPageFiles.map((f) =>
+        fs.unlink(f).catch((unlinkErr) => logger.warn({ unlinkErr, file: f }, 'Failed to remove orphaned page image')),
+      ),
+    );
+    return { regions: [], pages: [], unmappedQuestions: expectedQuestions.map((q) => q.number), mappingFailed: true };
   }
 }
