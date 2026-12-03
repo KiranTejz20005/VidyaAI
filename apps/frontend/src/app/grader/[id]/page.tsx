@@ -3,9 +3,10 @@
 import { useState, useEffect } from 'react';
 import { useParams, useRouter } from 'next/navigation';
 import {
-  Loader2, ArrowLeft, Check, AlertCircle, Award, MessageSquare, Edit, ShieldCheck
+  ArrowLeft, Check, Award, MessageSquare, Edit, ShieldCheck
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button, Input, LoadingState, ErrorState } from '@/design-system';
 import { getEvaluationResult, overrideGrade } from '@/services/grading.service';
 
 interface CriteriaGrade {
@@ -108,8 +109,8 @@ export default function GradeReviewPage() {
 
   if (loading) {
     return (
-      <div className="dashboard-view" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        <Loader2 className="animate-spin" size={32} color="var(--brand)" />
+      <div className="dashboard-view" style={{ padding: '20px var(--page-pad)' }}>
+        <LoadingState lines={8} />
       </div>
     );
   }
@@ -117,11 +118,10 @@ export default function GradeReviewPage() {
   if (!evaluation) {
     return (
       <div className="dashboard-view" style={{ padding: 40, textAlign: 'center' }}>
-        <AlertCircle size={40} color="var(--brand)" />
-        <h2 style={{ marginTop: 12 }}>Evaluation Not Found</h2>
-        <button className="btn btn-secondary" style={{ marginTop: 16 }} onClick={() => router.push('/grader')}>
+        <ErrorState message="Evaluation not found or could not be loaded." onRetry={loadData} />
+        <Button variant="secondary" onClick={() => router.push('/grader')}>
           Back to Dashboard
-        </button>
+        </Button>
       </div>
     );
   }
@@ -136,9 +136,9 @@ export default function GradeReviewPage() {
       {/* Header */}
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
-          <button onClick={() => router.push('/grader')} style={{ background: 'none', border: 'none', color: 'var(--text-secondary)', display: 'inline-flex', alignItems: 'center', gap: 6, cursor: 'pointer', fontWeight: 600, padding: 0 }}>
-            <ArrowLeft size={16} /> Back to Dashboard
-          </button>
+          <Button variant="ghost" size="sm" icon={<ArrowLeft size={16} />} onClick={() => router.push('/grader')} style={{ paddingLeft: 0 }}>
+            Back to Dashboard
+          </Button>
           <h1 className="page-title" style={{ marginTop: 12 }}>Review & Override Evaluation</h1>
         </div>
         {isOverridden && (
@@ -176,9 +176,9 @@ export default function GradeReviewPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                   <span style={{ fontWeight: 700, fontSize: 14 }}>{cg.name}</span>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                    <input
+                    <Input
                       type="number"
-                      className="input"
+                      aria-label={`Score for ${cg.name}`}
                       style={{ width: 60, height: 32, padding: '0 6px', textAlign: 'center', fontWeight: 700 }}
                       value={manualGrades[cg.criteriaId] ?? cg.score}
                       onChange={(e) => setManualGrades({ ...manualGrades, [cg.criteriaId]: Number(e.target.value) })}
@@ -233,9 +233,9 @@ export default function GradeReviewPage() {
             </div>
           </div>
 
-          <button className="btn btn-primary" onClick={handleSaveOverride} disabled={saving} style={{ width: '100%', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, height: 42, fontWeight: 600 }}>
-            {saving ? <Loader2 className="animate-spin" size={16} /> : <Check size={16} />} Save Grade Override
-          </button>
+          <Button variant="primary" onClick={handleSaveOverride} loading={saving} icon={<Check size={16} />} style={{ width: '100%', height: 42 }}>
+            Save Grade Override
+          </Button>
         </div>
       </div>
     </div>

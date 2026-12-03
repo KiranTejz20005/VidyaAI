@@ -101,7 +101,7 @@ export const ExtractionLoadingView: React.FC<ExtractionLoadingViewProps> = ({
               {onRetry && (
                 <button
                   onClick={onRetry}
-                  className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition-all cursor-pointer"
+                  className="px-4 py-2 bg-orange-600 hover:bg-orange-700 text-white rounded-xl text-xs font-bold flex items-center gap-2 shadow-sm transition cursor-pointer"
                 >
                   <RefreshCw className="w-4 h-4" />
                   <span>Retry Extraction</span>
@@ -110,7 +110,7 @@ export const ExtractionLoadingView: React.FC<ExtractionLoadingViewProps> = ({
               {onCancel && (
                 <button
                   onClick={onCancel}
-                  className="px-4 py-2 bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-700 rounded-xl text-xs font-semibold flex items-center gap-2 transition-all cursor-pointer"
+                  className="px-4 py-2 bg-white hover:bg-neutral-50 border border-neutral-300 text-neutral-700 rounded-xl text-xs font-semibold flex items-center gap-2 transition cursor-pointer"
                 >
                   <ArrowLeft className="w-4 h-4" />
                   <span>Back to Upload</span>
@@ -140,7 +140,7 @@ export const ExtractionLoadingView: React.FC<ExtractionLoadingViewProps> = ({
                     }`}
                   >
                     <div
-                      className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 text-[10px] ${
+                      className={`w-4 h-4 rounded-full flex items-center justify-center shrink-0 text-[11px] ${
                         isCompleted
                           ? 'bg-emerald-100 text-emerald-700'
                           : isCurrent
@@ -163,7 +163,7 @@ export const ExtractionLoadingView: React.FC<ExtractionLoadingViewProps> = ({
             {/* Progress bar */}
             <div className="w-full bg-neutral-200 h-1.5 rounded-full mt-4 overflow-hidden">
               <div
-                className="bg-gradient-to-r from-orange-400 to-orange-600 h-full rounded-full transition-all duration-300"
+                className="bg-gradient-to-r from-orange-400 to-orange-600 h-full rounded-full transition-[width,height] duration-300"
                 style={{
                   width: `${((currentStep + 1) / steps.length) * 100}%`,
                 }}

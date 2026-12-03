@@ -6,10 +6,11 @@ import { NativeSelect } from '@/components/ui/native-select';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  ClipboardCheck, Plus, Loader2,
+  ClipboardCheck, Plus,
   FileText, Upload, ChevronRight, User
 } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button, Input, EmptyState, LoadingState, useConfirm } from '@/design-system';
 import { apiClient } from '@/services/api.client';
 import {
   saveGradingConfig,
@@ -211,6 +212,7 @@ export default function GraderDashboard() {
   const [rubricDesc, setRubricDesc] = useState('');
   const [criteria, setCriteria] = useState([{ name: 'Accuracy', maxMarks: 10, description: 'Correct answer structure' }]);
   const [creatingRubric, setCreatingRubric] = useState(false);
+  const confirm = useConfirm();
 
   const loadInitialData = async () => {
     try {
@@ -644,7 +646,12 @@ export default function GraderDashboard() {
   };
 
   const handleDeleteRubric = async (id: string) => {
-    if (!confirm('Are you sure you want to delete this rubric?')) return;
+    const ok = await confirm({
+      title: 'Delete rubric',
+      message: 'Are you sure you want to delete this rubric?',
+      confirmLabel: 'Delete',
+    });
+    if (!ok) return;
     try {
       await deleteRubricApi(id);
       setRubrics(rubrics.filter(r => r.id !== id));
@@ -714,8 +721,8 @@ export default function GraderDashboard() {
 
   if (loading) {
     return (
-      <div className="dashboard-view" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100vh' }}>
-        <Loader2 className="animate-spin" size={32} color="var(--brand)" />
+      <div className="dashboard-view" style={{ width: '100%', maxWidth: 'var(--page-max-w)', margin: '0 auto' }}>
+        <LoadingState lines={6} />
       </div>
     );
   }
@@ -813,9 +820,9 @@ export default function GraderDashboard() {
               ) : <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1.8fr', gap: 24 }}>
                 {/* Configuration Panel */}
                 <div className="card" style={{ padding: 24, alignSelf: 'start' }}>
-                  <button className="btn btn-secondary btn-sm" style={{ marginBottom: 16 }} onClick={() => setSelectedAssignment(null)}>
+                  <Button variant="secondary" size="sm" style={{ marginBottom: 16 }} onClick={() => setSelectedAssignment(null)}>
                     Back to Assignments
-                  </button>
+                  </Button>
                   <h3 style={{ fontSize: 16, fontWeight: 700, marginBottom: 12 }}>Grading Configuration</h3>
                   <div className="input-group" style={{ marginBottom: 16 }}>
                     <label className="label">Evaluation Rubric</label>
@@ -848,9 +855,9 @@ export default function GraderDashboard() {
                     <input type="checkbox" checked={autoEvaluate} onChange={(e) => setAutoEvaluate(e.target.checked)} />
                     Automatically evaluate answer sheets after upload
                   </label>
-                  <button className="btn btn-primary" onClick={handleSaveConfig} disabled={savingConfig} style={{ width: '100%' }}>
+                  <Button variant="primary" onClick={handleSaveConfig} disabled={savingConfig} style={{ width: '100%' }}>
                     {savingConfig ? 'Saving...' : 'Save Configuration'}
-                  </button>
+                  </Button>
                 </div>
 
                 {/* Submissions Panel */}
@@ -864,12 +871,13 @@ export default function GraderDashboard() {
                   </div>
 
                   {submissionsLoading ? (
-                    <div style={{ display: 'flex', justifyContent: 'center', padding: 40 }}><Loader2 className="animate-spin" /></div>
+                    <LoadingState lines={4} />
                   ) : submissions.length === 0 ? (
-                    <div className="empty-state" style={{ padding: 40 }}>
-                      <FileText size={32} color="var(--text-muted)" />
-                      <p style={{ marginTop: 12, color: 'var(--text-secondary)' }}>No student submissions yet.</p>
-                    </div>
+                    <EmptyState
+                      icon={<FileText size={32} />}
+                      title="No student submissions yet"
+                      description="Upload answer sheets to start AI grading."
+                    />
                   ) : (
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                       {submissions.map((sub) => (
@@ -892,14 +900,14 @@ export default function GraderDashboard() {
                               {sub.status}
                             </span>
                             {sub.status === 'SUBMITTED' ? (
-                              <button className="btn btn-secondary btn-sm" onClick={() => handleEvaluateSubmission(sub.id)}>
+                              <Button variant="secondary" size="sm" onClick={() => handleEvaluateSubmission(sub.id)}>
                                 Grade with AI
-                              </button>
+                              </Button>
                             ) : (
                               <div style={{ display: 'flex', gap: 8 }}>
-                                <button className="btn btn-secondary btn-sm" onClick={() => handleEvaluateSubmission(sub.id)}>
+                                <Button variant="secondary" size="sm" onClick={() => handleEvaluateSubmission(sub.id)}>
                                   Regrade
-                                </button>
+                                </Button>
                                 <Link href={`/grader/${sub.id}`} className="btn btn-primary btn-sm">
                                   Review Grade
                                 </Link>
@@ -914,6 +922,13 @@ export default function GraderDashboard() {
               </div>
             ) : (
               // List of all assignments
+              assignments.length === 0 ? (
+                <EmptyState
+                  icon={<ClipboardCheck size={32} />}
+                  title="No assignments to grade"
+                  description="Assignments you create will appear here for grading configuration."
+                />
+              ) : (
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
                 {assignments.map((assign) => (
                   <div key={assign.id} className="card" style={{ padding: 20, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', height: 160, cursor: 'pointer' }} onClick={() => handleOpenConfig(assign)}>
@@ -930,6 +945,7 @@ export default function GraderDashboard() {
                   </div>
                 ))}
               </div>
+              )
             )}
           </motion.div>
         ) : (
@@ -940,7 +956,7 @@ export default function GraderDashboard() {
                 <h3 style={{ fontSize: 16, fontWeight: 800, marginBottom: 16 }}>Create Evaluation Rubric</h3>
                 <div className="input-group" style={{ marginBottom: 14 }}>
                   <label className="label">Rubric Title</label>
-                  <input type="text" className="input" placeholder="e.g. Essay Writing Rubric" value={rubricTitle} onChange={(e) => setRubricTitle(e.target.value)} />
+                  <Input type="text" aria-label="Rubric Title" placeholder="e.g. Essay Writing Rubric" value={rubricTitle} onChange={(e) => setRubricTitle(e.target.value)} />
                 </div>
                 <div className="input-group" style={{ marginBottom: 20 }}>
                   <label className="label">Description</label>
@@ -951,46 +967,54 @@ export default function GraderDashboard() {
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 12, marginBottom: 20 }}>
                   {criteria.map((c, i) => (
                     <div key={i} style={{ display: 'grid', gridTemplateColumns: '2fr 1fr 3fr', gap: 12, alignItems: 'start' }}>
-                      <input type="text" className="input" placeholder="Criterion Name" value={c.name} onChange={(e) => {
+                      <Input type="text" aria-label="Criterion Name" placeholder="Criterion Name" value={c.name} onChange={(e) => {
                         const newCriteria = [...criteria];
                         newCriteria[i].name = e.target.value;
                         setCriteria(newCriteria);
                       }} />
-                      <input type="number" className="input" placeholder="Max Marks" value={c.maxMarks} onChange={(e) => {
+                      <Input type="number" aria-label="Max Marks" placeholder="Max Marks" value={c.maxMarks} onChange={(e) => {
                         const newCriteria = [...criteria];
                         newCriteria[i].maxMarks = Number(e.target.value);
                         setCriteria(newCriteria);
                       }} />
-                      <input type="text" className="input" placeholder="Description of expectations" value={c.description} onChange={(e) => {
+                      <Input type="text" aria-label="Criterion description" placeholder="Description of expectations" value={c.description} onChange={(e) => {
                         const newCriteria = [...criteria];
                         newCriteria[i].description = e.target.value;
                         setCriteria(newCriteria);
                       }} />
                     </div>
                   ))}
-                  <button className="btn btn-secondary btn-sm" onClick={handleAddCriterion} style={{ alignSelf: 'start' }}>
+                  <Button variant="secondary" size="sm" onClick={handleAddCriterion} style={{ alignSelf: 'start' }}>
                     + Add Criterion
-                  </button>
+                  </Button>
                 </div>
 
                 <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
-                  <button className="btn btn-secondary" onClick={() => setShowCreateRubric(false)}>Cancel</button>
-                  <button className="btn btn-primary" onClick={handleCreateRubric} disabled={creatingRubric}>
+                  <Button variant="secondary" onClick={() => setShowCreateRubric(false)}>Cancel</Button>
+                  <Button variant="primary" onClick={handleCreateRubric} disabled={creatingRubric}>
                     {creatingRubric ? 'Creating...' : 'Create Rubric'}
-                  </button>
+                  </Button>
                 </div>
               </div>
             ) : (
               <div>
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: 20 }}>
-                  <button className="btn btn-dark" style={{ display: 'flex', alignItems: 'center', gap: 6 }} onClick={() => setShowCreateRubric(true)}>
-                    <Plus size={15} /> Create Rubric
-                  </button>
+                  <Button variant="primary" icon={<Plus size={15} />} onClick={() => setShowCreateRubric(true)}>
+                    Create Rubric
+                  </Button>
                 </div>
+                {rubrics.length === 0 ? (
+                  <EmptyState
+                    title="No rubrics yet"
+                    description="Create a rubric to define criteria for AI evaluation."
+                    action={() => setShowCreateRubric(true)}
+                    actionLabel="Create Rubric"
+                  />
+                ) : (
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: 16 }}>
                   {rubrics.map((r) => (
                     <div key={r.id} className="card" style={{ padding: 20, position: 'relative' }}>
-                      <button onClick={() => handleDeleteRubric(r.id)} style={{ position: 'absolute', top: 12, right: 12, background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer', padding: 4 }}>
+                      <button type="button" aria-label={`Delete rubric ${r.title}`} className="ds-focus" onClick={() => handleDeleteRubric(r.id)} style={{ position: 'absolute', top: 12, right: 12, background: 'none', border: 'none', color: 'var(--status-failed)', cursor: 'pointer', padding: 4 }}>
                         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg>
                       </button>
                       <h3 style={{ fontSize: 15, fontWeight: 800, paddingRight: 20 }}>{r.title}</h3>
@@ -1005,6 +1029,7 @@ export default function GraderDashboard() {
                     </div>
                   ))}
                 </div>
+                )}
               </div>
             )}
           </motion.div>

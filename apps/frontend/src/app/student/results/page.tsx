@@ -46,7 +46,7 @@ function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: s
           <span
             key={i}
             style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition-all duration-300 opacity-80 hover:opacity-100"
+            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
           />
         );
       })}
@@ -163,7 +163,7 @@ export default function StudentResultsDashboard() {
       {/* ── 2. Top Stats Grid (4 Cards matching Admin Layout) ── */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
         {/* Card 1: Cumulative GPA */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Cumulative GPA
@@ -193,7 +193,7 @@ export default function StudentResultsDashboard() {
         </article>
 
         {/* Card 2: Highest Score */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Highest Score
@@ -216,7 +216,7 @@ export default function StudentResultsDashboard() {
         </article>
 
         {/* Card 3: Evaluated Submissions */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Graded Submissions
@@ -239,7 +239,7 @@ export default function StudentResultsDashboard() {
         </article>
 
         {/* Card 4: Honors Standing */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition-all hover:shadow-sm">
+        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
           <div className="flex items-start justify-between gap-3">
             <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
               Honors Standing
@@ -274,10 +274,10 @@ export default function StudentResultsDashboard() {
               <div className="flex items-end justify-between gap-3 h-48 px-2 pt-6 pb-2 border-b border-neutral-100">
                 {chartData.map((d, i) => (
                   <div key={i} className="flex-1 flex flex-col items-center gap-2">
-                    <span className="text-[10px] font-bold text-neutral-600">{d.score}%</span>
+                    <span className="text-[11px] font-bold text-neutral-600">{d.score}%</span>
                     <div className="w-full bg-neutral-100 rounded-t-lg overflow-hidden h-32 flex items-end">
                       <div
-                        className="w-full bg-neutral-900 rounded-t-lg transition-all duration-500"
+                        className="w-full bg-neutral-900 rounded-t-lg transition-[width,height] duration-300"
                         style={{ height: `${Math.max(15, d.score)}%` }}
                       />
                     </div>
@@ -314,7 +314,7 @@ export default function StudentResultsDashboard() {
                 <div
                   key={r.id}
                   onClick={() => router.push(`/student/results?id=${r.id}`)}
-                  className="flex items-center justify-between p-4 rounded-xl border border-neutral-100 hover:border-neutral-200 bg-neutral-50/40 hover:bg-white transition-all cursor-pointer group shadow-2xs"
+                  className="flex items-center justify-between p-4 rounded-xl border border-neutral-100 hover:border-neutral-200 bg-neutral-50/40 hover:bg-white transition cursor-pointer group shadow-2xs"
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
                     <div className="w-10 h-10 rounded-xl bg-white border border-neutral-200 flex items-center justify-center shrink-0">

@@ -74,12 +74,14 @@ export interface GradeOverrideData {
 export interface BulkEvaluateJob {
   jobId: string;
   assignmentId: string;
-  status: 'queued' | 'processing' | 'completed' | 'failed';
+  status: 'queued' | 'processing' | 'completed' | 'failed' | 'cancelling' | 'cancelled';
   progress: number;
   total: number;
   completed: number;
   failed: number;
   errors?: string[];
+  /** Low-confidence / failure reason codes aggregated by the pipeline, when provided. */
+  reasonCounts?: Record<string, number>;
   createdAt: string;
   completedAt?: string;
 }

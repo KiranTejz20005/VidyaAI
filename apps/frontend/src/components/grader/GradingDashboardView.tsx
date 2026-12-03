@@ -235,7 +235,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="hidden sm:inline">OCR Paper Details</span>
             <span className="sm:hidden">OCR</span>
             {assessment.ocrResult && (
-              <span className="px-1.5 py-0.2 bg-orange-200/80 text-orange-900 rounded text-[10px] font-mono shrink-0">
+              <span className="px-1.5 py-0.2 bg-orange-200/80 text-orange-900 rounded text-[11px] font-mono shrink-0">
                 {assessment.ocrResult.extractedQuestions.length} Qs
               </span>
             )}
@@ -257,7 +257,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             id="btn-view-grading-summary"
             type="button"
             onClick={handleOpenReport}
-            className="px-3.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-xs transition-all cursor-pointer shrink-0 whitespace-nowrap"
+            className="px-3.5 py-1.5 bg-neutral-900 hover:bg-neutral-800 text-white rounded-xl text-xs font-semibold flex items-center gap-1.5 shadow-xs transition cursor-pointer shrink-0 whitespace-nowrap"
           >
             <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
             <span className="hidden sm:inline">Grading Report</span>
@@ -394,7 +394,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     id={`question-card-${q.id}`}
                     ref={isSelected ? selectedCardRef : null}
                     onClick={() => handleSelectQuestion(q.id)}
-                    className={`rounded-2xl transition-all duration-200 cursor-pointer overflow-hidden ${
+                    className={`rounded-2xl transition duration-200 cursor-pointer overflow-hidden ${
                       isSelected
                         ? 'border-2 border-orange-500 bg-white shadow-sm ring-2 ring-orange-500/10'
                         : 'border border-neutral-200/90 bg-white hover:border-neutral-300 hover:bg-neutral-50/40 shadow-2xs'
@@ -413,7 +413,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 : 'bg-neutral-800 text-white'
                             }`}
                           >
-                            <span className="text-[10px] leading-tight opacity-90">{q.mainNumber}</span>
+                            <span className="text-[11px] leading-tight opacity-90">{q.mainNumber}</span>
                             <span className="text-xs leading-tight font-extrabold">{q.subPart}.</span>
                           </div>
                         ) : (
@@ -443,7 +443,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                         <div className="flex flex-wrap items-center gap-1.5 mt-1.5">
                           {/* Multi-page answer tag */}
                           {spansMulti && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-indigo-100 text-indigo-800 border border-indigo-200">
                               <Layers className="w-2.5 h-2.5" />
                               <span>Multi-Page Answer</span>
                             </span>
@@ -451,14 +451,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                           {/* Out of order tag */}
                           {q.isOutOfOrder && (
-                            <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
+                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
                               Attempted Out of Order
                             </span>
                           )}
 
                           {/* Section tag */}
                           {q.section && (
-                            <span className="text-[10px] text-neutral-500 bg-neutral-100 px-1.5 py-0.5 rounded">
+                            <span className="text-[11px] text-neutral-500 bg-neutral-100 px-1.5 py-0.5 rounded">
                               {q.section}
                             </span>
                           )}
@@ -508,7 +508,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                 <span>Reason</span>
                               </span>
                               <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${
+                                className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
                                   q.status === 'answered'
                                     ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                                     : q.status === 'partial'
@@ -583,7 +583,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
                           {q.studentAnswerText && (
                             <div className="mt-1 pt-2 border-t border-neutral-100">
-                              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                              <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
                                 Detected Student Answer:
                               </span>
                               <p className="text-xs text-neutral-700 leading-relaxed mt-1 font-sans">
@@ -595,13 +595,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           {/* Key concepts */}
                           {q.keyConcepts && q.keyConcepts.length > 0 && (
                             <div className="flex flex-wrap gap-1.5 mt-1 pt-2 border-t border-neutral-100">
-                              <span className="text-[10px] font-bold text-neutral-400 uppercase tracking-wider">
+                              <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
                                 Key Terms:
                               </span>
                               {q.keyConcepts.map((kc, idx) => (
                                 <span
                                   key={idx}
-                                  className="px-2 py-0.5 bg-neutral-100 text-neutral-700 rounded-md text-[10px] font-medium"
+                                  className="px-2 py-0.5 bg-neutral-100 text-neutral-700 rounded-md text-[11px] font-medium"
                                 >
                                   {kc}
                                 </span>

@@ -34,6 +34,8 @@ import { DataTable } from '@/design-system/DataTable';
 import { LoadingState } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
 import { EmptyState } from '@/design-system/EmptyState';
+import { BulkJobPanel } from './review/BulkJobPanel';
+import { cancelBulkJob, retryBulkJob } from '@/services/grading-review.service';
 
 export interface BulkReviewRow {
   id: string;
@@ -197,6 +199,7 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
   const [bulkJob, setBulkJob] = useState<BulkEvaluateJob | null>(null);
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkGradeError, setBulkGradeError] = useState<string | null>(null);
+  const [jobActionBusy, setJobActionBusy] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const clearPoll = useCallback(() => {
@@ -227,7 +230,8 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
         try {
           const status = await getBulkEvaluateJobStatus(jobId);
           setBulkJob(status);
-          const terminal = status.status === 'completed' || status.status === 'failed';
+          const terminal =
+            status.status === 'completed' || status.status === 'failed' || status.status === 'cancelled';
           if (terminal) {
             clearPoll();
             setBulkRunning(false);
@@ -235,6 +239,8 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
             await fetchSubmissions();
             if (status.status === 'completed') {
               toast.success(`Bulk grading complete (${status.completed}/${status.total})`);
+            } else if (status.status === 'cancelled') {
+              toast('Bulk grading cancelled');
             } else {
               setBulkGradeError('Bulk grading finished with errors.');
               toast.error('Bulk grading finished with errors. Use Retry if needed.');
@@ -277,6 +283,34 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
       const errorText = message || 'Bulk grading failed';
       setBulkGradeError(errorText);
       toast.error(`${errorText}. Use Retry to try again.`, { id: 'bulk-review-grade' });
+    }
+  };
+
+  const handleCancelJob = async () => {
+    if (!bulkJob) return;
+    setJobActionBusy(true);
+    try {
+      setBulkJob(await cancelBulkJob(bulkJob.jobId));
+      toast.success('Cancellation requested');
+    } catch {
+      toast.error('Could not cancel the job');
+    } finally {
+      setJobActionBusy(false);
+    }
+  };
+
+  const handleRetryJob = async () => {
+    if (!bulkJob) return;
+    setJobActionBusy(true);
+    try {
+      const { jobId } = await retryBulkJob(bulkJob.jobId);
+      setBulkRunning(true);
+      setBulkGradeError(null);
+      startJobPolling(jobId);
+    } catch {
+      toast.error('Could not retry the job');
+    } finally {
+      setJobActionBusy(false);
     }
   };
 
@@ -428,6 +462,13 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
             Refresh
           </Button>
           <Button
+            variant="primary"
+            size="sm"
+            onClick={() => router.push(`/teacher/assessments/${assignmentId}/review`)}
+          >
+            Review queue
+          </Button>
+          <Button
             variant="outline"
             size="sm"
             onClick={() => router.push(`/teacher/assessments/${assignmentId}/submissions`)}
@@ -463,47 +504,8 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
         </div>
       </div>
 
-      {bulkJob && (bulkJob.status === 'queued' || bulkJob.status === 'processing') && (
-        <Card
-          data-testid="bulk-job-status"
-          style={{
-            borderColor: 'var(--border-strong)',
-            background: 'var(--bg-muted)',
-          }}
-        >
-          <div
-            style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}
-            role="status"
-            aria-live="polite"
-          >
-            <Loader2 size={18} className="animate-spin" aria-hidden />
-            <div style={{ flex: 1, minWidth: 200 }}>
-              <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>Bulk grading in progress</div>
-              <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 4 }}>
-                {bulkJob.completed} of {bulkJob.total} completed
-                {bulkJob.failed > 0 ? ` · ${bulkJob.failed} failed` : ''}
-              </div>
-              <div
-                style={{
-                  marginTop: 8,
-                  height: 6,
-                  borderRadius: 4,
-                  background: 'var(--border)',
-                  overflow: 'hidden',
-                }}
-              >
-                <div
-                  style={{
-                    height: '100%',
-                    width: `${bulkJob.total > 0 ? Math.round((bulkJob.completed / bulkJob.total) * 100) : bulkJob.progress}%`,
-                    background: 'var(--brand)',
-                    transition: 'width 0.3s',
-                  }}
-                />
-              </div>
-            </div>
-          </div>
-        </Card>
+      {bulkJob && (
+        <BulkJobPanel job={bulkJob} busy={jobActionBusy} onCancel={() => void handleCancelJob()} onRetry={() => void handleRetryJob()} />
       )}
 
       <div

@@ -158,7 +158,7 @@ export const HandwrittenSheetRenderer: React.FC<HandwrittenSheetRendererProps> =
           e.stopPropagation();
           onSelectQuestion(questionId);
         }}
-        className={`relative my-4 p-3.5 rounded-2xl transition-all duration-200 cursor-pointer select-text ${
+        className={`relative my-4 p-3.5 rounded-2xl transition duration-200 cursor-pointer select-text ${
           highlightEnabled
             ? isSelected
               ? 'border-2 border-emerald-500 bg-emerald-500/10 shadow-lg ring-4 ring-emerald-500/20 animate-box-glow z-10'
@@ -194,7 +194,7 @@ export const HandwrittenSheetRenderer: React.FC<HandwrittenSheetRendererProps> =
             {isSelected && <Sparkles className="w-3 h-3 text-amber-300 shrink-0" />}
             <span>{badgeLabel}</span>
             {marksAwarded !== undefined && maxMarks !== undefined && (
-              <span className="bg-white/20 text-white px-1 py-0.2 rounded text-[10px] font-mono">
+              <span className="bg-white/20 text-white px-1 py-0.2 rounded text-[11px] font-mono">
                 {marksAwarded}/{maxMarks}
               </span>
             )}
@@ -235,7 +235,7 @@ export const HandwrittenSheetRenderer: React.FC<HandwrittenSheetRendererProps> =
                 <button
                   key={p}
                   onClick={() => onNavigatePage(p)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition cursor-pointer ${
                     currentPage === p
                       ? 'bg-white text-indigo-950 shadow-xs ring-1 ring-indigo-300'
                       : 'bg-indigo-800 text-indigo-200 hover:bg-indigo-700 hover:text-white'
@@ -272,7 +272,7 @@ export const HandwrittenSheetRenderer: React.FC<HandwrittenSheetRendererProps> =
           </div>
           <div className="flex items-center gap-3">
             <span><strong>Subject:</strong> {assessment.subject || 'Assessment'}</span>
-            <span className="font-bold text-neutral-900 bg-neutral-200/80 px-2 py-0.5 rounded text-[10px]">
+            <span className="font-bold text-neutral-900 bg-neutral-200/80 px-2 py-0.5 rounded text-[11px]">
               Page {currentPage} of {Math.max(assessment.pages.length, 1)}
             </span>
           </div>
@@ -372,22 +372,22 @@ export const HandwrittenSheetRenderer: React.FC<HandwrittenSheetRendererProps> =
                       width: `${Math.max(2, Math.min(100 - region.leftPercent, region.widthPercent))}%`,
                       height: `${Math.max(1.2, Math.min(100 - region.topPercent, region.heightPercent))}%`,
                     }}
-                    className={`absolute rounded-lg transition-all cursor-pointer ${statusClasses}`}
+                    className={`absolute rounded-lg transition cursor-pointer ${statusClasses}`}
                   >
                     {/* Floating Top-Left Badge with Question & Prominent Marks */}
                     <div
-                      className={`absolute -top-3.5 left-2 px-2.5 py-0.5 rounded-md text-[10px] font-extrabold uppercase tracking-wide flex items-center gap-1.5 shadow-md font-sans pointer-events-none z-30 ${badgeClasses}`}
+                      className={`absolute -top-3.5 left-2 px-2.5 py-0.5 rounded-md text-[11px] font-extrabold uppercase tracking-wide flex items-center gap-1.5 shadow-md font-sans pointer-events-none z-30 ${badgeClasses}`}
                     >
                       <span>Answer {q.number || `Q${q.mainNumber}`}</span>
                       {isContinuation && <span className="opacity-90 font-medium">(Cont.)</span>}
-                      <span className="bg-white/25 text-white px-1.5 py-0.2 rounded text-[10px] font-bold font-mono tracking-tight">
+                      <span className="bg-white/25 text-white px-1.5 py-0.2 rounded text-[11px] font-bold font-mono tracking-tight">
                         {q.marksAwarded !== undefined ? `${q.marksAwarded} / ${q.maxMarks} Marks` : `${q.maxMarks} Marks`}
                       </span>
                     </div>
 
                     {/* Top-Right Score Tag */}
                     <div
-                      className={`absolute -top-3 right-2 px-2 py-0.5 rounded text-[9px] font-bold shadow-xs font-sans pointer-events-none z-30 ${
+                      className={`absolute -top-3 right-2 px-2 py-0.5 rounded text-[10px] font-bold shadow-xs font-sans pointer-events-none z-30 ${
                         q.status === 'answered'
                           ? 'bg-emerald-700 text-white'
                           : q.status === 'partial'
