@@ -212,6 +212,8 @@ model User {
   groups              Group[]                @relation("GroupFaculty")
   notifications       Notification[]
   createdInvitations  Invitation[]           @relation("CreatedInvitations")
+  aiFeedback          AiFeedback[]           @relation("UserAiFeedback")
+  resourceReviews     ResourceReview[]       @relation("UserResourceReviews")
   taughtSections      Section[]              @relation("TeacherSections")
   enrollments         Enrollment[]           @relation("StudentEnrollments")
   createdAssignments  Assignment[]           @relation("AssignmentCreator")
@@ -1000,6 +1002,9 @@ model StudentSubmission {
   evaluations       SubmissionEvaluation[]
   answerSheetPages  AnswerSheetPage[]
   extractedAnswers  ExtractedAnswer[]
+  /// Reason codes set by the bulk pipeline (LOW_OCR_CONFIDENCE, UNMAPPED_ANSWER, ...). Empty = no flags.
+  reviewReasons     String[]               @default([])
+  reviewFlaggedAt   DateTime?
   createdAt         DateTime               @default(now())
   updatedAt         DateTime               @updatedAt
 
@@ -1024,9 +1029,24 @@ model SubmissionEvaluation {
   teacherFeedback String?           @db.Text
   overriddenBy    String?
   overriddenAt    DateTime?
+  // Review workflow: the original AI output is immutable; teacher edits live in score/criteriaGrades.
+  aiScore          Float?
+  aiCriteriaGrades Json?
+  aiConfidence     Float?
+  flaggedReasons   Json?
+  aiEvaluatedAt    DateTime             @default(now())
+  reviewStatus     String               @default("PENDING_REVIEW") // PENDING_REVIEW | APPROVED | PUBLISHED
+  version          Int                  @default(1)
+  reviewedBy       String?
+  reviewedAt       DateTime?
+  publishedAt      DateTime?
+  publishedBy      String?
   createdAt       DateTime             @default(now())
   updatedAt       DateTime             @updatedAt
   revisions       EvaluationRevision[]
+
+  @@index([reviewStatus])
+  @@index([publishedAt])
 }
 
 // â”€â”€ Collections â”€â”€
@@ -1579,6 +1599,24 @@ model RagEvaluationBenchmark {
   createdAt DateTime @default(now())
 }
 
+// Low-rated tutor answers frozen as regression cases (one per AiFeedback row).
+model FeedbackRegressionCase {
+  id             String   @id @default(uuid())
+  feedbackId     String   @unique
+  organizationId String?
+  messageId      String
+  sessionId      String?
+  question       String   @db.Text
+  answer         String   @db.Text
+  context        Json?
+  failureReason  String?  @db.Text
+  tags           String[]
+  createdAt      DateTime @default(now())
+
+  @@index([organizationId])
+  @@index([messageId])
+}
+
 // â”€â”€ AI Tutor â”€â”€
 
 model TutorSession {
@@ -1653,6 +1691,32 @@ model Course {
   @@unique([code, organizationId])
   @@index([departmentId])
   @@index([organizationId])
+}
+
+/// Thumbs up/down (+ tags and a comment) a user leaves on AI output. One row per user per target; resubmitting updates it.
+model AiFeedback {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation("UserAiFeedback", fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String?
+  targetType     String
+  targetId       String
+  rating         String
+  tags           String[]
+  comment        String?
+  promptTemplateId String?
+  promptVersionId  String?
+  model            String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, targetType, targetId])
+  @@index([targetType, targetId])
+  @@index([organizationId])
+  @@index([promptTemplateId])
+  @@index([promptVersionId])
+  @@index([model])
+  @@index([organizationId, rating, createdAt])
 }
 
 model CourseSyllabusUnit {
@@ -1877,10 +1941,29 @@ model LibraryResource {
   uploadedBy     User         @relation(fields: [uploadedById], references: [id])
   organizationId String
   organization   Organization @relation(fields: [organizationId], references: [id])
+  reviews        ResourceReview[]
   createdAt      DateTime     @default(now())
   updatedAt      DateTime     @updatedAt
 
   @@index([uploadedById])
+  @@index([organizationId])
+}
+
+/// A colleague's 1-5 rating (with quick tags and an optional note) on a library resource. One per user per resource.
+model ResourceReview {
+  id             String          @id @default(uuid())
+  resourceId     String
+  resource       LibraryResource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  userId         String
+  user           User            @relation("UserResourceReviews", fields: [userId], references: [id], onDelete: Cascade)
+  organizationId String
+  rating         Int
+  tags           String[]
+  text           String?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
+
+  @@unique([resourceId, userId])
   @@index([organizationId])
 }
 
@@ -2023,6 +2106,9 @@ model EvaluationRevision {
   actorId      String
   actor        User                 @relation("EvaluationRevisions", fields: [actorId], references: [id], onDelete: Cascade)
   reason       String?              @db.Text
+  kind         String               @default("OVERRIDE") // OVERRIDE | APPROVE | PUBLISH
+  fromVersion  Int?
+  toVersion    Int?
   createdAt    DateTime             @default(now())
 
   @@index([evaluationId])
@@ -2043,14 +2129,44 @@ model BulkAssessmentJob {
   awaitingReview  Int
   progress        Float
   cancelRequested Boolean      @default(false)
+  cancelled       Int          @default(0)
+  force           Boolean      @default(false)
+  bullmqJobId     String?
+  startedAt       DateTime?
+  completedAt     DateTime?
   error           String?      @db.Text
   createdById     String
   createdBy       User         @relation("BulkAssessmentJobCreator", fields: [createdById], references: [id], onDelete: Cascade)
   createdAt       DateTime     @default(now())
   updatedAt       DateTime     @updatedAt
+  items           BulkAssessmentItem[]
 
   @@index([assignmentId])
   @@index([organizationId])
   @@index([status])
   @@index([createdById])
+}
+
+/// Per-submission state of one bulk run. Unique (jobId, submissionId) keeps fan-out idempotent.
+model BulkAssessmentItem {
+  id            String            @id @default(uuid())
+  jobId         String
+  job           BulkAssessmentJob @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  submissionId  String
+  /// QUEUED | RUNNING | SUCCEEDED | NEEDS_REVIEW | FAILED | CANCELLED
+  status        String            @default("QUEUED")
+  /// Bumped by each manual retry; part of the idempotent evaluation key.
+  runNo         Int               @default(0)
+  attempts      Int               @default(0)
+  evaluationKey String?
+  reasonCodes   String[]          @default([])
+  error         String?           @db.Text
+  startedAt     DateTime?
+  finishedAt    DateTime?
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+
+  @@unique([jobId, submissionId])
+  @@index([jobId, status])
+  @@index([submissionId])
 }
