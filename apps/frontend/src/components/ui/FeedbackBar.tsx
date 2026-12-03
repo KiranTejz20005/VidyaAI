@@ -1,9 +1,10 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { ThumbsUp, ThumbsDown, X, Check, Send } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { useAiFeedback, type FeedbackTargetType } from '@/hooks/useAiFeedback';
 
 export interface FeedbackBarProps {
   children?: React.ReactNode;
@@ -29,13 +30,41 @@ export function FeedbackBar({
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [isSubmitted, setIsSubmitted] = useState(false);
 
+  const feedback = useAiFeedback(targetType as FeedbackTargetType, targetId);
+
+  // An answer given earlier (this session or a previous one) is shown as recorded rather than asked again.
+  useEffect(() => {
+    if (!feedback.stored) return;
+    setRating(feedback.stored.rating === 'POSITIVE' ? 'positive' : 'negative');
+    setIsSubmitted(true);
+  }, [feedback.stored]);
+
   if (isDismissed) return null;
 
-  const handleVote = (selectedRating: 'positive' | 'negative') => {
+  const persist = async (details: {
+    rating: 'positive' | 'negative';
+    comment?: string;
+    tags?: string[];
+  }): Promise<boolean> => {
+    const saved = await feedback.submit({
+      rating: details.rating === 'positive' ? 'POSITIVE' : 'NEGATIVE',
+      tags: details.tags,
+      comment: details.comment,
+    });
+    // Without a target id there is nothing to attach feedback to; the callback still fires for the caller.
+    if (!saved && feedback.canSubmit) {
+      toast.error("Couldn't save your feedback. Please try again.");
+      return false;
+    }
+    onFeedbackSubmit?.(details);
+    return true;
+  };
+
+  const handleVote = async (selectedRating: 'positive' | 'negative') => {
     setRating(selectedRating);
     if (!showCommentOption) {
+      if (!(await persist({ rating: selectedRating }))) return;
       setIsSubmitted(true);
-      onFeedbackSubmit?.({ rating: selectedRating });
       toast.success('Thank you for your feedback!');
       setTimeout(() => setIsDismissed(true), 2500);
     } else {
@@ -43,15 +72,16 @@ export function FeedbackBar({
     }
   };
 
-  const handleSubmitDetails = () => {
+  const handleSubmitDetails = async () => {
     if (!rating) return;
-    setIsSubmitted(true);
-    setShowCommentBox(false);
-    onFeedbackSubmit?.({
+    const saved = await persist({
       rating,
       comment: comment.trim() || undefined,
       tags: selectedTags.length > 0 ? selectedTags : undefined,
     });
+    if (!saved) return;
+    setIsSubmitted(true);
+    setShowCommentBox(false);
     toast.success('Thank you for helping improve VidyaAI!');
     setTimeout(() => setIsDismissed(true), 2500);
   };
@@ -81,7 +111,7 @@ export function FeedbackBar({
               <button
                 type="button"
                 onClick={() => handleVote('positive')}
-                className={`p-1.5 rounded-full transition-all hover:bg-neutral-100 active:scale-95 cursor-pointer ${
+                className={`p-1.5 rounded-full transition hover:bg-neutral-100 active:scale-95 cursor-pointer ${
                   rating === 'positive' ? 'bg-emerald-50 text-emerald-600 ring-1 ring-emerald-200' : 'text-neutral-500 hover:text-neutral-900'
                 }`}
                 title="Good response"
@@ -93,7 +123,7 @@ export function FeedbackBar({
               <button
                 type="button"
                 onClick={() => handleVote('negative')}
-                className={`p-1.5 rounded-full transition-all hover:bg-neutral-100 active:scale-95 cursor-pointer ${
+                className={`p-1.5 rounded-full transition hover:bg-neutral-100 active:scale-95 cursor-pointer ${
                   rating === 'negative' ? 'bg-red-50 text-red-600 ring-1 ring-red-200' : 'text-neutral-500 hover:text-neutral-900'
                 }`}
                 title="Poor response"
@@ -168,10 +198,10 @@ export function FeedbackBar({
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => {
+                onClick={async () => {
+                  if (!rating || !(await persist({ rating }))) return;
                   setShowCommentBox(false);
                   setIsSubmitted(true);
-                  if (rating) onFeedbackSubmit?.({ rating });
                 }}
                 className="px-2.5 py-1 text-[11px] text-neutral-500 hover:text-neutral-800 font-medium"
               >
@@ -179,6 +209,7 @@ export function FeedbackBar({
               </button>
               <button
                 type="button"
+                disabled={feedback.sending}
                 onClick={handleSubmitDetails}
                 className="flex items-center gap-1.5 rounded-full bg-[#e05934] hover:bg-[#c94a2a] px-3 py-1 text-[11px] font-bold text-white shadow-xs transition-colors"
               >
