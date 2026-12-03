@@ -2,7 +2,8 @@ import { api } from '@/lib/api';
 
 export const adminService = {
   getOverviewMetrics: async () => {
-    const response = await api.get('/admin/overview');
+    // Super-admin platform overview (api/admin gateway); there is no /admin/overview route.
+    const response = await api.get('/admin/dashboard');
     return response.data.data;
   },
 

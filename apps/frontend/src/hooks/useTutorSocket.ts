@@ -57,7 +57,7 @@ export function useTutorSocket(sessionId: string | null, callbacks: TutorSocketC
     const socket = getSocket();
 
     const joinSession = () => {
-      socket.emit('authenticate', { userId: user.id });
+      // Identity comes from the handshake access token; the server has no 'authenticate' event.
       socket.emit('tutor:join_session', { sessionId });
       setSocketReady(true);
 

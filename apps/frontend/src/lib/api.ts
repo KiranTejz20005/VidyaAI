@@ -177,10 +177,14 @@ api.interceptors.response.use(
 
     const originalRequest = error.config as RetriableConfig | undefined;
 
+    // Reject with the AxiosError itself (friendly message, `response` intact) so
+    // callers can still branch on `err.response.status` / `err.response.data.code`.
+    error.message = message;
+
     if (isPasswordResetRequiredResponse(status, error.response?.data)) {
       const { useAuthStore } = await import('@/store/auth.store');
       useAuthStore.getState().markPasswordResetRequired();
-      return Promise.reject(new Error(message));
+      return Promise.reject(error);
     }
 
     if (status === 401 && originalRequest && shouldRefreshOn401(originalRequest)) {
@@ -190,7 +194,8 @@ api.interceptors.response.use(
         token = await refreshAccessToken();
       } catch {
         await endSession();
-        return Promise.reject(new Error('Session expired. Please log in again.'));
+        error.message = 'Session expired. Please log in again.';
+        return Promise.reject(error);
       }
       originalRequest.headers.Authorization = `Bearer ${token}`;
       return api(originalRequest);
@@ -200,7 +205,7 @@ api.interceptors.response.use(
       await endSession();
     }
 
-    return Promise.reject(new Error(message));
+    return Promise.reject(error);
   },
 );
 

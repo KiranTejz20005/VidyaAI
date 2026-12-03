@@ -3,7 +3,7 @@
 import { Button } from '@/components/ui/button';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { RiHome5Fill } from 'react-icons/ri';
+import { Home } from 'lucide-react';
 
 export interface ErrorOneAction {
   label: string;
@@ -77,7 +77,7 @@ function PillButton({ label, icon, href, onClick }: ErrorOneAction) {
 export const defaultErrorOneAction: ErrorOneAction = {
   label: 'Go Back Home',
   href: '/',
-  icon: <RiHome5Fill className="ml-1.5 text-base" aria-hidden="true" />,
+  icon: <Home className="ml-1.5 h-4 w-4" aria-hidden="true" />,
 };
 
 export function ErrorOne({

@@ -1,36 +1,14 @@
-import { io, Socket } from 'socket.io-client';
+import type { Socket } from 'socket.io-client';
+import { disconnectSocket, getSocket as getSharedSocket } from '@/sockets/socket.client';
 
-let socket: Socket | null = null;
+/**
+ * Legacy entry point kept for compatibility. All realtime traffic goes through
+ * the single shared client in `@/sockets/socket.client`, which connects to the
+ * bare server origin (a URL path would be treated as a socket.io namespace) and
+ * sends the current access token in the handshake `auth.token`.
+ */
+export const initSocket = (): Socket => getSharedSocket();
 
-const isDev = process.env.NODE_ENV !== 'production';
+export const getSocket = (): Socket => getSharedSocket();
 
-export const initSocket = (token?: string) => {
-  if (socket) return socket;
-
-  const serverUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:3001';
-  
-  socket = io(serverUrl, {
-    auth: { token },
-    transports: ['websocket', 'polling'],
-  });
-
-  if (isDev) {
-    socket.on('connect', () => {
-      console.log('[Socket] Connected');
-    });
-    socket.on('disconnect', () => {
-      console.log('[Socket] Disconnected');
-    });
-  }
-
-  return socket;
-};
-
-export const getSocket = () => socket;
-
-export const disconnectSocket = () => {
-  if (socket) {
-    socket.disconnect();
-    socket = null;
-  }
-};
+export { disconnectSocket };

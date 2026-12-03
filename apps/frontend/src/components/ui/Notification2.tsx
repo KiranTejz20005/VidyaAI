@@ -1,11 +1,7 @@
 'use client';
 
 import React, { useEffect } from 'react';
-import {
-  RiBellFill,
-  RiCheckDoubleFill,
-  RiCircleFill,
-} from 'react-icons/ri';
+import { Bell, CheckCheck, Circle } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
@@ -112,7 +108,7 @@ export function Notification2({
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <div className="bg-orange-100 text-orange-600 flex h-9 w-9 items-center justify-center rounded-xl font-bold shadow-2xs">
-                <RiBellFill className="h-4.5 w-4.5 text-orange-600" />
+                <Bell className="h-4.5 w-4.5 text-orange-600" fill="currentColor" aria-hidden="true" />
               </div>
               <div>
                 <h2 className="text-slate-900 text-sm font-black tracking-tight">
@@ -132,7 +128,7 @@ export function Notification2({
                   onClick={handleMarkAllRead}
                   className="text-orange-600 hover:bg-orange-50 hover:text-orange-700 gap-1 rounded-lg text-xs font-bold h-7 px-2 cursor-pointer"
                 >
-                  <RiCheckDoubleFill className="h-3.5 w-3.5" />
+                  <CheckCheck className="h-3.5 w-3.5" aria-hidden="true" />
                   Mark all read
                 </Button>
               )}
@@ -147,14 +143,14 @@ export function Notification2({
                 type="button"
                 onClick={() => setActiveTab('all')}
                 className={cn(
-                  'flex-1 flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs transition-all cursor-pointer',
+                  'flex-1 flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs transition cursor-pointer',
                   activeTab === 'all'
                     ? 'bg-white text-slate-900 font-extrabold shadow-2xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900 font-semibold'
                 )}
               >
                 All
-                <span className="ml-1 rounded-full bg-slate-200 text-slate-800 px-1.5 py-0.2 text-[10px] font-bold tabular-nums">
+                <span className="ml-1 rounded-full bg-slate-200 text-slate-800 px-1.5 py-0.2 text-[11px] font-bold tabular-nums">
                   {items.length}
                 </span>
               </button>
@@ -162,7 +158,7 @@ export function Notification2({
                 type="button"
                 onClick={() => setActiveTab('unread')}
                 className={cn(
-                  'flex-1 flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs transition-all cursor-pointer',
+                  'flex-1 flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs transition cursor-pointer',
                   activeTab === 'unread'
                     ? 'bg-white text-slate-900 font-extrabold shadow-2xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900 font-semibold'
@@ -170,7 +166,7 @@ export function Notification2({
               >
                 Unread
                 {unreadCount > 0 && (
-                  <span className="ml-1 rounded-full bg-orange-500 text-white px-1.5 py-0.2 text-[10px] font-bold tabular-nums">
+                  <span className="ml-1 rounded-full bg-orange-500 text-white px-1.5 py-0.2 text-[11px] font-bold tabular-nums">
                     {unreadCount}
                   </span>
                 )}
@@ -179,7 +175,7 @@ export function Notification2({
                 type="button"
                 onClick={() => setActiveTab('mentions')}
                 className={cn(
-                  'flex-1 flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs transition-all cursor-pointer',
+                  'flex-1 flex items-center justify-center gap-1 rounded-lg px-2.5 py-1 text-xs transition cursor-pointer',
                   activeTab === 'mentions'
                     ? 'bg-white text-slate-900 font-extrabold shadow-2xs border border-slate-200'
                     : 'text-slate-600 hover:text-slate-900 font-semibold'
@@ -187,7 +183,7 @@ export function Notification2({
               >
                 Mentions
                 {mentionCount > 0 && (
-                  <span className="ml-1 rounded-full bg-slate-200 text-slate-800 px-1.5 py-0.2 text-[10px] font-bold tabular-nums">
+                  <span className="ml-1 rounded-full bg-slate-200 text-slate-800 px-1.5 py-0.2 text-[11px] font-bold tabular-nums">
                     {mentionCount}
                   </span>
                 )}
@@ -211,7 +207,7 @@ function UpdateList({ updates, onItemClick }: { updates: NotificationItem[]; onI
     return (
       <div className="flex h-44 flex-col items-center justify-center gap-2 p-4 text-center bg-white">
         <div className="bg-slate-100 flex h-10 w-10 items-center justify-center rounded-full border border-slate-200">
-          <RiBellFill className="text-slate-400 h-4.5 w-4.5" />
+          <Bell className="text-slate-400 h-4.5 w-4.5" fill="currentColor" aria-hidden="true" />
         </div>
         <p className="text-slate-600 text-xs font-bold">
           No notifications found
@@ -251,7 +247,7 @@ function UpdateRow({ update, onClick }: { update: NotificationItem; onClick: () 
             <Badge
               variant="outline"
               className={cn(
-                'h-4 shrink-0 rounded-full px-1.5 text-[9px] font-bold',
+                'h-4 shrink-0 rounded-full px-1.5 text-[10px] font-bold',
                 PriorityBadgeMap[update.priority],
               )}
             >
@@ -259,16 +255,16 @@ function UpdateRow({ update, onClick }: { update: NotificationItem; onClick: () 
             </Badge>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            <span className="text-slate-400 text-[10px] font-semibold tabular-nums">
+            <span className="text-slate-400 text-[11px] font-semibold tabular-nums">
               {update.timestamp}
             </span>
             {update.isUnread && (
-              <RiCircleFill className="text-orange-500 h-2 w-2" />
+              <Circle className="text-orange-500 h-2 w-2" fill="currentColor" aria-hidden="true" />
             )}
           </div>
         </div>
 
-        <span className="text-slate-500 text-[10px] font-bold uppercase tracking-wider">
+        <span className="text-slate-500 text-[11px] font-bold uppercase tracking-wider">
           {update.project}
         </span>
 

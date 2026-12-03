@@ -19,49 +19,6 @@ function storageKey(): string {
   return userScopedKey(STORAGE_KEY, useAuthStore.getState().user?.id);
 }
 
-const defaultVidyaNotifications: RealNotificationItem[] = [
-  {
-    id: 'notif-1',
-    title: 'Attendance Alert',
-    message: 'Attendance submission required for Data Structures (Sec A).',
-    type: 'alert',
-    isRead: false,
-    createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'notif-2',
-    title: 'Assessment Generated',
-    message: 'Mid-Term Question Paper successfully generated.',
-    type: 'assignment',
-    isRead: false,
-    createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'notif-3',
-    title: 'Resource Center',
-    message: 'New curriculum textbook indexed into PGVector database.',
-    type: 'doc',
-    isRead: false,
-    createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'notif-4',
-    title: 'Outcome Mapping',
-    message: 'CO-PO Weightages approved by Academic Committee.',
-    type: 'team',
-    isRead: true,
-    createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'notif-5',
-    title: 'System Update',
-    message: 'VidyaAI Automated Grader & AI Copilot updated to v2.4.',
-    type: 'deploy',
-    isRead: true,
-    createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-  },
-];
-
 function getStoredNotifications(): RealNotificationItem[] | null {
   if (typeof window === 'undefined') return null;
   try {
@@ -86,29 +43,20 @@ function setStoredNotifications(items: RealNotificationItem[]) {
 export async function fetchNotifications(): Promise<RealNotificationItem[]> {
   try {
     const res = await api.get('/notifications');
-    const data = res.data?.data || res.data;
-    if (Array.isArray(data) && data.length > 0) {
-      setStoredNotifications(data);
-      return data;
+    const data: unknown = res.data?.data;
+    if (Array.isArray(data)) {
+      setStoredNotifications(data as RealNotificationItem[]);
+      return data as RealNotificationItem[];
     }
-  } catch (error) {
-    // Ignore network error and use local storage fallback below
+  } catch {
+    // Offline or server error: fall back to the last list synced for this user.
   }
-
-  // 1. Fall back to persistent localStorage
-  const cached = getStoredNotifications();
-  if (cached && cached.length > 0) {
-    return cached;
-  }
-
-  // 2. Initialize default notifications if storage is empty
-  setStoredNotifications(defaultVidyaNotifications);
-  return defaultVidyaNotifications;
+  return getStoredNotifications() ?? [];
 }
 
 export async function markNotificationAsRead(id: string): Promise<void> {
   // Update localStorage immediately for instant persistence on refresh
-  const current = getStoredNotifications() || defaultVidyaNotifications;
+  const current = getStoredNotifications() ?? [];
   const updated = current.map((item) =>
     item.id === id ? { ...item, isRead: true } : item
   );
@@ -124,7 +72,7 @@ export async function markNotificationAsRead(id: string): Promise<void> {
 
 export async function markAllNotificationsAsRead(): Promise<void> {
   // Update localStorage immediately for instant persistence on refresh
-  const current = getStoredNotifications() || defaultVidyaNotifications;
+  const current = getStoredNotifications() ?? [];
   const updated = current.map((item) => ({ ...item, isRead: true }));
   setStoredNotifications(updated);
 

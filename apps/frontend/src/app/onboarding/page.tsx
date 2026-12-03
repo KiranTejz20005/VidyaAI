@@ -475,7 +475,7 @@ export default function OnboardingPage() {
             </div>
             <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-muted">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all duration-500 ease-out"
+                className="h-full rounded-full bg-emerald-500 transition-[width,height] duration-300 ease-out"
                 style={{ width: `${progressPercent}%` }}
               />
             </div>
@@ -558,7 +558,7 @@ export default function OnboardingPage() {
 
               <button
                 onClick={handleFinishRedirect}
-                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-8 py-3.5 font-bold text-white shadow-lg shadow-emerald-500/25 transition-all hover:bg-emerald-600 active:scale-[0.98]"
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-8 py-3.5 font-bold text-white shadow-lg shadow-emerald-500/25 transition hover:bg-emerald-600 active:scale-[0.98]"
               >
                 Go to Workspace Dashboard
                 <ArrowRight className="size-4" />
@@ -576,7 +576,7 @@ export default function OnboardingPage() {
                   <div
                     key={stepItem.id}
                     className={cn(
-                      'rounded-xl border p-4 transition-all duration-200',
+                      'rounded-xl border p-4 transition duration-200',
                       isActive && 'border-emerald-500/40 bg-muted/40 shadow-sm ring-1 ring-emerald-500/20',
                       !isActive && 'border-border bg-card hover:border-border/80'
                     )}
@@ -770,7 +770,7 @@ export default function OnboardingPage() {
                                       toast.success(`Selected "${collegeSearchQuery.trim()}" as institution`);
                                     }}
                                     className={cn(
-                                      'flex cursor-pointer items-center justify-between rounded-lg border p-3 transition-all',
+                                      'flex cursor-pointer items-center justify-between rounded-lg border p-3 transition',
                                       isNewOrgSelected || organizationName === collegeSearchQuery.trim()
                                         ? 'border-emerald-500 bg-emerald-500/15 font-semibold text-emerald-600 dark:text-emerald-400'
                                         : 'border-emerald-500/30 bg-emerald-500/10 hover:border-emerald-500/50 hover:bg-emerald-500/20'
@@ -789,14 +789,14 @@ export default function OnboardingPage() {
                                         </div>
                                       </div>
                                     </div>
-                                    <span className="rounded bg-emerald-500 px-2 py-0.5 text-[10px] font-bold text-white">
+                                    <span className="rounded bg-emerald-500 px-2 py-0.5 text-[11px] font-bold text-white">
                                       + NEW
                                     </span>
                                   </div>
                                 )}
 
                                 <div>
-                                  <div className="mb-1.5 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                                  <div className="mb-1.5 text-[11px] font-bold uppercase tracking-wider text-muted-foreground">
                                     Available Institutions ({filteredColleges.length})
                                   </div>
                                   <div className="grid grid-cols-1 gap-1.5 max-h-48 overflow-y-auto pr-1 sm:grid-cols-2">
@@ -813,7 +813,7 @@ export default function OnboardingPage() {
                                             toast.success(`Selected ${college}`);
                                           }}
                                           className={cn(
-                                            'flex items-center justify-between rounded-lg p-2 text-left text-xs transition-all border',
+                                            'flex items-center justify-between rounded-lg p-2 text-left text-xs transition border',
                                             isSelected
                                               ? 'border-emerald-500 bg-emerald-500/15 font-bold text-emerald-600 dark:text-emerald-400'
                                               : 'border-border/40 bg-card hover:border-emerald-500/40 hover:bg-muted text-foreground'
@@ -883,7 +883,7 @@ export default function OnboardingPage() {
                                       type="button"
                                       onClick={() => toggleInterest(tag)}
                                       className={cn(
-                                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition-all border',
+                                        'inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-semibold transition border',
                                         selected
                                           ? 'bg-emerald-500 border-emerald-500 text-white shadow-xs'
                                           : 'bg-muted/60 border-border/60 text-muted-foreground hover:bg-muted hover:text-foreground'

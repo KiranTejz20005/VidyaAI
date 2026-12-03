@@ -1,5 +1,5 @@
 import { api } from '@/lib/api';
-import type { DashboardStats, AssignmentAnalytics, QuizAnalytics, StudentPerformance, TeacherPerformance, UsageStats, AiUsageStats, TrendData } from '@/types/analytics.types';
+import type { DashboardStats, AssignmentAnalytics, QuizAnalytics, StudentPerformance, TeacherPerformance, UsageStats, AiUsageStats } from '@/types/analytics.types';
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   const res = await api.get('/analytics/dashboard');
@@ -36,12 +36,3 @@ export async function getAiUsage(): Promise<AiUsageStats> {
   return res.data.data;
 }
 
-export async function getTrends(days = 30): Promise<TrendData> {
-  const res = await api.get(`/analytics/trends?days=${days}`);
-  return res.data.data;
-}
-
-export async function exportAnalytics(type: string): Promise<Blob> {
-  const res = await api.get(`/analytics/export/${type}`, { responseType: 'blob' });
-  return res.data;
-}

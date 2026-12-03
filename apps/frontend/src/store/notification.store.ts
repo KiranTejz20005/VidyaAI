@@ -44,91 +44,11 @@ function storageKey(): string {
   return userScopedKey(STORAGE_KEY, useAuthStore.getState().user?.id);
 }
 
-export const defaultSeedNotifications: NotificationItem[] = [
-  {
-    id: 'seed-1',
-    type: 'alert',
-    priority: 'urgent',
-    author: {
-      name: 'System Monitor',
-      initials: 'SM',
-    },
-    project: 'Academic Portal',
-    message: 'Attendance submission pending for Computer Networks (Section A)',
-    detail: "Today's lecture attendance must be submitted by 5:00 PM for accreditation sync.",
-    timestamp: '5m ago',
-    isUnread: true,
-    isMention: false,
-    createdAt: new Date(Date.now() - 5 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'seed-2',
-    type: 'assignment',
-    priority: 'normal',
-    author: {
-      name: 'Dr. Arul Thalan',
-      initials: 'AT',
-    },
-    project: 'Question Bank',
-    message: 'Generated Mid-Term Assessment Paper for Data Structures',
-    timestamp: '25m ago',
-    isUnread: true,
-    isMention: true,
-    createdAt: new Date(Date.now() - 25 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'seed-3',
-    type: 'doc',
-    priority: 'normal',
-    author: {
-      name: 'Library Admin',
-      initials: 'LA',
-    },
-    project: 'Resource Center',
-    message: 'New curriculum textbook PDF indexed & embedded into RAG Knowledge Base',
-    detail: '1,240 document chunks processed with PGVector hybrid search GIN index.',
-    timestamp: '1h ago',
-    isUnread: true,
-    isMention: false,
-    createdAt: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'seed-4',
-    type: 'team',
-    priority: 'low',
-    author: {
-      name: 'Priya Sharma',
-      initials: 'PS',
-    },
-    project: 'Course Committee',
-    message: 'Approved CO-PO Outcome Mapping weightages for Semester 4',
-    timestamp: '3h ago',
-    isUnread: false,
-    isMention: false,
-    createdAt: new Date(Date.now() - 3 * 60 * 60 * 1000).toISOString(),
-  },
-  {
-    id: 'seed-5',
-    type: 'deploy',
-    priority: 'low',
-    author: {
-      name: 'VidyaAI Platform',
-      initials: 'VA',
-    },
-    project: 'Platform Update',
-    message: 'AI Tutor & Automated Grader v2.4 successfully updated',
-    timestamp: 'Yesterday',
-    isUnread: false,
-    isMention: true,
-    createdAt: new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString(),
-  },
-];
-
 function loadFromStorage(): NotificationItem[] {
-  if (typeof window === 'undefined') return defaultSeedNotifications;
+  if (typeof window === 'undefined') return [];
   try {
     const raw = localStorage.getItem(storageKey());
-    if (!raw) return defaultSeedNotifications;
+    if (!raw) return [];
     const parsed = JSON.parse(raw);
     if (Array.isArray(parsed) && parsed.length > 0) {
       return parsed;
@@ -136,7 +56,7 @@ function loadFromStorage(): NotificationItem[] {
   } catch {
     // Ignore storage parse errors
   }
-  return defaultSeedNotifications;
+  return [];
 }
 
 function saveToStorage(items: NotificationItem[]) {
@@ -218,7 +138,7 @@ interface NotificationStore {
 }
 
 export const useNotificationStore = create<NotificationStore>((set, get) => ({
-  items: typeof window !== 'undefined' ? loadFromStorage() : defaultSeedNotifications,
+  items: typeof window !== 'undefined' ? loadFromStorage() : [],
   isLoaded: false,
   isRefreshing: false,
   activeTab: 'all',
@@ -231,7 +151,6 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
 
   fetchNotifications: async (force = false) => {
     // If already loaded and not forced, only do a silent background sync
-    const currentItems = get().items;
     if (get().isRefreshing) return;
 
     set({ isRefreshing: true });
@@ -240,23 +159,18 @@ export const useNotificationStore = create<NotificationStore>((set, get) => ({
       const res = await api.get('/notifications');
       const rawData = res.data?.data || res.data;
 
-      if (Array.isArray(rawData) && rawData.length > 0) {
+      // A successful response is the truth, including an empty list: it replaces whatever was cached.
+      if (Array.isArray(rawData)) {
         const mapped = rawData.map(mapRawToItem);
         saveToStorage(mapped);
         set({ items: mapped, isLoaded: true, isRefreshing: false });
         return;
       }
     } catch {
-      // Backend not available or returned error - gracefully retain pre-cached/seed items
+      // Backend unavailable: keep what this user last saw rather than showing nothing.
     }
 
-    // Ensure we keep existing cached or seed items
-    if (currentItems.length === 0) {
-      const fallback = loadFromStorage();
-      set({ items: fallback, isLoaded: true, isRefreshing: false });
-    } else {
-      set({ isLoaded: true, isRefreshing: false });
-    }
+    set({ isLoaded: true, isRefreshing: false });
   },
 
   markAsRead: async (id: string) => {

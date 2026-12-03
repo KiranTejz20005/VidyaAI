@@ -26,6 +26,7 @@ export const ROUTES = {
     CLASSES: '/admin/classes',
     APPROVALS: '/admin/approvals',
     ANALYTICS: '/admin/analytics',
+    AI_FEEDBACK: '/admin/ai-feedback',
     SESSIONS: '/admin/sessions',
     SETTINGS: '/admin/settings'
   },

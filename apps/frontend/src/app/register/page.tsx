@@ -302,7 +302,7 @@ export default function RegisterPage() {
               font-size: 13px;
               font-weight: 600;
               cursor: pointer;
-              transition: all 0.2s;
+              transition: opacity 0.2s;
               display: flex;
               align-items: center;
               justify-content: center;
@@ -384,7 +384,8 @@ export default function RegisterPage() {
               <div id="custom-input-form" style="display:none; text-align:left;">
                 <label style="font-size:12px; font-weight:600; color:#374151; display:block; margin-bottom:4px;">Email address</label>
                 <input type="email" id="custom-email" placeholder="name@example.com" style="width:100%; padding:8px 10px; border:1px solid #d1d5db; border-radius:6px; font-size:13px; margin-bottom:14px; box-sizing:border-box; outline:none;" />
-                
+                <p id="custom-email-error" role="alert" style="display:none; margin:-8px 0 12px; font-size:12px; color:#b91c1c;">Please enter a valid email address.</p>
+
                 <div style="display:grid; grid-template-columns:1fr 1fr; gap:10px;">
                   <button class="btn btn-primary" onclick="submitCustomAccount()">Continue</button>
                   <button class="btn btn-secondary" onclick="showAccountList()">Back</button>
@@ -423,10 +424,13 @@ export default function RegisterPage() {
 
             function submitCustomAccount() {
               const emailVal = document.getElementById('custom-email').value.trim();
+              const errorEl = document.getElementById('custom-email-error');
               if (!emailVal || !emailVal.includes('@')) {
-                alert('Please enter a valid email address.');
+                errorEl.style.display = 'block';
+                document.getElementById('custom-email').focus();
                 return;
               }
+              errorEl.style.display = 'none';
               selectedEmail = emailVal;
               selectedName = emailVal.split('@')[0];
               proceed();
@@ -570,7 +574,7 @@ export default function RegisterPage() {
                     key={r}
                     type="button"
                     onClick={() => setSelectedRole(r)}
-                    className={`flex-1 rounded-full py-1.5 text-xs font-semibold transition-all ${
+                    className={`flex-1 rounded-full py-2 text-[13px] font-semibold transition ${
                       selectedRole === r
                         ? 'bg-white text-neutral-950 shadow-sm'
                         : 'text-neutral-500 hover:text-neutral-900'
@@ -588,9 +592,9 @@ export default function RegisterPage() {
                 type="button"
                 onClick={() => handleSSO('google')}
                 disabled={isSubmitting}
-                className="flex w-full items-center justify-center gap-2.5 rounded-full border border-neutral-200 bg-white px-4 py-2 text-xs sm:text-sm font-medium text-neutral-700 transition-colors hover:bg-neutral-50 active:bg-neutral-100 disabled:opacity-50"
+                className="flex w-full items-center justify-center gap-2.5 rounded-full border border-neutral-200 bg-white px-4 py-3 text-[15px] font-medium text-neutral-700 transition-colors hover:bg-neutral-50 active:bg-neutral-100 disabled:opacity-50"
               >
-                <GoogleIcon className="text-base sm:text-lg" />
+                <GoogleIcon className="text-lg" />
                 <span>Sign up with Google</span>
               </button>
             </motion.div>
@@ -624,7 +628,7 @@ export default function RegisterPage() {
                     required
                     placeholder="John"
                     autoComplete="given-name"
-                    className="auth-field w-full rounded-full border border-neutral-200 bg-white px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
+                    className="auth-field w-full rounded-[14px] border border-neutral-200/90 bg-white px-3.5 py-3 text-[15px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
                   />
                 </div>
                 <div className="flex flex-col gap-1">
@@ -643,7 +647,7 @@ export default function RegisterPage() {
                     required
                     placeholder="Doe"
                     autoComplete="family-name"
-                    className="auth-field w-full rounded-full border border-neutral-200 bg-white px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
+                    className="auth-field w-full rounded-[14px] border border-neutral-200/90 bg-white px-3.5 py-3 text-[15px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
                   />
                 </div>
               </motion.div>
@@ -664,7 +668,7 @@ export default function RegisterPage() {
                   required
                   placeholder="Enter your email"
                   autoComplete="email"
-                  className="auth-field w-full rounded-full border border-neutral-200 bg-white px-3.5 py-1.5 sm:py-2 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
+                  className="auth-field w-full rounded-[14px] border border-neutral-200/90 bg-white px-3.5 py-3 text-[15px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
                 />
               </motion.div>
 
@@ -686,7 +690,7 @@ export default function RegisterPage() {
                     minLength={8}
                     placeholder="Create a strong password"
                     autoComplete="new-password"
-                    className="auth-field w-full rounded-full border border-neutral-200 bg-white px-3.5 py-1.5 sm:py-2 pr-11 text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
+                    className="auth-field w-full rounded-[14px] border border-neutral-200/90 bg-white px-3.5 py-3 pr-11 text-[15px] text-neutral-900 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 transition-[border-color,box-shadow] duration-150"
                   />
                   <button
                     type="button"
@@ -728,7 +732,7 @@ export default function RegisterPage() {
                 <button
                   type="submit"
                   disabled={isSubmitting}
-                  className="w-full rounded-full bg-linear-to-b from-[#3a3a3a] to-[#121212] px-5 py-2.5 text-xs sm:text-sm font-semibold text-white shadow-sm transition-all hover:opacity-90 active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-2"
+                  className="w-full rounded-full bg-linear-to-b from-[#3a3a3a] to-[#121212] px-5 py-3 text-[15px] font-semibold text-white shadow-sm transition hover:opacity-90 active:scale-[0.98] disabled:opacity-60 flex items-center justify-center gap-2"
                 >
                   {isSubmitting ? (
                     <>
