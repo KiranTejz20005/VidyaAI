@@ -6,6 +6,7 @@ import { AppShell } from '@/components/layout/AppShell';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { CommandPalette } from '@/components/ui/CommandPalette';
 import { GoogleOAuthProvider } from '@react-oauth/google';
+import { UmamiAnalytics } from '@/components/analytics/UmamiAnalytics';
 import { constructMetadata, getOrganizationSchema, getSoftwareApplicationSchema } from '@/lib/seo';
 
 export const metadata: Metadata = constructMetadata({
@@ -82,6 +83,7 @@ export default function RootLayout({
             <AppShell>{children}</AppShell>
           </ThemeProvider>
         </GoogleOAuthProvider>
+        <UmamiAnalytics />
       </body>
     </html>
   );
