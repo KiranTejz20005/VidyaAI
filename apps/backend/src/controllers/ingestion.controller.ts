@@ -2,42 +2,44 @@ import type { Request, Response } from 'express';
 import { sendSuccess, sendError } from '../utils/api-response';
 import { requireRequestOrgId, getRequestUserId } from '../security/request-context';
 import { logger } from '../utils/logger';
+import prisma from '../config/prisma';
 import { ingestionQueue } from '../queues/ingestion.queue';
-import { v4 as uuidv4 } from 'uuid';
+
 export class IngestionController {
   static async uploadSource(req: Request, res: Response): Promise<void> {
     try {
       const organizationId = requireRequestOrgId(req);
       const userId = getRequestUserId(req);
-      const files = req.files as Express.Multer.File[];
+      const files = req.files as Express.Multer.File[] | undefined;
 
       if (!files || files.length === 0) {
         sendError(res, 'No files provided for ingestion', 400);
         return;
       }
 
-      // Ensure all uploaded files are bound to the tenant explicitly
       logger.info({ action: 'Source Ingestion', organizationId, userId, files: files.length }, 'Ingesting sources');
-      
-      const jobIds = [];
-      for (const file of files) {
-        // In a real app, file would be uploaded to S3 here and we'd get a URL. 
-        // For local development with multer, it might be a local path or buffer.
-        // Assuming we mock the fileUrl for now or use the file.path
-        const fileUrl = file.path || `/temp/${uuidv4()}-${file.originalname}`;
-        const fileType = file.mimetype || 'application/pdf';
 
-        const job = await ingestionQueue.add('ingest-document', {
-          fileUrl,
-          fileType,
-          organizationId,
-          filename: file.originalname,
-          userId
+      // One tracked KnowledgeDocument per file, so progress and failures are visible to the caller.
+      const sources = [];
+      for (const file of files) {
+        const document = await prisma.knowledgeDocument.create({
+          data: {
+            filename: file.originalname,
+            fileUrl: file.path,
+            organizationId,
+            status: 'GENERATING',
+          },
+          select: { id: true, filename: true, status: true },
         });
-        jobIds.push(job.id);
+        const job = await ingestionQueue.add(
+          'process-document',
+          { documentId: document.id, userId },
+          { jobId: `doc-${document.id}-${Date.now()}` },
+        );
+        sources.push({ ...document, jobId: job.id });
       }
-      
-      sendSuccess(res, { message: 'Files queued for ingestion', count: files.length, jobIds }, 202);
+
+      sendSuccess(res, { message: 'Files queued for ingestion', count: sources.length, sources }, 202);
     } catch (err: any) {
       logger.error(`[IngestionController:uploadSource] ${err}`);
       sendError(res, err.message, 500);
@@ -46,12 +48,28 @@ export class IngestionController {
 
   static async listSources(req: Request, res: Response): Promise<void> {
     try {
-      requireRequestOrgId(req);
-      
-      // TODO: Fetch ingested sources from DB scoped to organizationId
-      const sources: any[] = [];
-      
-      sendSuccess(res, { sources }, 200);
+      const organizationId = requireRequestOrgId(req);
+      const sources = await prisma.knowledgeDocument.findMany({
+        where: { organizationId },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+        select: {
+          id: true,
+          filename: true,
+          category: true,
+          status: true,
+          createdAt: true,
+          _count: { select: { chunks: true } },
+        },
+      });
+
+      sendSuccess(
+        res,
+        {
+          sources: sources.map(({ _count, ...s }) => ({ ...s, chunkCount: _count.chunks })),
+        },
+        200,
+      );
     } catch (err: any) {
       logger.error(`[IngestionController:listSources] ${err}`);
       sendError(res, err.message, 500);
