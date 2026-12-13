@@ -339,9 +339,6 @@ export default function GraderDashboard() {
 
       const refreshedSubmissions = await loadSubmissions(selectedAssignment.id);
 
-      // 3. Allow animation to display extraction steps smoothly
-      await new Promise((resolve) => setTimeout(resolve, 2400));
-
       // 4. Build assessment view for interactive mapped evaluation
       const selectedStudent = refreshedSubmissions.find((s) => submissionIds.includes(s.id))
         ?? submissions.find((s) => submissionIds.includes(s.id));
