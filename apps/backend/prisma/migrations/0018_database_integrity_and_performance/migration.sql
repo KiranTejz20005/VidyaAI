@@ -63,7 +63,23 @@ BEGIN
   END IF;
 END $$;
 
--- 6. Expired sessions/tokens were never purged (the function existed but nothing ran it).
+-- 6. Expired sessions/tokens were never purged (nothing ran the purge).
+-- The function was originally created by hand outside migrations, so define it here
+-- (idempotent) to keep fresh databases migratable.
+CREATE OR REPLACE FUNCTION public.purge_expired_auth_data()
+RETURNS void
+LANGUAGE plpgsql
+SET search_path = public, pg_temp
+AS $$
+BEGIN
+  DELETE FROM "RefreshToken" WHERE "expiresAt" < now();
+  DELETE FROM "Session" WHERE "expiresAt" < now();
+  DELETE FROM "EmailVerificationToken" WHERE "expiresAt" < now();
+  DELETE FROM "PasswordResetToken" WHERE "expiresAt" < now();
+END;
+$$;
+REVOKE ALL ON FUNCTION public.purge_expired_auth_data() FROM PUBLIC;
+
 SELECT public.purge_expired_auth_data();
 
 DO $$
