@@ -181,8 +181,12 @@ export default function SuperAdminDashboard() {
     }
     try {
       setIsBroadcasting(true);
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      toast.success('System announcement broadcasted to all organization admins!');
+      const res = await api.post('/super-admin/broadcast', {
+        title: broadcastTitle.trim(),
+        message: broadcastMessage.trim(),
+      });
+      const count = res.data?.data?.recipients ?? 0;
+      toast.success(`Announcement sent to ${count} organization admin${count === 1 ? '' : 's'}`);
       setIsBroadcastModalOpen(false);
       setBroadcastTitle('');
       setBroadcastMessage('');

@@ -255,6 +255,30 @@ router.get('/analytics', SuperAdminController.getPlatformAnalytics);
 router.get('/settings', SettingsController.getSettings);
 router.put('/settings', SettingsController.updateSettings);
 
+// Platform announcement: in-app notification to every organization admin
+router.post('/broadcast', asyncHandler(async (req, res) => {
+  const title = typeof req.body?.title === 'string' ? req.body.title.trim() : '';
+  const message = typeof req.body?.message === 'string' ? req.body.message.trim() : '';
+  if (!title || !message || title.length > 120 || message.length > 2000) {
+    res.status(400).json({ success: false, message: 'title (max 120) and message (max 2000) are required' });
+    return;
+  }
+  const admins = await prisma.user.findMany({
+    where: { role: 'ADMIN', organizationId: { not: null } },
+    select: { id: true, organizationId: true },
+  });
+  const result = await prisma.notification.createMany({
+    data: admins.map((a) => ({
+      userId: a.id,
+      organizationId: a.organizationId as string,
+      title,
+      message,
+      type: 'ANNOUNCEMENT',
+    })),
+  });
+  res.status(201).json({ success: true, data: { recipients: result.count } });
+}));
+
 // Integrations
 router.get('/integrations', SettingsController.getIntegrations);
 
