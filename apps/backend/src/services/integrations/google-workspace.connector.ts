@@ -1,73 +1,72 @@
+import prisma from '../../config/prisma';
+import { logger } from '../../utils/logger';
 import { BaseIntegrationConnector, IntegrationConfig, SyncResult } from './base-connector.interface';
+import { getJson } from './http';
+
+interface ClassroomCourse { id: string; name?: string; section?: string; descriptionHeading?: string; courseState?: string }
+interface ClassroomPage { courses?: ClassroomCourse[]; nextPageToken?: string }
+
+const CLASSROOM = 'https://classroom.googleapis.com/v1';
 
 /**
- * Google Workspace Production Connector
- * Handles syncing Google Drive, Google Classroom, and Calendar events.
+ * Google Workspace connector (Classroom API v1, OAuth2 bearer token with
+ * classroom.courses.readonly). Syncs active Classroom courses into the organization's Course table.
  */
 export class GoogleWorkspaceConnector extends BaseIntegrationConnector {
-  
   constructor(organizationId: string, config: IntegrationConfig) {
     super(organizationId, config);
   }
 
+  private token(): string {
+    if (!this.config.accessToken) throw new Error('Google Workspace integration requires an active access token.');
+    return this.config.accessToken;
+  }
+
   async connect(): Promise<boolean> {
-    console.log(`[GoogleWorkspaceConnector] Initializing OAuth2 connection for Organization: ${this.organizationId}`);
-    // Simulate OAuth2 token exchange with Google Identity APIs
-    if (!this.config.accessToken) {
-      throw new Error('Google Workspace integration requires an active access token.');
-    }
+    await getJson(`${CLASSROOM}/courses?pageSize=1&courseStates=ACTIVE`, this.token());
     return true;
   }
 
   async syncEntities(): Promise<SyncResult> {
-    console.log(`[GoogleWorkspaceConnector] Starting full Google Classroom sync...`);
-    
-    // Simulate fetching from Google Classroom API: GET https://classroom.googleapis.com/v1/courses
-    const mockGoogleCourses = [
-      { id: 'gc_101', name: 'Advanced Mathematics', section: 'Morning' },
-      { id: 'gc_102', name: 'Physics 101', section: 'Afternoon' }
-    ];
-
-    // In production, map to Prisma Schema:
-    // await prisma.course.upsert({ ... })
-
-    console.log(`[GoogleWorkspaceConnector] Successfully mapped ${mockGoogleCourses.length} courses to internal schema.`);
-
-    return {
-      success: true,
-      recordsProcessed: mockGoogleCourses.length,
-      lastSyncTime: new Date()
-    };
+    const errors: string[] = [];
+    let processed = 0;
+    let pageToken: string | undefined;
+    do {
+      const qs = new URLSearchParams({ pageSize: '100', courseStates: 'ACTIVE', teacherId: 'me' });
+      if (pageToken) qs.set('pageToken', pageToken);
+      const { data } = await getJson<ClassroomPage>(`${CLASSROOM}/courses?${qs}`, this.token());
+      for (const c of data.courses ?? []) {
+        const name = (c.name ?? '').trim();
+        const code = `GC-${c.id}`;
+        if (!name) { errors.push(`Skipped Classroom course ${c.id}: missing name`); continue; }
+        try {
+          await prisma.course.upsert({
+            where: { code_organizationId: { code, organizationId: this.organizationId } },
+            update: { name },
+            create: { code, name, organizationId: this.organizationId, description: c.section ? `Imported from Google Classroom (${c.section})` : 'Imported from Google Classroom' },
+          });
+          processed++;
+        } catch (err) {
+          errors.push(`Classroom course ${c.id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      pageToken = data.nextPageToken;
+    } while (pageToken);
+    logger.info({ organizationId: this.organizationId, processed, skipped: errors.length }, '[GoogleWorkspace] Classroom sync finished');
+    return { success: errors.length === 0, recordsProcessed: processed, errors: errors.length ? errors : undefined, lastSyncTime: new Date() };
   }
 
-  async ingestDocumentToRAG(documentId: string): Promise<boolean> {
-    console.log(`[GoogleWorkspaceConnector] Fetching Google Drive File ID: ${documentId}`);
-    
-    // Simulate Google Drive API: GET https://www.googleapis.com/drive/v3/files/fileId?alt=media
-    const fileMetadata = { name: 'Research_Notes.docx', size: 4096, mimeType: 'application/vnd.google-apps.document' };
-    
-    console.log(`[GoogleWorkspaceConnector] Extracted Google Drive metadata for ${fileMetadata.name}`);
-    console.log(`[GoogleWorkspaceConnector] Queuing file for AI Orchestrator OCR and Semantic Chunking...`);
-
-    // Handoff to AI pipeline (Simulated BullMQ Job)
-    // await BullMQ.queue('rag-ingestion').add('ingest-gdrive-file', { fileMetadata, documentId });
-
-    return true;
+  async ingestDocumentToRAG(_documentId: string): Promise<boolean> {
+    // Drive file ingestion needs the drive.readonly scope, which this connector does not request.
+    throw new Error('Google Drive ingestion is not supported by this connector.');
   }
 
-  async handleWebhookPayload(payload: any): Promise<void> {
-    console.log(`[GoogleWorkspaceConnector] Received Google Push Notification webhook payload: ${JSON.stringify(payload)}`);
-    
-    if (payload.resourceState === 'sync') {
-      console.log(`[GoogleWorkspaceConnector] Push Notification sync channel established.`);
-    } else if (payload.resourceState === 'update') {
-      console.log(`[GoogleWorkspaceConnector] Google Drive File Update detected. Re-indexing into RAG...`);
-      // Trigger RAG update for modified file
-    }
+  async handleWebhookPayload(_payload: any): Promise<void> {
+    // Classroom push notifications require a Cloud Pub/Sub registration; sync is pull-based via syncEntities().
   }
 
   async disconnect(): Promise<void> {
-    console.log(`[GoogleWorkspaceConnector] Revoking Google API OAuth tokens for Org: ${this.organizationId}`);
     this.config.accessToken = undefined;
+    this.config.refreshToken = undefined;
   }
 }

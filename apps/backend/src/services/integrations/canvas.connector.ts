@@ -1,71 +1,102 @@
+import fs from 'fs';
+import path from 'path';
+import { v4 as uuidv4 } from 'uuid';
+import prisma from '../../config/prisma';
+import { env } from '../../config/env';
+import { logger } from '../../utils/logger';
+import { ingestionQueue } from '../../queues/ingestion.queue';
 import { BaseIntegrationConnector, IntegrationConfig, SyncResult } from './base-connector.interface';
+import { assertPublicHttpsOrigin, getJson } from './http';
+
+interface CanvasCourse { id: number; name?: string; course_code?: string | null; workflow_state?: string }
+interface CanvasFile { id: number; display_name: string; url: string; size?: number }
 
 /**
- * Canvas LMS Production Connector
- * Handles syncing Courses, Assignments, and Students from Instructure Canvas.
+ * Canvas LMS connector (Instructure REST API v1, Bearer token).
+ * Syncs the connected user's courses into the organization's Course table and
+ * routes Canvas files into the RAG ingestion pipeline.
  */
 export class CanvasConnector extends BaseIntegrationConnector {
-  
+  private readonly origin: string;
+
   constructor(organizationId: string, config: IntegrationConfig) {
     super(organizationId, config);
+    this.origin = config.baseUrl ? assertPublicHttpsOrigin(config.baseUrl).origin : '';
+  }
+
+  private token(): string {
+    if (!this.config.accessToken) throw new Error('Canvas integration requires an active access token.');
+    if (!this.origin) throw new Error('Canvas integration requires the institution base URL.');
+    return this.config.accessToken;
   }
 
   async connect(): Promise<boolean> {
-    console.log(`[CanvasConnector] Initializing OAuth2 connection for Organization: ${this.organizationId}`);
-    // Simulate OAuth2 token exchange with Instructure API
-    if (!this.config.accessToken) {
-      throw new Error('Canvas integration requires an active access token.');
-    }
+    await getJson(`${this.origin}/api/v1/users/self`, this.token());
+    return true;
+  }
+
+  private async upsertCourse(c: CanvasCourse): Promise<boolean> {
+    const code = (c.course_code ?? '').trim();
+    const name = (c.name ?? '').trim();
+    if (!code || !name) return false;
+    await prisma.course.upsert({
+      where: { code_organizationId: { code, organizationId: this.organizationId } },
+      update: { name },
+      create: { code, name, organizationId: this.organizationId, description: `Imported from Canvas (course ${c.id})` },
+    });
     return true;
   }
 
   async syncEntities(): Promise<SyncResult> {
-    console.log(`[CanvasConnector] Starting full LMS sync (Courses, Assignments, Users)`);
-    
-    // Simulate fetching from Canvas API: GET /api/v1/courses
-    const mockCanvasCourses = [
-      { id: 101, name: 'Intro to Computer Science', course_code: 'CS101' },
-      { id: 102, name: 'Data Structures', course_code: 'CS201' }
-    ];
-
-    // In production, we would map these to Prisma and upsert:
-    // await prisma.course.upsert({ ... })
-
-    console.log(`[CanvasConnector] Successfully mapped ${mockCanvasCourses.length} courses to internal schema.`);
-
-    return {
-      success: true,
-      recordsProcessed: mockCanvasCourses.length,
-      lastSyncTime: new Date()
-    };
+    const errors: string[] = [];
+    let processed = 0;
+    let url: string | null = `${this.origin}/api/v1/courses?per_page=100&state[]=available&enrollment_type=teacher`;
+    while (url) {
+      const page: { data: CanvasCourse[]; next: string | null } = await getJson<CanvasCourse[]>(url, this.token());
+      for (const course of page.data) {
+        try {
+          if (await this.upsertCourse(course)) processed++;
+          else errors.push(`Skipped Canvas course ${course.id}: missing code or name`);
+        } catch (err) {
+          errors.push(`Canvas course ${course.id}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }
+      url = page.next && page.next.startsWith(this.origin) ? page.next : null;
+    }
+    logger.info({ organizationId: this.organizationId, processed, skipped: errors.length }, '[Canvas] course sync finished');
+    return { success: errors.length === 0, recordsProcessed: processed, errors: errors.length ? errors : undefined, lastSyncTime: new Date() };
   }
 
   async ingestDocumentToRAG(documentId: string): Promise<boolean> {
-    console.log(`[CanvasConnector] Fetching Canvas File ID: ${documentId}`);
-    
-    // Simulate fetching the file buffer: GET /api/v1/files/:id
-    const fileMetadata = { name: 'Syllabus.pdf', size: 1024, mime: 'application/pdf' };
-    
-    console.log(`[CanvasConnector] Extracted metadata for ${fileMetadata.name}`);
-    console.log(`[CanvasConnector] Queuing file for AI Orchestrator Hybrid RAG ingestion...`);
-
-    // Handoff to AI pipeline (Simulated BullMQ Job)
-    // await BullMQ.queue('rag-ingestion').add('ingest-canvas-file', { fileMetadata, documentId });
-
+    const { data: file } = await getJson<CanvasFile>(`${this.origin}/api/v1/files/${encodeURIComponent(documentId)}`, this.token());
+    if (!file.url || (file.size ?? 0) > 25 * 1024 * 1024) throw new Error('Canvas file is missing a download URL or exceeds 25 MB.');
+    const res = await fetch(file.url, { signal: AbortSignal.timeout(60_000) });
+    if (!res.ok) throw new Error(`Canvas file download failed (${res.status})`);
+    const dir = path.resolve(env.UPLOAD_DIR ?? './uploads');
+    fs.mkdirSync(dir, { recursive: true });
+    const safe = file.display_name.replace(/[^a-zA-Z0-9._-]/g, '_').slice(0, 80);
+    const dest = path.join(dir, `canvas-${uuidv4()}-${safe}`);
+    fs.writeFileSync(dest, Buffer.from(await res.arrayBuffer()));
+    const doc = await prisma.knowledgeDocument.create({
+      data: { filename: file.display_name, fileUrl: dest, organizationId: this.organizationId, status: 'GENERATING' },
+      select: { id: true },
+    });
+    await ingestionQueue.add('process-document', { documentId: doc.id }, { jobId: `doc-${doc.id}-${Date.now()}` });
     return true;
   }
 
   async handleWebhookPayload(payload: any): Promise<void> {
-    console.log(`[CanvasConnector] Received webhook payload: ${JSON.stringify(payload)}`);
-    
-    if (payload.event_type === 'assignment_created') {
-      console.log(`[CanvasConnector] New assignment detected. Syncing to internal DB...`);
-      // Update Prisma
+    const courseId = payload?.course_id ?? payload?.body?.course_id;
+    if (!courseId) {
+      logger.debug({ organizationId: this.organizationId }, '[Canvas] webhook without course_id ignored');
+      return;
     }
+    const { data } = await getJson<CanvasCourse>(`${this.origin}/api/v1/courses/${encodeURIComponent(String(courseId))}`, this.token());
+    await this.upsertCourse(data);
   }
 
   async disconnect(): Promise<void> {
-    console.log(`[CanvasConnector] Revoking Canvas API tokens for Org: ${this.organizationId}`);
     this.config.accessToken = undefined;
+    this.config.refreshToken = undefined;
   }
 }
