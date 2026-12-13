@@ -5,6 +5,7 @@ import { requirePermission } from '../security/access-control';
 import * as SuperAdminController from '../controllers/super-admin.controller';
 import * as SettingsController from '../controllers/settings.controller';
 import prisma from '../config/prisma';
+import { AIOrchestrator } from '../services/ai/ai-orchestrator.service';
 
 const router = Router();
 
@@ -165,7 +166,18 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
 
   const heapUsedMb = Math.round(process.memoryUsage().heapUsed / 1024 / 1024);
   const heapTotalMb = Math.round(process.memoryUsage().heapTotal / 1024 / 1024);
-  const systemUptime = 99.98;
+  // Real values only: process uptime and live per-provider health from the AI orchestrator.
+  const processUptimeSeconds = Math.round(process.uptime());
+  const providerStats = Object.entries(AIOrchestrator.getHealthSnapshot());
+  const totalProviderRequests = providerStats.reduce((sum, [, st]) => sum + st.requests, 0);
+  const aiModelMetrics = providerStats
+    .filter(([, st]) => st.requests > 0)
+    .map(([name, st]) => ({
+      model: name,
+      avgLatencyMs: st.successes > 0 ? Math.round(st.totalLatencyMs / st.successes) : 0,
+      status: st.circuitState === 'CLOSED' ? 'HEALTHY' : st.circuitState === 'HALF_OPEN' ? 'DEGRADED' : 'DOWN',
+      sharePercent: totalProviderRequests ? Math.round((st.requests / totalProviderRequests) * 100) : 0,
+    }));
 
   const topOrganizations = organizations.map((org) => ({
     id: org.id,
@@ -206,17 +218,13 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
       totalClassrooms,
       activeSessions: Math.max(activeSessions, 1),
       securityAlerts,
-      systemUptime,
+      processUptimeSeconds,
       memory: {
         usedMb: heapUsedMb,
         totalMb: heapTotalMb,
         percent: Math.round((heapUsedMb / heapTotalMb) * 100),
       },
-      aiModelMetrics: [
-        { model: 'Groq LLaMA 3.3 70B (Primary)', avgLatencyMs: 98, status: 'HEALTHY', sharePercent: 62 },
-        { model: 'Gemini 2.5 Flash (Multimodal)', avgLatencyMs: 145, status: 'HEALTHY', sharePercent: 28 },
-        { model: 'DeepSeek R1 Reasoner', avgLatencyMs: 280, status: 'STANDBY', sharePercent: 10 },
-      ],
+      aiModelMetrics,
       tierDistribution,
       usageTrends,
       topOrganizations,
@@ -237,6 +245,24 @@ router.put('/organizations/:id/suspend', SuperAdminController.suspendOrganizatio
 
 // Admin Assignment
 router.post('/organizations/:id/assign-admin', SuperAdminController.assignOrganizationAdmin);
+
+// Organization structure (read-only views for the platform console)
+router.get('/organizations/:id/departments', asyncHandler(async (req, res) => {
+  const departments = await prisma.department.findMany({
+    where: { organizationId: req.params.id },
+    orderBy: { name: 'asc' },
+    select: { id: true, name: true, code: true, status: true, _count: { select: { users: true, courses: true } } },
+  });
+  res.json({ success: true, data: departments.map(({ _count, ...d }) => ({ ...d, userCount: _count.users, courseCount: _count.courses })) });
+}));
+router.get('/organizations/:id/classes', asyncHandler(async (req, res) => {
+  const classrooms = await prisma.classroom.findMany({
+    where: { organizationId: req.params.id },
+    orderBy: { name: 'asc' },
+    select: { id: true, name: true, createdAt: true, _count: { select: { sections: true } } },
+  });
+  res.json({ success: true, data: classrooms.map(({ _count, ...c }) => ({ ...c, sectionCount: _count.sections })) });
+}));
 
 // Organization Users
 router.get('/organizations/:id/users', SuperAdminController.getOrganizationUsers);
