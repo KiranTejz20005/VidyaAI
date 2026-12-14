@@ -16,7 +16,7 @@ import {
   Eye,
   EyeOff,
 } from 'lucide-react';
-import { useGoogleLogin } from '@react-oauth/google';
+import { GoogleSignInButton, isGoogleSignInEnabled } from '@/components/auth/GoogleSignInButton';
 
 const GoogleIcon = (props: React.SVGProps<SVGSVGElement>) => (
   <svg viewBox="0 0 24 24" width="1em" height="1em" {...props}>
@@ -96,32 +96,14 @@ export default function LoginPage() {
     router.replace(resolveDashboardPath(user));
   };
 
-  const handleGoogleSuccess = useGoogleLogin({
-    onSuccess: async (tokenResponse) => {
-      setIsSubmitting(true);
-      const { googleLogin } = useAuthStore.getState();
-      const result = await googleLogin({
-        token: tokenResponse.access_token,
-        isSignUp: false,
-      });
-      setIsSubmitting(false);
-
-      if (result.success) {
-        finishAuth('Successfully logged in with Google!');
-      } else {
-        toast.error(result.error || 'Google login failed.');
-      }
-    },
-    onError: () => {
-      toast.error('Google sign-in failed. Please try again or use email and password.');
-    },
-  });
-
-  const handleGoogleAuth = () => {
-    try {
-      handleGoogleSuccess();
-    } catch {
-      toast.error('Google sign-in is unavailable right now. Please use email and password.');
+  const handleGoogleToken = async (accessToken: string) => {
+    setIsSubmitting(true);
+    const result = await useAuthStore.getState().googleLogin({ token: accessToken, isSignUp: false });
+    setIsSubmitting(false);
+    if (result.success) {
+      finishAuth('Successfully logged in with Google!');
+    } else {
+      toast.error(result.error || 'Google login failed.');
     }
   };
 
@@ -180,28 +162,28 @@ export default function LoginPage() {
               </p>
             </motion.div>
 
-            <motion.div variants={itemVariants} className="mb-3 sm:mb-4">
-              <button
-                type="button"
-                onClick={handleGoogleAuth}
-                disabled={isSubmitting}
-                className={secondaryBtnClass}
-              >
-                <GoogleIcon className="text-lg" />
-                <span>Continue with Google</span>
-              </button>
-            </motion.div>
+            {isGoogleSignInEnabled && (
+              <>
+                <motion.div variants={itemVariants} className="mb-3 sm:mb-4">
+                  <GoogleSignInButton
+                    label="Continue with Google"
+                    icon={<GoogleIcon className="text-lg" />}
+                    disabled={isSubmitting}
+                    onToken={handleGoogleToken}
+                    onError={(message) => toast.error(message)}
+                    className={secondaryBtnClass}
+                  />
+                </motion.div>
 
-            <motion.div
-              variants={itemVariants}
-              className="relative my-3 flex items-center sm:my-4"
-            >
-              <div className="grow border-t border-neutral-200" />
-              <span className="px-3 text-[11px] font-medium uppercase tracking-[0.08em] text-neutral-400">
-                or email
-              </span>
-              <div className="grow border-t border-neutral-200" />
-            </motion.div>
+                <motion.div variants={itemVariants} className="relative my-3 flex items-center sm:my-4">
+                  <div className="grow border-t border-neutral-200" />
+                  <span className="px-3 text-[11px] font-medium uppercase tracking-[0.08em] text-neutral-400">
+                    or email
+                  </span>
+                  <div className="grow border-t border-neutral-200" />
+                </motion.div>
+              </>
+            )}
 
             <AnimatePresence mode="wait" initial={false}>
               {errorMessage && (

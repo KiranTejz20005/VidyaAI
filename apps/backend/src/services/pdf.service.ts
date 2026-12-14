@@ -675,3 +675,18 @@ async function launchBrowser(puppeteer: any): Promise<any> {
 
   return puppeteer.default.launch(launchOptions);
 }
+
+/** Renders an arbitrary HTML document to an A4 PDF buffer. */
+export async function renderHtmlToPdf(html: string): Promise<Buffer> {
+  const puppeteer = await import('puppeteer-core');
+  let browser;
+  try {
+    browser = await launchBrowser(puppeteer);
+    const page = await browser.newPage();
+    await page.setContent(html, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    const pdf = await page.pdf({ format: 'A4', margin: { top: '18mm', right: '15mm', bottom: '18mm', left: '15mm' }, printBackground: true, timeout: 60_000 });
+    return Buffer.from(pdf);
+  } finally {
+    if (browser) await browser.close();
+  }
+}

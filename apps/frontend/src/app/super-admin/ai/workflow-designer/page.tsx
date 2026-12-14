@@ -4,23 +4,18 @@ import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
 import { Network, Database, Sparkles, Target, ArrowRight, Play, FileText, CheckCircle2 } from 'lucide-react';
-import toast from 'react-hot-toast';
 
 export default function AIWorkflowDesignerPage() {
-  const handleExecuteWorkflow = () => {
-    toast.success('Agent Orchestrator dispatched workflow for execution!');
-  };
-
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24, padding: 24 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <PageHeader
           title="Multi-Agent Workflow Designer"
-          subtitle="Visually construct autonomous AI pipelines by chaining specialized agents."
+          subtitle="Preview of the agent pipeline designer. Editing, saving and running workflows is not available yet."
         />
         <div style={{ display: 'flex', gap: 12 }}>
-           <Button variant="outline">Save Template</Button>
-           <Button variant="primary" icon={<Play size={16} />} onClick={handleExecuteWorkflow}>Test Workflow</Button>
+           <Button variant="outline" disabled title="Workflow templates are not available yet">Save Template</Button>
+           <Button variant="primary" icon={<Play size={16} />} disabled title="Workflow execution is not available yet">Test Workflow</Button>
         </div>
       </div>
 
@@ -29,22 +24,22 @@ export default function AIWorkflowDesignerPage() {
         {/* Agent Toolbox */}
         <Card padding="24px" style={{ background: 'var(--bg-muted)' }}>
            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: '0 0 16px 0' }}>Agent Swarm</h3>
-           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 24 }}>Drag agents into the canvas to build pipelines.</p>
+           <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', marginBottom: 24 }}>Available agents. Drag-and-drop is coming soon.</p>
            
            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'grab' }}>
+             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'default' }}>
                <Database size={18} color="#3B82F6" />
                <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>Knowledge Agent</span>
              </div>
-             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'grab' }}>
+             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'default' }}>
                <FileText size={18} color="#10B981" />
                <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>Assessment Agent</span>
              </div>
-             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'grab' }}>
+             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'default' }}>
                <Target size={18} color="#8B5CF6" />
                <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>OBE & Accreditation Agent</span>
              </div>
-             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'grab' }}>
+             <div style={{ padding: '12px', background: 'var(--surface)', border: '1px solid var(--border)', borderRadius: 8, display: 'flex', alignItems: 'center', gap: 12, cursor: 'default' }}>
                <Sparkles size={18} color="#F59E0B" />
                <span style={{ fontSize: 'var(--text-sm)', fontWeight: 600 }}>Research Agent</span>
              </div>
@@ -55,7 +50,7 @@ export default function AIWorkflowDesignerPage() {
         <div style={{ background: 'var(--bg-canvas, #F9FAFB)', border: '2px dashed var(--border)', borderRadius: 16, position: 'relative', overflow: 'hidden' }}>
           
           <div style={{ position: 'absolute', top: 16, left: 16, fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', display: 'flex', alignItems: 'center', gap: 8 }}>
-            <Network size={14} /> ACTIVE WORKFLOW: "Automated Course Generation Pipeline"
+            <Network size={14} /> PREVIEW: "Automated Course Generation Pipeline"
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', gap: 16 }}>

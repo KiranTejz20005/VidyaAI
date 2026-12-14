@@ -1,3 +1,4 @@
+import prisma from '../../config/prisma';
 import { BaseAgent, AgentContext, AgentResult } from './base-agent.interface';
 
 export class KnowledgeAgent extends BaseAgent {
@@ -14,29 +15,28 @@ export class KnowledgeAgent extends BaseAgent {
     return '';
   }
 
-  protected async executeTask(query: string, _ragContext: string, _context: AgentContext): Promise<AgentResult> {
-    console.log(`[${this.name}] Executing task: ${query}`);
-    
-    // Simulated Business Logic:
-    // 1. Detect if payload is PDF/Doc
-    // 2. Route to OCR if needed
-    // 3. Extract Metadata
-    // 4. Generate Embeddings & Push to Vector Store
+  protected async executeTask(_query: string, _ragContext: string, context: AgentContext): Promise<AgentResult> {
+    const started = Date.now();
+    const where = { organizationId: context.organizationId };
 
-    const mockOutput = {
-      message: 'Successfully ingested syllabus document.',
-      chunksGenerated: 14,
-      vectorDbRef: 'vdb-10294-xyz',
-      qualityScore: 0.92
-    };
+    // Reports the real state of the organization's knowledge base; ingestion itself is queued
+    // through the ingestion API and processed by the ingestion worker.
+    const [documents, failed, pending, chunks, scores] = await Promise.all([
+      prisma.knowledgeDocument.count({ where }),
+      prisma.knowledgeDocument.count({ where: { ...where, status: 'FAILED' } }),
+      prisma.knowledgeDocument.count({ where: { ...where, status: 'GENERATING' } }),
+      prisma.knowledgeChunk.count({ where: { document: where } }),
+      prisma.knowledgeQualityScore.aggregate({ where: { document: where }, _avg: { overallScore: true } }),
+    ]);
 
+    const qualityScore = scores._avg.overallScore ?? null;
     return {
       success: true,
-      data: mockOutput,
-      confidenceScore: 0.95,
+      data: { documents, failed, pending, chunks, qualityScore },
+      confidenceScore: documents > 0 && failed === 0 ? 1 : 0.5,
       citations: [],
-      executionTimeMs: 0,
-      tokensUsed: 1250
+      executionTimeMs: Date.now() - started,
+      tokensUsed: 0,
     };
   }
 

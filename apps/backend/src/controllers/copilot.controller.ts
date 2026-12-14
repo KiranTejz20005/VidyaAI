@@ -2,6 +2,7 @@ import { Request, Response } from 'express';
 import { TeacherCopilotService } from '../services/teacher-copilot.service';
 import { sendSuccess, sendError } from '../utils/api-response.util';
 import prisma from '../config/prisma';
+import { buildAccreditationReport } from '../services/obe/accreditation-report.service';
 import {
   getRequestOrgId,
   getRequestUserId,
@@ -220,21 +221,25 @@ export const listWorkflows = async (req: Request, res: Response): Promise<void> 
  * Generates an automated accreditation report (e.g., NBA, NAAC) using Hybrid RAG and calculated attainment.
  */
 export const analyzeOBE = async (req: Request, res: Response): Promise<void> => {
-  const { reportType, departmentId } = req.body;
-  // unused userId
-  
-  if (!reportType) {
-    sendError(res, 400, 'reportType is required', { errorCode: 'VALIDATION_ERROR' });
+  const { reportType, courseId, threshold } = req.body ?? {};
+
+  if (typeof reportType !== 'string' || !reportType.trim() || typeof courseId !== 'string' || !courseId) {
+    sendError(res, 400, 'reportType and courseId are required', { errorCode: 'VALIDATION_ERROR' });
+    return;
+  }
+  const limit = threshold === undefined ? 0.6 : Number(threshold);
+  if (!Number.isFinite(limit) || limit <= 0 || limit > 1) {
+    sendError(res, 400, 'threshold must be between 0 and 1', { errorCode: 'VALIDATION_ERROR' });
     return;
   }
 
-  // In production:
-  // 1. attainmentService.calculateProgramOutcomeAttainment(...)
-  // 2. Fetch CQI Actions
-  // 3. Feed to LLM via Orchestrator
-  const mockReport = `Generated ${reportType} Report for Department ${departmentId || 'ALL'}...\n\nAttainment Summary: 82%\nCQI Actions: 12 Pending.\nBloom's Distribution: Optimal.`;
-
-  sendSuccess(res, { report: mockReport }, { message: 'OBE Analysis Complete' });
+  const report = await buildAccreditationReport(
+    requireRequestOrgId(req),
+    courseId,
+    reportType.trim().slice(0, 40),
+    limit,
+  );
+  sendSuccess(res, { report: report.markdown, details: report }, { message: 'OBE Analysis Complete' });
 };
 
 /**

@@ -1,5 +1,7 @@
 export interface IntegrationConfig {
   clientId: string;
+  /** Canvas only: institution origin, e.g. https://school.instructure.com (https required). */
+  baseUrl?: string;
   clientSecret?: string;
   tenantId?: string;
   accessToken?: string;

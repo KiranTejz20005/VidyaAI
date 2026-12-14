@@ -5,7 +5,6 @@ import { GeistMono } from 'geist/font/mono';
 import { AppShell } from '@/components/layout/AppShell';
 import { ThemeProvider } from '@/components/providers/theme-provider';
 import { CommandPalette } from '@/components/ui/CommandPalette';
-import { GoogleOAuthProvider } from '@react-oauth/google';
 import { UmamiAnalytics } from '@/components/analytics/UmamiAnalytics';
 import { constructMetadata, getOrganizationSchema, getSoftwareApplicationSchema } from '@/lib/seo';
 
@@ -77,12 +76,10 @@ export default function RootLayout({
         />
       </head>
       <body className="font-sans antialiased" suppressHydrationWarning>
-        <GoogleOAuthProvider clientId={process.env.NEXT_PUBLIC_GOOGLE_CLIENT_ID || ""}>
-          <ThemeProvider>
-            <CommandPalette />
-            <AppShell>{children}</AppShell>
-          </ThemeProvider>
-        </GoogleOAuthProvider>
+        <ThemeProvider>
+          <CommandPalette />
+          <AppShell>{children}</AppShell>
+        </ThemeProvider>
         <UmamiAnalytics />
       </body>
     </html>

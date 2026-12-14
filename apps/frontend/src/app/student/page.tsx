@@ -425,7 +425,7 @@ export default function StudentDashboard() {
                           {test.title}
                         </h4>
                         <p className="text-xs text-neutral-500 font-medium truncate mt-0.5">
-                          {test.location || 'Main Hall'} • {test.time || '10:00 AM'}
+                          {test.time ? `Due ${test.time}` : 'Due date set'}
                         </p>
                       </div>
                     </div>

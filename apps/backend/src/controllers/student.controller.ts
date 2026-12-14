@@ -21,6 +21,33 @@ function getUserId(req: Request): string {
   return getRequestUserId(req);
 }
 
+/**
+ * Rank of a student inside their organization by average graded score.
+ * `current` is 0 (unranked) until the student has at least one graded evaluation.
+ */
+async function computeOrgRank(orgId: string, userId: string): Promise<{ current: number; total: number }> {
+  const graded = await prisma.studentSubmission.findMany({
+    where: { organizationId: orgId, status: { in: ['GRADED', 'RESULT_PUBLISHED'] } },
+    select: { studentId: true, evaluations: { select: { score: true, totalMarks: true } } },
+  });
+  const sums = new Map<string, { score: number; max: number }>();
+  for (const sub of graded) {
+    for (const ev of sub.evaluations) {
+      if (!ev.totalMarks || ev.totalMarks <= 0) continue;
+      const acc = sums.get(sub.studentId) ?? { score: 0, max: 0 };
+      acc.score += ev.score ?? 0;
+      acc.max += ev.totalMarks;
+      sums.set(sub.studentId, acc);
+    }
+  }
+  const averages = [...sums.entries()].map(([id, a]) => [id, a.score / a.max] as const);
+  const mine = sums.get(userId);
+  if (!mine) return { current: 0, total: averages.length };
+  const myAvg = mine.score / mine.max;
+  const better = averages.filter(([, avg]) => avg > myAvg).length;
+  return { current: better + 1, total: averages.length };
+}
+
 async function getPublishedAssignmentsForStudent(req: Request) {
   const orgId = getOrgId(req);
   const userId = getUserId(req);
@@ -95,8 +122,7 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
         id: a.id,
         dateStr: `${parts[1].toUpperCase()}\n${parts[2]}`,
         title: a.title,
-        location: 'Lab Hall A',
-        time: '10:00 AM'
+        time: new Date(a.dueDate).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true })
       };
     });
 
@@ -132,11 +158,7 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
     const presentDays = attendanceRecords.filter(r => r.status === 'PRESENT').length;
     const monthlyAttendance = totalDays > 0 ? Number(((presentDays / totalDays) * 100).toFixed(1)) : 0;
     
-    // Global rank calculation uses allStudents proxy.
-    // Instead of raw query, just use a simple mock calculation based on real data length for now, or true ranking if we have time.
-    // For now, count total students in org and assign a rank based on completed submissions count as proxy.
-    const allStudents = await prisma.user.count({ where: { organizationId: orgId, role: 'STUDENT' } });
-    const globalRank = { current: Math.max(1, allStudents - completedSubmissions.length), total: Math.max(1, allStudents) };
+    const globalRank = await computeOrgRank(orgId, userId);
 
     let currentStreak = 0;
     try {

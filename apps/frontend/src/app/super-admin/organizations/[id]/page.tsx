@@ -55,6 +55,8 @@ export default function OrganizationDetail() {
   const [stats, setStats] = useState<OrgStats | null>(null);
   const [users, setUsers] = useState<OrgUser[]>([]);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
+  const [departments, setDepartments] = useState<Array<{ id: string; name: string; code: string | null; status: string; userCount: number; courseCount: number }> | null>(null);
+  const [classes, setClasses] = useState<Array<{ id: string; name: string; sectionCount: number; createdAt: string }> | null>(null);
   const [loading, setLoading] = useState(true);
 
   // Edit modal
@@ -91,6 +93,16 @@ export default function OrganizationDetail() {
 
    
   useEffect(() => { if (id) loadOrg(); }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    if (activeTab === 'departments' && departments === null) {
+      api.get(`/super-admin/organizations/${id}/departments`).then((r) => setDepartments(r.data?.data ?? [])).catch(() => { setDepartments([]); toast.error('Failed to load departments'); });
+    }
+    if (activeTab === 'classes' && classes === null) {
+      api.get(`/super-admin/organizations/${id}/classes`).then((r) => setClasses(r.data?.data ?? [])).catch(() => { setClasses([]); toast.error('Failed to load classes'); });
+    }
+  }, [activeTab, id, departments, classes]);
 
   const handleEdit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -284,16 +296,48 @@ export default function OrganizationDetail() {
       )}
 
       {activeTab === 'departments' && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
-          <Building2 size={32} className="text-gray-300 mx-auto mb-2" />
-          <p className="text-gray-400 text-xs">Department management coming soon.</p>
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
+          {departments === null ? <LoadingState /> : (
+            <table className="w-full text-left text-xs border-collapse">
+              <thead><tr className="border-b border-gray-100 text-gray-400 font-semibold uppercase tracking-wider">
+                <th className="py-2.5">Department</th><th className="py-2.5">Code</th><th className="py-2.5">Users</th><th className="py-2.5">Courses</th><th className="py-2.5">Status</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gray-50">
+                {departments.map((d) => (
+                  <tr key={d.id} className="hover:bg-gray-50/50">
+                    <td className="py-3 font-semibold text-gray-800">{d.name}</td>
+                    <td className="py-3 text-gray-500">{d.code || '—'}</td>
+                    <td className="py-3 text-gray-500">{d.userCount}</td>
+                    <td className="py-3 text-gray-500">{d.courseCount}</td>
+                    <td className="py-3"><span className="px-2 py-0.5 rounded bg-gray-100 text-gray-700 text-[10px] font-bold">{d.status}</span></td>
+                  </tr>
+                ))}
+                {departments.length === 0 && <tr><td colSpan={5}><EmptyState icon={<Building2 size={28} />} title="No departments" description="This organization has not created any departments yet." /></td></tr>}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
 
       {activeTab === 'classes' && (
-        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-8 text-center">
-          <BookOpen size={32} className="text-gray-300 mx-auto mb-2" />
-          <p className="text-gray-400 text-xs">Class management coming soon.</p>
+        <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-4">
+          {classes === null ? <LoadingState /> : (
+            <table className="w-full text-left text-xs border-collapse">
+              <thead><tr className="border-b border-gray-100 text-gray-400 font-semibold uppercase tracking-wider">
+                <th className="py-2.5">Class</th><th className="py-2.5">Sections</th><th className="py-2.5">Created</th>
+              </tr></thead>
+              <tbody className="divide-y divide-gray-50">
+                {classes.map((c) => (
+                  <tr key={c.id} className="hover:bg-gray-50/50">
+                    <td className="py-3 font-semibold text-gray-800">{c.name}</td>
+                    <td className="py-3 text-gray-500">{c.sectionCount}</td>
+                    <td className="py-3 text-gray-500">{new Date(c.createdAt).toLocaleDateString()}</td>
+                  </tr>
+                ))}
+                {classes.length === 0 && <tr><td colSpan={3}><EmptyState icon={<BookOpen size={28} />} title="No classes" description="This organization has not created any classes yet." /></td></tr>}
+              </tbody>
+            </table>
+          )}
         </div>
       )}
 

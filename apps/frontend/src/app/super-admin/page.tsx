@@ -52,7 +52,7 @@ interface SuperAdminDashboardData {
   totalClassrooms: number;
   activeSessions: number;
   securityAlerts: number;
-  systemUptime: number;
+  processUptimeSeconds: number;
   memory: {
     usedMb: number;
     totalMb: number;
@@ -181,8 +181,12 @@ export default function SuperAdminDashboard() {
     }
     try {
       setIsBroadcasting(true);
-      await new Promise((resolve) => setTimeout(resolve, 600));
-      toast.success('System announcement broadcasted to all organization admins!');
+      const res = await api.post('/super-admin/broadcast', {
+        title: broadcastTitle.trim(),
+        message: broadcastMessage.trim(),
+      });
+      const count = res.data?.data?.recipients ?? 0;
+      toast.success(`Announcement sent to ${count} organization admin${count === 1 ? '' : 's'}`);
       setIsBroadcastModalOpen(false);
       setBroadcastTitle('');
       setBroadcastMessage('');
@@ -193,6 +197,11 @@ export default function SuperAdminDashboard() {
     }
   };
 
+  const formatUptime = (sec: number) => {
+    if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))}m`;
+    if (sec < 86400) return `${Math.round(sec / 3600)}h`;
+    return `${Math.round(sec / 86400)}d`;
+  };
   const stats = data || {
     totalOrganizations: 0,
     activeOrganizations: 0,
@@ -206,23 +215,11 @@ export default function SuperAdminDashboard() {
     totalClassrooms: 0,
     activeSessions: 0,
     securityAlerts: 0,
-    systemUptime: 99.98,
-    memory: { usedMb: 128, totalMb: 512, percent: 25 },
-    aiModelMetrics: [
-      { model: 'Groq LLaMA 3.3 70B (Primary)', avgLatencyMs: 98, status: 'HEALTHY', sharePercent: 62 },
-      { model: 'Gemini 2.5 Flash (Multimodal)', avgLatencyMs: 145, status: 'HEALTHY', sharePercent: 28 },
-      { model: 'DeepSeek R1 Reasoner', avgLatencyMs: 280, status: 'STANDBY', sharePercent: 10 },
-    ],
-    tierDistribution: { ENTERPRISE: 4, GROWTH: 2, PRO: 1, FREE: 0 },
-    usageTrends: [
-      { day: 'Mon', aiRequests: 180, activeUsers: 340, assessments: 48, tokenThroughputK: 504 },
-      { day: 'Tue', aiRequests: 240, activeUsers: 410, assessments: 62, tokenThroughputK: 672 },
-      { day: 'Wed', aiRequests: 310, activeUsers: 490, assessments: 75, tokenThroughputK: 868 },
-      { day: 'Thu', aiRequests: 290, activeUsers: 470, assessments: 70, tokenThroughputK: 812 },
-      { day: 'Fri', aiRequests: 360, activeUsers: 530, assessments: 88, tokenThroughputK: 1008 },
-      { day: 'Sat', aiRequests: 190, activeUsers: 280, assessments: 35, tokenThroughputK: 532 },
-      { day: 'Sun', aiRequests: 150, activeUsers: 240, assessments: 28, tokenThroughputK: 420 },
-    ],
+    processUptimeSeconds: 0,
+    memory: { usedMb: 0, totalMb: 0, percent: 0 },
+    aiModelMetrics: [],
+    tierDistribution: {},
+    usageTrends: [],
     topOrganizations: [],
     recentActivity: [],
   };
@@ -256,12 +253,14 @@ export default function SuperAdminDashboard() {
             <div className="flex items-center gap-2.5 mb-2.5">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold tracking-wide uppercase">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                Cluster Operational • SLA {stats.systemUptime}%
+                API online • up {formatUptime(stats.processUptimeSeconds)}
               </span>
-              <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-700 text-[11px] font-medium border border-neutral-200">
-                <Radio className="w-3 h-3 text-[#e05934]" />
-                Primary Gateway: Groq LLaMA 3.3
-              </span>
+              {stats.aiModelMetrics.length > 0 && (
+                <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-700 text-[11px] font-medium border border-neutral-200">
+                  <Radio className="w-3 h-3 text-[#e05934]" />
+                  Busiest AI provider: {[...stats.aiModelMetrics].sort((a, b) => b.sharePercent - a.sharePercent)[0].model}
+                </span>
+              )}
             </div>
 
             <h1 className="text-2xl md:text-3xl lg:text-4xl font-extrabold tracking-tight text-neutral-900">
@@ -336,7 +335,7 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <Cpu className="w-4 h-4 text-purple-600 shrink-0" />
             <div>
-              <div className="text-[11px] text-neutral-400 uppercase font-bold">Cluster Memory</div>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">API Memory</div>
               <div className="font-extrabold text-neutral-900 text-sm">
                 {stats.memory.usedMb} MB <span className="text-[11px] text-neutral-500 font-medium">({stats.memory.percent}%)</span>
               </div>
@@ -346,9 +345,9 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <ShieldCheck className="w-4 h-4 text-emerald-600 shrink-0" />
             <div>
-              <div className="text-[11px] text-neutral-400 uppercase font-bold">Security Posture</div>
-              <div className="font-extrabold text-emerald-700 text-sm">
-                0 Threats <span className="text-[11px] text-neutral-500 font-medium">Guard Active</span>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">Audit Activity</div>
+              <div className="font-extrabold text-neutral-900 text-sm">
+                {stats.securityAlerts} <span className="text-[11px] text-neutral-500 font-medium">events in 24h</span>
               </div>
             </div>
           </div>
@@ -366,7 +365,7 @@ export default function SuperAdminDashboard() {
             color: 'text-blue-600',
             bg: 'bg-blue-50',
             border: 'border-blue-100',
-            badge: '+12% MoM',
+            badge: `${stats.activeOrganizations} live`,
             badgeColor: 'text-blue-700 bg-blue-50',
           },
           {
@@ -381,14 +380,14 @@ export default function SuperAdminDashboard() {
             badgeColor: 'text-orange-700 bg-orange-50',
           },
           {
-            title: 'AI INFERENCE',
-            value: stats.totalGeneratedPapers * 8 + 140,
-            sub: 'Queries Processed Today',
+            title: 'AI GENERATION',
+            value: stats.totalGeneratedPapers,
+            sub: 'AI papers generated',
             icon: Sparkles,
             color: 'text-purple-600',
             bg: 'bg-purple-50',
             border: 'border-purple-100',
-            badge: '98ms TTFT',
+            badge: stats.aiModelMetrics.length ? `${Math.round(stats.aiModelMetrics.reduce((a, m) => a + m.avgLatencyMs, 0) / stats.aiModelMetrics.length)}ms avg` : 'No AI traffic yet',
             badgeColor: 'text-purple-700 bg-purple-50',
           },
           {
@@ -403,14 +402,14 @@ export default function SuperAdminDashboard() {
             badgeColor: 'text-emerald-700 bg-emerald-50',
           },
           {
-            title: 'SLA UPTIME',
-            value: `${stats.systemUptime}%`,
-            sub: 'High Availability Cluster',
+            title: 'API UPTIME',
+            value: formatUptime(stats.processUptimeSeconds),
+            sub: 'Since last restart',
             icon: Database,
             color: 'text-indigo-600',
             bg: 'bg-indigo-50',
             border: 'border-indigo-100',
-            badge: 'Tier-4 SLA',
+            badge: `${stats.memory.percent}% heap`,
             badgeColor: 'text-indigo-700 bg-indigo-50',
           },
           {
@@ -633,6 +632,9 @@ export default function SuperAdminDashboard() {
             </div>
 
             <div className="flex flex-col gap-3">
+              {stats.aiModelMetrics.length === 0 && (
+                <p className="text-xs text-neutral-500 py-6 text-center">No AI requests recorded since the API last restarted.</p>
+              )}
               {stats.aiModelMetrics.map((model) => (
                 <div
                   key={model.model}
@@ -641,9 +643,11 @@ export default function SuperAdminDashboard() {
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-bold text-neutral-900">{model.model}</span>
                     <span className={`px-2 py-0.5 rounded-full text-[11px] font-bold ${
-                      model.status === 'HEALTHY' 
-                        ? 'bg-emerald-100 text-emerald-800' 
-                        : 'bg-amber-100 text-amber-800'
+                      model.status === 'HEALTHY'
+                        ? 'bg-emerald-100 text-emerald-800'
+                        : model.status === 'DOWN'
+                          ? 'bg-red-100 text-red-800'
+                          : 'bg-amber-100 text-amber-800'
                     }`}>
                       {model.status}
                     </span>
