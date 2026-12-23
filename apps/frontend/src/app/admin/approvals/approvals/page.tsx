@@ -6,13 +6,11 @@ import {
   Eye,
   Download,
   FileText,
-  Zap,
   History,
   Loader2,
   CheckCircle2,
   XCircle,
   Clock,
-  Sparkles,
   TrendingUp,
   Search,
   Check,
@@ -40,11 +38,14 @@ import { cn } from '@/lib/utils';
 import Link from 'next/link';
 import {
   Button as DSButton,
+  Dialog,
+  useConfirm,
   EmptyState,
   ErrorState,
   Input,
   LoadingState,
 } from '@/design-system';
+import { orgQuery, plural, serverMessage } from '@/lib/admin-accounts';
 
 // ── Interfaces ──
 interface PaperQuestion {
@@ -99,31 +100,6 @@ interface PendingApproval {
   generatedPapers?: GeneratedPaper[];
 }
 
-// ── Mini Sparkline Bars ──
-function MetricBars({
-  values,
-  color = '#0284c7',
-}: {
-  values: number[];
-  color?: string;
-}) {
-  const max = Math.max(...values, 1);
-  return (
-    <div className="flex h-8 w-12 shrink-0 items-end justify-between gap-1">
-      {values.map((val, idx) => (
-        <span
-          key={idx}
-          className="w-1.5 rounded-t-xs transition-[width,height] duration-300"
-          style={{
-            height: `${Math.max((val / max) * 100, 15)}%`,
-            backgroundColor: color,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 // ── Metric Card Component ──
 function MetricCard({
   title,
@@ -131,16 +107,12 @@ function MetricCard({
   trend,
   trendType = 'neutral',
   icon: Icon,
-  bars,
-  color = '#0284c7',
 }: {
   title: string;
   value: string | number;
   trend: string;
   trendType?: 'positive' | 'warning' | 'danger' | 'neutral';
   icon: React.ComponentType<{ className?: string }>;
-  bars: number[];
-  color?: string;
 }) {
   return (
     <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
@@ -173,14 +145,13 @@ function MetricCard({
             <span>{trend}</span>
           </p>
         </div>
-
-        <MetricBars values={bars} color={color} />
       </div>
     </div>
   );
 }
 
 export default function ApprovalsOverview() {
+  const askConfirm = useConfirm();
   const { user } = useAuthStore();
   const { activeOrganizationId } = useAdminAuthStore();
 
@@ -192,6 +163,8 @@ export default function ApprovalsOverview() {
   const [selectedItem, setSelectedItem] = useState<PendingApproval | null>(null);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [pdfLoading, setPdfLoading] = useState(false);
+  const [rejecting, setRejecting] = useState<PendingApproval | null>(null);
+  const [rejectReason, setRejectReason] = useState('');
 
   // Pagination
   const [currentPage, setCurrentPage] = useState(1);
@@ -209,8 +182,7 @@ export default function ApprovalsOverview() {
       toast.success('PDF opened in new tab!', { id: 'pdf-toast' });
       window.open(blobUrl, '_blank');
     } catch (err: any) {
-      console.error('Failed to load PDF:', err);
-      toast.error('Failed to load PDF. Please try again.', { id: 'pdf-toast' });
+      toast.error(serverMessage(err, 'The PDF could not be opened.'), { id: 'pdf-toast' });
     } finally {
       setPdfLoading(false);
     }
@@ -220,15 +192,12 @@ export default function ApprovalsOverview() {
     try {
       setLoading(true);
       setLoadError(null);
-      const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
-      const res = await api.get(`/admin/approvals${queryParams}`);
+      const res = await api.get(`/admin/approvals${orgQuery(activeOrganizationId)}`);
       if (res.data?.success) {
         setApprovals(res.data.data || []);
       }
     } catch (err) {
-      toast.error('Failed to load pending approvals');
-      setLoadError('Failed to load approvals. Please try again.');
-      console.error(err);
+      setLoadError(serverMessage(err, 'Approvals could not be loaded.'));
     } finally {
       setLoading(false);
     }
@@ -249,8 +218,8 @@ export default function ApprovalsOverview() {
   const handleApprove = async (id: string) => {
     try {
       setActionLoading(id);
-      await api.post(`/admin/approvals/${id}/approve`);
-      toast.success('Assessment approved & published successfully');
+      await api.post(`/admin/approvals/${id}/approve${orgQuery(activeOrganizationId)}`);
+      toast.success('Assessment approved and published');
       setApprovals((prev) =>
         prev.map((a) =>
           a.id === id
@@ -262,23 +231,29 @@ export default function ApprovalsOverview() {
         setSelectedItem((prev) => (prev ? { ...prev, status: 'PUBLISHED' } : null));
       }
     } catch (err) {
-      toast.error('Failed to approve assessment');
+      toast.error(serverMessage(err, 'The assessment could not be approved.'));
     } finally {
       setActionLoading(null);
     }
   };
 
-  const handleReject = async (id: string) => {
+  const openReject = (item: PendingApproval) => {
+    // Close the details panel first: two open modals would fight over keyboard focus.
+    setSelectedItem(null);
+    setRejectReason('');
+    setRejecting(item);
+  };
+
+  const handleReject = async (id: string, reviewComments: string) => {
     try {
       setActionLoading(id);
-      await api.post(`/admin/approvals/${id}/reject`, {
-        reviewComments: 'Changes requested by administrator',
-      });
-      toast.success('Assessment returned for revision');
+      await api.post(`/admin/approvals/${id}/reject${orgQuery(activeOrganizationId)}`, { reviewComments });
+      setRejecting(null);
+      toast.success('Assessment rejected');
       setApprovals((prev) =>
         prev.map((a) =>
           a.id === id
-            ? { ...a, status: 'REJECTED', rejectedAt: new Date().toISOString() }
+            ? { ...a, status: 'REJECTED', rejectedAt: new Date().toISOString(), reviewComments }
             : a
         )
       );
@@ -286,7 +261,7 @@ export default function ApprovalsOverview() {
         setSelectedItem((prev) => (prev ? { ...prev, status: 'REJECTED' } : null));
       }
     } catch (err) {
-      toast.error('Failed to reject assessment');
+      toast.error(serverMessage(err, 'The assessment could not be rejected.'));
     } finally {
       setActionLoading(null);
     }
@@ -294,30 +269,39 @@ export default function ApprovalsOverview() {
 
   const handleBulkApprove = async () => {
     const pendingItems = approvals.filter(
-      (a) => a.status === 'PENDING_APPROVAL' || a.status === 'COMPLETED'
+      (a) => a.status === 'PENDING_APPROVAL'
     );
     if (pendingItems.length === 0) {
       toast('No pending assessments in queue');
       return;
     }
 
-    try {
-      setActionLoading('BULK');
-      for (const item of pendingItems) {
-        await api.post(`/admin/approvals/${item.id}/approve`);
+    const ok = await askConfirm({
+      message: `Publish ${plural(pendingItems.length, 'waiting assessment')}? Students will be able to see them.`,
+    });
+    if (!ok) return;
+
+    setActionLoading('BULK');
+    let approved = 0;
+    let firstError: string | null = null;
+    for (const item of pendingItems) {
+      try {
+        await api.post(`/admin/approvals/${item.id}/approve${orgQuery(activeOrganizationId)}`);
+        approved += 1;
+      } catch (err) {
+        firstError ??= serverMessage(err, 'The server refused the request.');
       }
-      toast.success(`Successfully approved ${pendingItems.length} assessments`);
-      fetchApprovals();
-    } catch (err) {
-      toast.error('Bulk approval failed');
-    } finally {
-      setActionLoading(null);
     }
+    setActionLoading(null);
+    const failed = pendingItems.length - approved;
+    if (approved > 0) toast.success(`${plural(approved, 'assessment')} approved`);
+    if (failed > 0) toast.error(`${plural(failed, 'assessment')} could not be approved: ${firstError}`);
+    void fetchApprovals();
   };
 
   // Real Counts from Database
   const pendingCount = approvals.filter(
-    (a) => a.status === 'PENDING_APPROVAL' || a.status === 'COMPLETED'
+    (a) => a.status === 'PENDING_APPROVAL'
   ).length;
   const approvedCount = approvals.filter((a) => a.status === 'PUBLISHED').length;
   const rejectedCount = approvals.filter((a) => a.status === 'REJECTED').length;
@@ -325,7 +309,7 @@ export default function ApprovalsOverview() {
 
   // Filtered List
   const filteredApprovals = approvals.filter((item) => {
-    const isPending = item.status === 'PENDING_APPROVAL' || item.status === 'COMPLETED';
+    const isPending = item.status === 'PENDING_APPROVAL';
     if (activeTab === 'PENDING' && !isPending) return false;
     if (activeTab === 'PUBLISHED' && item.status !== 'PUBLISHED') return false;
     if (activeTab === 'REJECTED' && item.status !== 'REJECTED') return false;
@@ -391,13 +375,13 @@ export default function ApprovalsOverview() {
           <div className="flex items-center gap-2 text-xs text-neutral-500 font-medium">
             <span>Admin Portal</span>
             <span>›</span>
-            <span className="text-neutral-900 font-semibold">Approvals & Verification</span>
+            <span className="text-neutral-900 font-semibold">Approvals</span>
           </div>
           <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-neutral-900">
             Approvals Queue
           </h1>
           <p className="text-sm text-neutral-500 font-normal">
-            Review and verify assessment publications, curriculum updates, and institutional submissions.
+            Review assessments before they are published to students.
           </p>
         </div>
 
@@ -409,7 +393,7 @@ export default function ApprovalsOverview() {
             onClick={() => window.print()}
           >
             <Download className="size-3.5 mr-1.5 text-neutral-500" />
-            Export Log
+            Print
           </Button>
 
           <Button
@@ -418,12 +402,8 @@ export default function ApprovalsOverview() {
             disabled={actionLoading === 'BULK' || pendingCount === 0}
             className="h-9.5 rounded-xl px-4 text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white shadow-xs disabled:opacity-50"
           >
-            {actionLoading === 'BULK' ? (
-              <Loader2 className="size-3.5 mr-1.5 animate-spin" />
-            ) : (
-              <Zap className="size-3.5 mr-1.5 fill-current" />
-            )}
-            Bulk Approve ({pendingCount})
+            {actionLoading === 'BULK' && <Loader2 className="size-3.5 mr-1.5 animate-spin" />}
+            Approve all waiting ({pendingCount})
           </Button>
         </div>
       </div>
@@ -431,71 +411,35 @@ export default function ApprovalsOverview() {
       {/* ── 2. Top 4 Metric Cards (Matching Medesk Layout) ── */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
         <MetricCard
-          title="Pending Queue"
+          title="Waiting for approval"
           value={pendingCount}
-          trend={pendingCount > 0 ? `${pendingCount} requires review` : 'All clear'}
+          trend={pendingCount > 0 ? 'Needs review' : 'Nothing waiting'}
           trendType={pendingCount > 0 ? 'warning' : 'positive'}
           icon={Clock}
-          bars={[
-            Math.max(1, pendingCount - 3),
-            Math.max(1, pendingCount - 2),
-            Math.max(1, pendingCount - 1),
-            pendingCount,
-            pendingCount,
-            Math.max(1, pendingCount),
-          ]}
-          color="#f59e0b"
         />
 
         <MetricCard
-          title="Approved & Published"
+          title="Published"
           value={approvedCount}
-          trend={approvedCount > 0 ? `${approvedCount} live papers` : '0 published'}
-          trendType={approvedCount > 0 ? 'positive' : 'neutral'}
+          trend={'Visible to students'}
+          trendType="neutral"
           icon={CheckCircle2}
-          bars={[
-            Math.max(1, approvedCount - 4),
-            Math.max(1, approvedCount - 2),
-            approvedCount,
-            approvedCount,
-            approvedCount,
-            Math.max(1, approvedCount),
-          ]}
-          color="#10b981"
         />
 
         <MetricCard
-          title="Rejections & Revisions"
+          title="Rejected"
           value={rejectedCount}
-          trend={rejectedCount > 0 ? `${rejectedCount} returned` : '0 returned'}
-          trendType={rejectedCount > 0 ? 'danger' : 'neutral'}
+          trend={'Sent back to the teacher'}
+          trendType="neutral"
           icon={XCircle}
-          bars={[
-            Math.max(1, rejectedCount - 1),
-            rejectedCount,
-            rejectedCount,
-            rejectedCount,
-            rejectedCount,
-            Math.max(1, rejectedCount),
-          ]}
-          color="#ef4444"
         />
 
         <MetricCard
-          title="Total Processed"
+          title="All"
           value={totalCount}
-          trend={`${totalCount} submissions in record`}
+          trend="Waiting, published and rejected"
           trendType="neutral"
           icon={FileText}
-          bars={[
-            Math.max(1, totalCount - 5),
-            Math.max(1, totalCount - 3),
-            Math.max(1, totalCount - 1),
-            totalCount,
-            totalCount,
-            Math.max(1, totalCount),
-          ]}
-          color="#0284c7"
         />
       </div>
 
@@ -581,8 +525,8 @@ export default function ApprovalsOverview() {
           <div className="flex flex-1 items-center justify-center min-h-[500px]">
             <EmptyState
               icon={<CheckCircle2 className="size-8" />}
-              title="All caught up!"
-              description={`There are no ${activeTab !== 'ALL' ? activeTab.toLowerCase() + ' ' : ''}approvals in the queue right now.`}
+              title="Nothing to show"
+              description={searchQuery.trim() ? 'No assessment matches this search.' : 'There are no assessments in this list right now.'}
             />
           </div>
         ) : (
@@ -604,7 +548,7 @@ export default function ApprovalsOverview() {
                     : 'Faculty Member';
                   const initials = author.slice(0, 2).toUpperCase();
                   const isPending =
-                    item.status === 'PENDING_APPROVAL' || item.status === 'COMPLETED';
+                    item.status === 'PENDING_APPROVAL';
 
                   const dateObj = new Date(item.createdAt);
                   const formattedDate = isNaN(dateObj.getTime())
@@ -701,7 +645,7 @@ export default function ApprovalsOverview() {
                                 size="sm"
                                 variant="outline"
                                 disabled={actionLoading === item.id}
-                                onClick={() => handleReject(item.id)}
+                                onClick={() => openReject(item)}
                                 className="h-7.5 px-2.5 rounded-lg text-xs font-semibold text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
                               >
                                 Reject
@@ -736,72 +680,19 @@ export default function ApprovalsOverview() {
         )}
       </div>
 
-      {/* ── 4. Bottom Grid: Smart Assistant & Recent Activity ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-5">
-        {/* Left: Smart Approval Assistant (AI Model) */}
-        <div className="lg:col-span-2 rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="size-8 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center border border-amber-100">
-                <Sparkles className="size-4" />
-              </div>
-              <h2 className="text-base font-bold text-neutral-900 tracking-tight">
-                Smart Approval Assistant (AI Model)
-              </h2>
-            </div>
-            <p className="text-xs text-neutral-500 leading-relaxed max-w-xl">
-              Vidya AI automated verification scans syllabus alignment, marks distribution, and grading criteria across all pending assessments.
-            </p>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-6">
-              <div className="rounded-xl bg-neutral-50 border border-neutral-100 p-4">
-                <p className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider mb-1">
-                  Queue Health Status
-                </p>
-                <div className="flex items-center gap-2">
-                  <span className={cn('size-2 rounded-full', pendingCount > 0 ? 'bg-amber-500' : 'bg-emerald-500')} />
-                  <span className="text-sm font-bold text-neutral-900">
-                    {pendingCount > 0 ? `${pendingCount} Items Awaiting Review` : 'All Queue Clear'}
-                  </span>
-                </div>
-              </div>
-
-              <div className="rounded-xl bg-neutral-50 border border-neutral-100 p-4">
-                <p className="text-[11px] font-semibold text-neutral-500 uppercase tracking-wider mb-1">
-                  Total Approved Papers
-                </p>
-                <div className="flex items-center gap-2 text-emerald-600">
-                  <CheckCircle2 className="size-4" />
-                  <span className="text-sm font-bold text-neutral-900">{approvedCount} Published</span>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <div className="mt-6 pt-4 border-t border-neutral-100 flex justify-end">
-            <Button
-              type="button"
-              onClick={handleBulkApprove}
-              disabled={actionLoading === 'BULK' || pendingCount === 0}
-              className="h-9.5 rounded-xl px-4 text-xs font-semibold bg-neutral-900 hover:bg-neutral-800 text-white"
-            >
-              <Zap className="size-3.5 mr-1.5 fill-current" />
-              Bulk Approve Verified Items
-            </Button>
-          </div>
-        </div>
-
+      {/* ── 4. Latest decisions ── */}
+      <div>
         {/* Right: Recent Audit Trail / History */}
         <div className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between">
           <div>
             <div className="flex items-center justify-between mb-1">
               <h2 className="text-base font-bold text-neutral-900 tracking-tight">
-                Recent Audit Trail
+                Latest decisions
               </h2>
               <History className="size-4 text-neutral-400" />
             </div>
             <p className="text-xs text-neutral-500 mb-5">
-              Live audit record of approved and rejected assessments.
+              The five most recent approvals and rejections.
             </p>
 
             <div className="space-y-4">
@@ -833,7 +724,7 @@ export default function ApprovalsOverview() {
                 })
               ) : (
                 <div className="py-8 text-center text-xs text-neutral-400">
-                  No recent audit records found.
+                  No decisions yet.
                 </div>
               )}
             </div>
@@ -844,7 +735,7 @@ export default function ApprovalsOverview() {
               variant="outline"
               className="w-full h-9.5 text-xs font-semibold rounded-xl border-neutral-200 bg-white hover:bg-neutral-50 text-neutral-800"
             >
-              View System Analytics
+              Open analytics
               <ArrowRight className="size-3.5 ml-1.5" />
             </Button>
           </Link>
@@ -868,7 +759,7 @@ export default function ApprovalsOverview() {
               {/* Header */}
               <header className="flex h-16 shrink-0 items-center justify-between border-b border-neutral-100 px-6">
                 <SheetTitle className="text-base font-bold text-neutral-900">
-                  Assessment Verification Details
+                  Assessment details
                 </SheetTitle>
                 <Button
                   type="button"
@@ -952,6 +843,12 @@ export default function ApprovalsOverview() {
                     </div>
                   );
                 })()}
+
+                {selectedItem.status === 'REJECTED' && selectedItem.reviewComments && (
+                  <div className="rounded-xl border border-red-100 bg-red-50 p-4 text-xs text-red-800">
+                    <span className="font-bold">Reason for rejection:</span> {selectedItem.reviewComments}
+                  </div>
+                )}
 
                 {/* Description */}
                 {selectedItem.description && (
@@ -1075,16 +972,16 @@ export default function ApprovalsOverview() {
 
               {/* Footer Actions */}
               <footer className="border-t border-neutral-100 p-4 bg-neutral-50/50 flex gap-2.5">
-                {(selectedItem.status === 'PENDING_APPROVAL' || selectedItem.status === 'COMPLETED') ? (
+                {selectedItem.status === 'PENDING_APPROVAL' ? (
                   <>
                     <Button
                       type="button"
                       variant="outline"
                       disabled={actionLoading === selectedItem.id}
-                      onClick={() => handleReject(selectedItem.id)}
+                      onClick={() => openReject(selectedItem)}
                       className="flex-1 h-10 rounded-xl text-xs font-bold text-red-600 border-red-200 hover:bg-red-50"
                     >
-                      Reject / Request Revision
+                      Reject
                     </Button>
                     <Button
                       type="button"
@@ -1115,6 +1012,39 @@ export default function ApprovalsOverview() {
           )}
         </SheetContent>
       </Sheet>
+
+      <Dialog
+        open={rejecting !== null}
+        onClose={() => setRejecting(null)}
+        title="Reject this assessment?"
+        size="sm"
+        footer={
+          <>
+            <DSButton variant="secondary" onClick={() => setRejecting(null)}>
+              Cancel
+            </DSButton>
+            <DSButton
+              variant="danger"
+              disabled={!rejectReason.trim()}
+              loading={rejecting !== null && actionLoading === rejecting.id}
+              onClick={() => rejecting && void handleReject(rejecting.id, rejectReason.trim())}
+            >
+              Reject
+            </DSButton>
+          </>
+        }
+      >
+        <label htmlFor="approval-reject-reason" className="text-sm font-semibold text-neutral-900">
+          What should the teacher change?
+        </label>
+        <textarea
+          id="approval-reject-reason"
+          rows={4}
+          value={rejectReason}
+          onChange={(e) => setRejectReason(e.target.value)}
+          className="ds-focus mt-2 w-full rounded-lg border border-neutral-200 p-3 text-sm"
+        />
+      </Dialog>
     </div>
   );
 }

@@ -11,6 +11,7 @@ interface ErrorStateProps {
 export function ErrorState({ message = 'Something went wrong', onRetry }: ErrorStateProps) {
   return (
     <div
+      role="alert"
       style={{
         display: 'flex',
         flexDirection: 'column',

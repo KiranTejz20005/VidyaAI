@@ -12,8 +12,8 @@ interface SuccessViewProps {
   requestedMarks: number | null | undefined;
   duration: number;
   subject?: string;
-  schoolName?: string;
-  className?: string;
+  /** Subject, class and school that are actually known. */
+  details?: string;
   onRegenerate: () => void;
   isRetrying: boolean;
 }
@@ -49,21 +49,9 @@ function CheckmarkCircle() {
 
 export function SuccessView({
   assignmentId, isPartial, generatedCount, requestedCount,
-  generatedMarks, requestedMarks, duration, subject, schoolName, className,
+  generatedMarks, requestedMarks, duration, details,
   onRegenerate, isRetrying,
 }: SuccessViewProps) {
-  const normalizedSchoolName =
-    schoolName && schoolName.trim().toLowerCase() !== 'school'
-      ? schoolName
-      : 'Delhi Public School';
-
-  const normalizedClassName =
-    className &&
-    className.trim().toLowerCase() !== 'not specified' &&
-    className.trim().toLowerCase() !== 'class not specified'
-      ? className
-      : 'Class 8';
-
   return (
     <motion.div
       initial={{ opacity: 0, y: 24 }}
@@ -89,13 +77,7 @@ export function SuccessView({
               : 'Your assignment has been generated successfully and is ready to view.'}
           </p>
 
-          <div className="flex flex-wrap justify-center items-center gap-x-3 gap-y-1 mt-2 text-xs sm:text-sm text-gray-500">
-            <span>{normalizedSchoolName}</span>
-            <span>•</span>
-            <span>{subject || 'Mathematics'}</span>
-            <span>•</span>
-            <span>{normalizedClassName}</span>
-          </div>
+          {details && <p className="mt-2 text-xs sm:text-sm text-gray-600">{details}</p>}
 
           <div className="grid w-full grid-cols-1 sm:grid-cols-3 gap-4 mt-8">
             {[

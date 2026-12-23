@@ -9,7 +9,6 @@ import {
   Search,
   MoreVertical,
   Users,
-  CheckCircle2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { formatDistanceToNow } from 'date-fns';
@@ -18,6 +17,15 @@ import { Pagination } from '@/components/ui/Pagination';
 import toast from 'react-hot-toast';
 import { useConfirm } from '@/design-system/ConfirmDialog';
 import { Button, Dialog, EmptyState, ErrorState, Input, LoadingState, Select } from '@/design-system';
+import { CredentialsDialog, type CredentialsReport } from '@/components/admin/CredentialsDialog';
+import {
+  orgQuery,
+  plural,
+  readCredential,
+  readImportResult,
+  serverMessage,
+  validateUserForm,
+} from '@/lib/admin-accounts';
 
 interface UnifiedUser {
   id: string;
@@ -27,8 +35,16 @@ interface UnifiedUser {
   role: string;
   status: string;
   institution: string;
+  institutionId?: string | null;
   lastActivity: string;
 }
+
+interface OrganizationOption {
+  id: string;
+  name: string;
+}
+
+const EMPTY_USER = { firstName: '', lastName: '', email: '', role: 'STUDENT', organizationId: '' };
 
 interface DirectoryData {
   users: UnifiedUser[];
@@ -61,22 +77,20 @@ export default function GlobalUsersDirectory() {
   const [activeActionMenu, setActiveActionMenu] = useState<string | null>(null);
 
   // New User Form State
-  const [newUserForm, setNewUserForm] = useState({
-    firstName: '',
-    lastName: '',
-    email: '',
-    role: 'STUDENT',
-    organizationId: '',
-  });
+  const [newUserForm, setNewUserForm] = useState(EMPTY_USER);
   const [isCreatingUser, setIsCreatingUser] = useState(false);
   const [createUserError, setCreateUserError] = useState<string | null>(null);
 
   // Bulk Import State
   const [importFile, setImportFile] = useState<File | null>(null);
   const [isImporting, setIsImporting] = useState(false);
-  const [importResult, setImportResult] = useState<any>(null);
+  const [importOrgId, setImportOrgId] = useState('');
+  const [importRole, setImportRole] = useState<'STUDENT' | 'TEACHER'>('STUDENT');
   const [importError, setImportError] = useState<string | null>(null);
-  const [isEmailManuallyEdited, setIsEmailManuallyEdited] = useState(false);
+  const [organizations, setOrganizations] = useState<OrganizationOption[]>([]);
+  const [orgLoadError, setOrgLoadError] = useState<string | null>(null);
+  // New temporary passwords, held only while the one-time dialog is open.
+  const [credentials, setCredentials] = useState<CredentialsReport | null>(null);
 
   // Filters
   const {
@@ -123,26 +137,73 @@ export default function GlobalUsersDirectory() {
     return () => clearInterval(interval);
   }, [fetchDirectoryData]);
 
+  // The directory only carries its five largest organizations, so the pickers load the full list.
+  const fetchOrganizations = useCallback(async () => {
+    try {
+      const res = await api.get('/super-admin/organizations');
+      setOrganizations(res.data?.data ?? []);
+      setOrgLoadError(null);
+    } catch (err) {
+      setOrgLoadError(serverMessage(err, 'The organization list could not be loaded.'));
+    }
+  }, []);
+
+  useEffect(() => {
+    void fetchOrganizations();
+  }, [fetchOrganizations]);
+
   const handleCreateUser = async () => {
+    const problem =
+      validateUserForm(newUserForm) ??
+      (newUserForm.role !== 'SUPER_ADMIN' && !newUserForm.organizationId ? 'Choose an organization for this account.' : null);
+    if (problem) {
+      setCreateUserError(problem);
+      return;
+    }
+    const account = {
+      name: `${newUserForm.firstName.trim()} ${newUserForm.lastName.trim()}`,
+      email: newUserForm.email.trim(),
+    };
     try {
       setIsCreatingUser(true);
       setCreateUserError(null);
-      await api.post('/admin/users', newUserForm);
-      toast.success('User identity created');
+      const res = await api.post('/admin/users', {
+        firstName: newUserForm.firstName.trim(),
+        lastName: newUserForm.lastName.trim(),
+        email: account.email,
+        role: newUserForm.role,
+        // The API accepts an organization id or nothing at all; an empty string is rejected.
+        ...(newUserForm.organizationId ? { organizationId: newUserForm.organizationId } : {}),
+      });
+      const credential = readCredential(res.data, account);
+      if (credential) {
+        setCredentials({ title: 'Account created', accounts: [credential] });
+      } else {
+        toast.success('Account created');
+      }
       setIsNewUserOpen(false);
-      setNewUserForm({ firstName: '', lastName: '', email: '', role: 'STUDENT', organizationId: '' });
-      setIsEmailManuallyEdited(false);
-      fetchDirectoryData();
-    } catch (err: any) {
-      setCreateUserError(err.response?.data?.error || err.message || 'Failed to create user');
+      setNewUserForm(EMPTY_USER);
+      void fetchDirectoryData();
+    } catch (err) {
+      setCreateUserError(serverMessage(err, 'The account could not be created.'));
     } finally {
       setIsCreatingUser(false);
     }
   };
 
+  const closeImport = () => {
+    setIsBulkImportOpen(false);
+    setImportFile(null);
+    setImportError(null);
+  };
+
   const handleBulkImport = async () => {
+    if (!importOrgId) {
+      setImportError('Choose the organization these people belong to.');
+      return;
+    }
     if (!importFile) {
-      setImportError('Please select a CSV file to import.');
+      setImportError('Choose a CSV or Excel file.');
       return;
     }
     try {
@@ -150,14 +211,18 @@ export default function GlobalUsersDirectory() {
       setImportError(null);
       const formData = new FormData();
       formData.append('file', importFile);
-      const res = await api.post('/admin/users/import', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+      const endpoint = importRole === 'STUDENT' ? '/admin/students/import' : '/admin/faculty/import';
+      const res = await api.post(`${endpoint}${orgQuery(importOrgId)}`, formData);
+      const result = readImportResult(res.data);
+      setCredentials({
+        title: `${plural(result.created, 'account')} created`,
+        accounts: result.accounts,
+        errors: result.errors,
       });
-      setImportResult(res.data?.data || res.data);
-      toast.success('Bulk import finished');
-      fetchDirectoryData();
-    } catch (err: any) {
-      setImportError(err.response?.data?.error || err.message || 'Import failed');
+      closeImport();
+      void fetchDirectoryData();
+    } catch (err) {
+      setImportError(serverMessage(err, 'The file could not be imported.'));
     } finally {
       setIsImporting(false);
     }
@@ -168,7 +233,7 @@ export default function GlobalUsersDirectory() {
     const isSuspended = u.status === 'SUSPENDED';
     if (!(await askConfirm({ message: `Are you sure you want to ${isSuspended ? 'activate' : 'suspend'} ${u.firstName} ${u.lastName} (${u.email})?`, danger: true }))) return;
     try {
-      await api.put(`/admin/users/${u.id}/suspend`, { suspend: !isSuspended });
+      await api.put(`/admin/users/${u.id}/suspend${orgQuery(u.institutionId)}`, { suspend: !isSuspended });
       toast.success(`User ${isSuspended ? 'activated' : 'suspended'} successfully.`);
       fetchDirectoryData();
     } catch (err: any) {
@@ -178,14 +243,14 @@ export default function GlobalUsersDirectory() {
 
   const handleResetPassword = async (u: UnifiedUser) => {
     setActiveActionMenu(null);
-    if (!(await askConfirm({ message: `Generate a temporary password reset for ${u.firstName} ${u.lastName}?`, danger: false }))) return;
+    if (!(await askConfirm({ message: `Reset the password for ${u.firstName} ${u.lastName}? Their current password stops working.`, danger: false }))) return;
     try {
-      const res = await api.post(`/admin/users/${u.id}/reset-password`);
-      const tempPass = res.data?.data?.tempPassword || res.data?.tempPassword;
-      if (tempPass) {
-        toast.success(`Temporary password: ${tempPass}`, { duration: 10000 });
+      const res = await api.post(`/admin/users/${u.id}/reset-password${orgQuery(u.institutionId)}`);
+      const credential = readCredential(res.data, { name: `${u.firstName} ${u.lastName}`, email: u.email });
+      if (credential) {
+        setCredentials({ title: 'Password reset', accounts: [credential] });
       } else {
-        toast.success('Password reset initiated successfully.');
+        toast.error('The password was reset, but the server did not return the temporary password.');
       }
     } catch (err: any) {
       toast.error(err.response?.data?.error || err.message || 'Password reset failed');
@@ -204,39 +269,6 @@ export default function GlobalUsersDirectory() {
     }
   };
 
-  useEffect(() => {
-    if (isEmailManuallyEdited) return;
-    if (!newUserForm.firstName && !newUserForm.lastName) {
-      setNewUserForm((prev) => ({ ...prev, email: '' }));
-      return;
-    }
-    let domain = 'vidya.ai';
-    if (newUserForm.organizationId && data?.stats?.orgBreakdown) {
-      const org = data.stats.orgBreakdown.find((o) => o.id === newUserForm.organizationId);
-      if (org && org.code) {
-        domain = org.code.toLowerCase() + '.com';
-      } else if (org && org.name) {
-        domain = org.name.toLowerCase().replace(/[^a-z0-9]/g, '') + '.com';
-      }
-    }
-    const first = newUserForm.firstName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    const last = newUserForm.lastName.toLowerCase().replace(/[^a-z0-9]/g, '');
-    let emailPrefix = '';
-    if (first && last) emailPrefix = `${first}${last}`;
-    else if (first) emailPrefix = first;
-    else if (last) emailPrefix = last;
-
-    if (emailPrefix) {
-      setNewUserForm((prev) => ({ ...prev, email: `${emailPrefix}@${domain}` }));
-    }
-  }, [
-    newUserForm.firstName,
-    newUserForm.lastName,
-    newUserForm.organizationId,
-    data?.stats?.orgBreakdown,
-    isEmailManuallyEdited,
-  ]);
-
   const paginatedUsers = useMemo(() => {
     const start = (currentPage - 1) * itemsPerPage;
     return filteredUsers.slice(start, start + itemsPerPage);
@@ -253,10 +285,6 @@ export default function GlobalUsersDirectory() {
     return ROLE_STYLES[role] || { bg: 'bg-neutral-100 text-neutral-700 border-neutral-200', color: 'text-neutral-700', label: role };
   };
 
-  const { stats } = data || {
-    stats: { activeUsers: 0, inactiveUsers: 0, crossOrgEngagement: 0, orgBreakdown: [] },
-  };
-
   return (
     <div className="max-w-[1600px] mx-auto text-slate-900 font-sans flex flex-col gap-6">
       {/* Top Header */}
@@ -266,13 +294,13 @@ export default function GlobalUsersDirectory() {
             Global User Directory
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1">
-            Manage multi-tenant identity directory, credential policies, and cross-ecosystem synchronization
+            Every account across all organizations
           </p>
         </div>
 
         <div className="flex items-center gap-3">
           <Button variant="secondary" icon={<Upload className="w-4 h-4" />} onClick={() => setIsBulkImportOpen(true)}>
-            Bulk CSV Import
+            Import accounts
           </Button>
           <Button variant="primary" icon={<UserPlus className="w-4 h-4" />} onClick={() => setIsNewUserOpen(true)}>
             New User Identity
@@ -308,7 +336,7 @@ export default function GlobalUsersDirectory() {
             }}
             options={[
               { value: 'All Organizations', label: 'All Organizations' },
-              ...(stats?.orgBreakdown ?? []).map((o) => ({ value: o.name, label: o.name })),
+              ...organizations.map((o) => ({ value: o.name, label: o.name })),
             ]}
           />
 
@@ -550,6 +578,14 @@ export default function GlobalUsersDirectory() {
               {createUserError}
             </div>
           )}
+          {orgLoadError && (
+            <div role="alert" className="p-3 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs">
+              {orgLoadError}{' '}
+              <button type="button" className="font-bold underline" onClick={() => void fetchOrganizations()}>
+                Try again
+              </button>
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-3">
             <Input
@@ -570,11 +606,8 @@ export default function GlobalUsersDirectory() {
             label="Email Address"
             type="email"
             value={newUserForm.email}
-            onChange={(e) => {
-              setIsEmailManuallyEdited(true);
-              setNewUserForm((prev) => ({ ...prev, email: e.target.value }));
-            }}
-            placeholder="user@vidya.ai"
+            onChange={(e) => setNewUserForm((prev) => ({ ...prev, email: e.target.value }))}
+            placeholder="name@school.edu"
           />
 
           <Select
@@ -594,10 +627,8 @@ export default function GlobalUsersDirectory() {
             value={newUserForm.organizationId}
             onChange={(e) => setNewUserForm((prev) => ({ ...prev, organizationId: e.target.value }))}
             options={[
-              { value: '', label: 'Select Organization (Optional)' },
-              ...(stats?.orgBreakdown ?? [])
-                .filter((o) => o.id)
-                .map((o) => ({ value: o.id as string, label: o.name })),
+              { value: '', label: newUserForm.role === 'SUPER_ADMIN' ? 'No organization' : 'Choose an organization' },
+              ...organizations.map((o) => ({ value: o.id, label: o.name })),
             ]}
           />
         </div>
@@ -606,39 +637,68 @@ export default function GlobalUsersDirectory() {
       {/* Bulk Import Modal */}
       <Dialog
         open={isBulkImportOpen}
-        onClose={() => setIsBulkImportOpen(false)}
-        title="Bulk Import via CSV"
+        onClose={closeImport}
+        title="Import accounts"
         footer={
           <>
-            <Button variant="secondary" onClick={() => setIsBulkImportOpen(false)}>
-              Close
+            <Button variant="secondary" onClick={closeImport}>
+              Cancel
             </Button>
-            <Button variant="primary" onClick={handleBulkImport} disabled={!importFile || isImporting} loading={isImporting}>
-              {isImporting ? 'Importing...' : 'Upload & Process'}
+            <Button variant="primary" onClick={handleBulkImport} disabled={!importFile || !importOrgId} loading={isImporting}>
+              Import accounts
             </Button>
           </>
         }
       >
         <div className="space-y-4">
-          <div className="relative border-2 border-dashed border-neutral-200 hover:border-neutral-300 rounded-2xl p-8 text-center bg-neutral-50 flex flex-col items-center justify-center cursor-pointer">
+          <p className="text-xs text-neutral-500">
+            Up to 1,000 rows. Each new account gets a temporary password, shown once after the import.
+          </p>
+          {orgLoadError && (
+            <div role="alert" className="p-3 bg-amber-50 text-amber-800 border border-amber-200 rounded-xl text-xs">
+              {orgLoadError}{' '}
+              <button type="button" className="font-bold underline" onClick={() => void fetchOrganizations()}>
+                Try again
+              </button>
+            </div>
+          )}
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <Select
+              label="Organization"
+              value={importOrgId}
+              onChange={(e) => setImportOrgId(e.target.value)}
+              options={[
+                { value: '', label: 'Choose an organization' },
+                ...organizations.map((o) => ({ value: o.id, label: o.name })),
+              ]}
+            />
+            <Select
+              label="These people are"
+              value={importRole}
+              onChange={(e) => setImportRole(e.target.value === 'TEACHER' ? 'TEACHER' : 'STUDENT')}
+              options={[
+                { value: 'STUDENT', label: 'Students' },
+                { value: 'TEACHER', label: 'Faculty' },
+              ]}
+            />
+          </div>
+          <div className="relative border-2 border-dashed border-neutral-200 hover:border-neutral-300 focus-within:border-neutral-500 rounded-2xl p-8 text-center bg-neutral-50 flex flex-col items-center justify-center cursor-pointer">
             <input
               type="file"
-              accept=".csv,.xlsx"
-              aria-label="Select CSV file to import"
+              accept=".csv,.xlsx,.xls"
+              aria-label="Roster file"
               onChange={(e) => {
-                if (e.target.files && e.target.files.length > 0) {
-                  setImportFile(e.target.files[0]);
-                  setImportError(null);
-                  setImportResult(null);
-                }
+                setImportFile(e.target.files?.[0] ?? null);
+                setImportError(null);
               }}
-              className="absolute inset-0 opacity-0 cursor-pointer"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
             />
-            <Upload className="w-8 h-8 text-neutral-400 mb-2" />
-            <p className="text-xs font-bold text-neutral-800">
-              {importFile ? importFile.name : 'Click to select or drag CSV file here'}
+            <Upload className="w-8 h-8 text-neutral-400 mb-2" aria-hidden />
+            <p className="text-xs font-bold text-neutral-800">{importFile ? importFile.name : 'Choose a roster file'}</p>
+            <p className="text-[11px] text-neutral-500 mt-1">
+              Columns: firstName, lastName, email
+              {importRole === 'STUDENT' ? '. Optional: phone, rollNo, grade, section' : '. Optional: phone'}
             </p>
-            <p className="text-[11px] text-neutral-400 mt-1">Columns: firstName, lastName, email, role, code</p>
           </div>
 
           {importError && (
@@ -646,19 +706,10 @@ export default function GlobalUsersDirectory() {
               {importError}
             </div>
           )}
-
-          {importResult && (
-            <div className="p-3 bg-emerald-50 text-emerald-800 border border-emerald-200 rounded-xl text-xs space-y-1">
-              <div className="font-bold flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Import Completed</span>
-              </div>
-              <p>Created: {importResult.created || 0} users</p>
-              <p>Skipped / Duplicates: {importResult.skipped || importResult.duplicates || 0}</p>
-            </div>
-          )}
         </div>
       </Dialog>
+
+      <CredentialsDialog report={credentials} onClose={() => setCredentials(null)} />
     </div>
   );
 }

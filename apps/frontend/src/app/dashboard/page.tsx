@@ -4,44 +4,27 @@ import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { getDashboardRoute } from '@/utils/navigation';
 import { api } from '@/lib/api';
-import {
-  GraduationCap,
-  Users,
-  BookOpen,
-  Clock,
-  Plus,
-  UserPlus,
-  CheckCircle,
-  TrendingUp,
-} from 'lucide-react';
+import Link from 'next/link';
+import { GraduationCap, Users, BookOpen, Clock, Plus, UserPlus, CheckCircle } from 'lucide-react';
 import { PageHeader } from '@/design-system/PageHeader';
 import { MetricCard } from '@/design-system/MetricCard';
 import { ActionCard } from '@/design-system/ActionCard';
 import { Card } from '@/design-system/Card';
 import { LoadingState } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
-import { Button } from '@/design-system/Button';
 import { useAdminAuthStore } from '@/store/admin-auth.store';
 import { useAuthStore } from '@/store/auth.store';
+import { apiErrorMessage } from '@/lib/api-error';
+import { adminDashboardStats, type AdminDashboardInput } from '@/lib/dashboard-stats';
 
-interface DashboardData {
-  totalFaculty: number;
-  totalStudents: number;
-  totalClasses: number;
-  assessmentsByStatus: Record<string, number>;
-  totalAssessments: number;
-  totalLessons: number;
-  totalSubmissions: number;
-  recentActivity: Array<{
+interface DashboardData extends AdminDashboardInput {
+  recentActivity?: Array<{
     id: string;
     action: string;
     createdAt: string;
-    entity?: string;
-    user?: {
-      firstName: string | null;
-      lastName: string | null;
-      email: string | null;
-    } | null;
+    target?: string;
+    userName?: string;
+    type?: string;
   }>;
 }
 
@@ -74,8 +57,8 @@ export default function AdminDashboard() {
         } else {
           setError('Failed to load analytics');
         }
-      } catch {
-        setError('Failed to load dashboard');
+      } catch (err) {
+        setError(apiErrorMessage(err, 'Failed to load dashboard'));
       } finally {
         setLoading(false);
       }
@@ -88,21 +71,11 @@ export default function AdminDashboard() {
   // Non-admin roles are redirected to their own dashboard in the effect above.
   if (!isAdmin) return <LoadingState lines={4} />;
 
-  const stats = { 
-    totalFaculty: data?.totalFaculty || 0, 
-    totalStudents: data?.totalStudents || 0, 
-    totalClasses: data?.totalClasses || 0, 
-    pendingApprovals: data?.assessmentsByStatus?.['PENDING'] || 0 
-  };
+  const stats = adminDashboardStats(data);
   const activity = data?.recentActivity || [];
-  const summary = { 
-    publishedAssessments: data?.totalAssessments || 0, 
-    activeLessons: data?.totalLessons || 0, 
-    submissionRate: data?.totalSubmissions ? Math.min(100, Math.round((data.totalSubmissions / (data.totalStudents || 1)) * 100)) : 0 
-  };
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, position: 'relative', paddingBottom: 60 }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, position: 'relative' }}>
       <PageHeader
         title="Organization Admin Dashboard"
         subtitle="Monitor your institution at a glance and manage key educational assets."
@@ -117,29 +90,23 @@ export default function AdminDashboard() {
           icon={<GraduationCap size={20} color="var(--text-muted)" />}
           label="Total Faculty"
           value={stats.totalFaculty}
-          badgeText="+1 this month"
-          badgeVariant="brand"
         />
         <MetricCard
           icon={<Users size={20} color="var(--text-muted)" />}
           label="Total Students"
           value={stats.totalStudents}
-          badgeText="Stabilized"
-          badgeVariant="neutral"
         />
         <MetricCard
           icon={<BookOpen size={20} color="var(--text-muted)" />}
           label="Total Classes"
           value={stats.totalClasses}
-          badgeText="Active"
-          badgeVariant="brand"
         />
         <MetricCard
           icon={<Clock size={20} color="var(--text-muted)" />}
           label="Pending Approvals"
           value={stats.pendingApprovals}
-          badgeText="All clear"
-          badgeVariant="neutral"
+          badgeText={stats.pendingApprovals > 0 ? 'Needs review' : undefined}
+          badgeVariant="warning"
         />
       </div>
 
@@ -153,9 +120,9 @@ export default function AdminDashboard() {
             <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               Recent Activity
             </h3>
-            <a href="/admin/audit" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--brand)', textDecoration: 'none' }}>
-              View All
-            </a>
+            <Link href="/admin/audit" style={{ fontSize: 'var(--text-xs)', fontWeight: 700, color: 'var(--brand)', textDecoration: 'none' }}>
+              View audit log
+            </Link>
           </div>
           
           <div style={{ position: 'relative', flex: 1, paddingLeft: 8, overflowY: 'auto', maxHeight: 200, paddingRight: 8 }}>
@@ -168,13 +135,13 @@ export default function AdminDashboard() {
                     <div style={{ width: 12, height: 12, borderRadius: '50%', background: dotColors[i % dotColors.length], zIndex: 1, flexShrink: 0, marginTop: 4, marginLeft: -1 }} />
                     <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
                       <p style={{ fontSize: 'var(--text-sm)', color: 'var(--text-primary)', lineHeight: 1.4, fontWeight: 500 }}>
-                        {item.user ? (
-                          <><strong>{item.user.firstName || item.user.lastName || item.user.email || 'User'}</strong> performed </>
-                        ) : null}
-                        {item.action} {item.entity ? `on ${item.entity}` : ''}
+                        <strong>{item.action}</strong>
+                        {item.target ? `: ${item.target}` : ''}
+                        {/* Submissions arrive without the student's name, only a stock label. */}
+                        {item.userName && item.type !== 'SUBMISSION' ? ` by ${item.userName}` : ''}
                       </p>
                       <p style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-                        {item.createdAt ? new Date(item.createdAt).toLocaleString() : 'Invalid Date'}
+                        {item.createdAt ? new Date(item.createdAt).toLocaleString() : ''}
                       </p>
                     </div>
                   </div>
@@ -222,69 +189,33 @@ export default function AdminDashboard() {
           <h3 style={{ fontSize: 'var(--text-sm)', fontWeight: 700, color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em', marginBottom: 24 }}>
             Stats Summary
           </h3>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+          <dl style={{ display: 'flex', flexDirection: 'column', gap: 16, margin: 0 }}>
             {[
-              { label: 'Published Assessments', value: summary.publishedAssessments, color: '#111827' },
-              { label: 'Active Lessons', value: summary.activeLessons, color: '#92400E' },
-              { label: 'Submission Rate', value: `${summary.submissionRate}%`, color: '#10B981', valueColor: '#10B981' },
+              { label: 'Published Assessments', value: stats.publishedAssessments },
+              { label: 'All Assessments', value: stats.totalAssessments },
+              { label: 'Lessons', value: stats.totalLessons },
+              { label: 'Student Submissions', value: stats.totalSubmissions },
             ].map((item) => (
-              <div key={item.label} style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>{item.label}</span>
-                  <span style={{ color: item.valueColor || 'var(--text-primary)', fontSize: 'var(--text-base)' }}>{item.value}</span>
-                </div>
-                <div style={{ width: '100%', height: 8, background: 'var(--bg-hover)', borderRadius: 'var(--radius-pill)', overflow: 'hidden' }}>
-                  <div className="motion-reduce:transition-none" style={{
-                    width: '100%',
-                    height: '100%',
-                    background: item.color,
-                    borderRadius: 'var(--radius-pill)',
-                    transform: `scaleX(${(typeof item.value === 'number' ? Math.min(item.value * 10, 100) : summary.submissionRate) / 100})`,
-                    transformOrigin: 'left',
-                    transition: 'transform var(--dur-base) var(--ease-out)',
-                  }} />
-                </div>
+              <div
+                key={item.label}
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  paddingBottom: 12,
+                  borderBottom: '1px solid var(--border)',
+                  fontSize: 'var(--text-sm)',
+                  fontWeight: 600,
+                }}
+              >
+                <dt style={{ color: 'var(--text-secondary)' }}>{item.label}</dt>
+                <dd style={{ margin: 0, color: 'var(--text-primary)', fontSize: 'var(--text-base)' }}>{item.value}</dd>
               </div>
             ))}
-          </div>
-          
-          <div style={{ 
-            marginTop: 'auto', 
-            background: '#F9FAFB', 
-            padding: 16, 
-            borderRadius: 'var(--radius-md)', 
-            display: 'flex', 
-            gap: 10, 
-            alignItems: 'flex-start' 
-          }}>
-            <TrendingUp size={18} color="#10B981" style={{ flexShrink: 0, marginTop: 2 }} />
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <strong style={{ fontSize: 'var(--text-xs)', color: 'var(--text-primary)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Insights</strong>
-              <span style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)', lineHeight: 1.4 }}>
-                Submission rate is currently stable but needs improvement in Science modules.
-              </span>
-            </div>
-          </div>
+          </dl>
         </Card>
       </div>
 
-      <Button
-        icon={<span aria-hidden="true" style={{ color: 'var(--brand)' }}>✨</span>}
-        style={{
-          position: 'fixed',
-          bottom: 32,
-          right: 32,
-          zIndex: 50,
-          background: 'var(--text-primary)',
-          color: 'white',
-          padding: '12px 24px',
-          borderRadius: 'var(--radius-pill)',
-          fontSize: 'var(--text-sm)',
-          boxShadow: 'var(--shadow-lg)',
-        }}
-      >
-        Launch AI Assistant
-      </Button>
     </div>
   );
 }

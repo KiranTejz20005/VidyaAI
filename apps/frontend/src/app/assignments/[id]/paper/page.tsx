@@ -1,5 +1,6 @@
 'use client';
 import { AiThinking } from '@/design-system/AiThinking';
+import { Input } from '@/design-system/Input';
 import { NativeSelect } from '@/components/ui/native-select';
 
 
@@ -13,7 +14,6 @@ import toast from 'react-hot-toast';
 import { fetchPaper } from '@/services/paper.service';
 import { apiClient } from '@/services/api.client';
 import { getSocket, subscribeToAssignment, unsubscribeFromAssignment } from '@/sockets/socket.client';
-import { resolveAssetUrl } from '@/utils/url';
 import type { GenerationPdfReadyPayload } from '@/types/socket.types';
 import type { GeneratedPaper, Question, Section } from '@/types/paper.types';
 import type { DifficultyLevel } from '@/types/assignment.types';
@@ -36,6 +36,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
   const [downloading, setDownloading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isEditMode, setIsEditMode] = useState(false);
+  const [hasEdits, setHasEdits] = useState(false);
 
   // Regeneration panel states
   const [regenTarget, setRegenTarget] = useState<{ sIdx: number; qIdx: number } | null>(null);
@@ -57,13 +58,14 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     try {
       const p = await fetchPaper(id, paperId);
       setPaper(p);
+      setHasEdits(false);
       if (p.canonicalMetadata) {
-        setSchoolName(p.canonicalMetadata.schoolName || 'Delhi Public School');
+        setSchoolName(p.canonicalMetadata.schoolName || '');
         setPaperTitle(p.title || p.canonicalMetadata.subject || 'Assessment');
         setDuration(p.canonicalMetadata.durationMinutes || p.duration || 45);
         setTotalMarks(p.canonicalMetadata.generatedMarks || p.totalMarks || 100);
       } else {
-        setSchoolName('Delhi Public School');
+        setSchoolName('');
         setPaperTitle(p.title || 'Assessment');
         setDuration(p.duration || 45);
         setTotalMarks(p.totalMarks || 100);
@@ -97,6 +99,11 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     };
   }, [id]);
 
+  const applySections = (sections: Section[]) => {
+    setHasEdits(true);
+    setPaper((prev) => (prev ? { ...prev, sections } : prev));
+  };
+
   // Handle reordering questions locally
   const moveQuestion = (sectionIdx: number, questionIdx: number, direction: 'up' | 'down') => {
     if (!paper) return;
@@ -112,7 +119,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     section.questions[questionIdx] = section.questions[targetIdx];
     section.questions[targetIdx] = temp;
 
-    setPaper({ ...paper, sections: updatedSections });
+    applySections(updatedSections);
   };
 
   // Handle local text edit of a question text
@@ -121,7 +128,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     const updatedSections = JSON.parse(JSON.stringify(paper.sections)) as Section[];
     if (updatedSections[sectionIdx]?.questions[questionIdx]) {
       updatedSections[sectionIdx].questions[questionIdx].question = text;
-      setPaper({ ...paper, sections: updatedSections });
+      applySections(updatedSections);
     }
   };
 
@@ -131,31 +138,32 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     const updatedSections = JSON.parse(JSON.stringify(paper.sections)) as Section[];
     if (updatedSections[sectionIdx]?.questions[questionIdx]) {
       updatedSections[sectionIdx].questions[questionIdx].marks = marksVal;
-      setPaper({ ...paper, sections: updatedSections });
+      applySections(updatedSections);
+      setTotalMarks(updatedSections.reduce((sum, s) => sum + s.questions.reduce((n, q) => n + (Number(q.marks) || 0), 0), 0));
     }
   };
 
-  // Save all modified details (metadata + questions/order) to backend
-  const handleSavePaper = async () => {
+  /** Saves title, header details, question texts, order and marks. */
+  const savePaper = async () => {
     if (!paper) return;
+    await apiClient.put(`/papers/${paper.id}`, {
+      title: paperTitle.trim(),
+      totalMarks,
+      sections: paper.sections,
+      canonicalMetadata: { schoolName: schoolName.trim(), durationMinutes: duration, generatedMarks: totalMarks },
+    });
+    setHasEdits(false);
+  };
+
+  const handleSavePaper = async () => {
+    if (!paperTitle.trim()) {
+      toast.error('The paper needs a title.');
+      return;
+    }
     setSaving(true);
     try {
-      const updatedMeta = {
-        ...paper.canonicalMetadata,
-        schoolName,
-        subject: paperTitle,
-        durationMinutes: duration,
-        generatedMarks: totalMarks,
-      };
-
-      await apiClient.put(`/papers/${paper.id}`, {
-        title: paperTitle,
-        totalMarks: totalMarks,
-        sections: paper.sections,
-        canonicalMetadata: updatedMeta,
-      });
-
-      toast.success('Paper saved successfully! Regerating PDF...');
+      await savePaper();
+      toast.success('Paper saved. The PDF is being updated.');
       setIsEditMode(false);
       await loadPaper();
     } catch (err) {
@@ -171,6 +179,8 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     setRegeneratingQ(true);
     try {
       const { sIdx, qIdx } = regenTarget;
+      // The server replaces the question at this position of the saved paper, so save the order and texts first.
+      if (hasEdits) await savePaper();
       const res = await apiClient.post<{ 
         success: boolean; 
         data: { paper: GeneratedPaper; newQuestion: Question } 
@@ -195,47 +205,20 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     }
   };
 
-  const handleDownload = async (type: 'paper' | 'key' | 'both') => {
+  const handleDownload = async (type: 'paper' | 'key') => {
     setDownloading(true);
     try {
-      // 1. Attempt authenticated download directly from backend
-      try {
-        const res = await apiClient.get(`/papers/${id}/pdf?type=${type}`, { responseType: 'blob' });
-        if (res.data) {
-          const blob = new Blob([res.data], { type: 'application/pdf' });
-          const url = URL.createObjectURL(blob);
-          const link = document.createElement('a');
-          link.href = url;
-          const suffix = type === 'both' ? '' : `_${type}`;
-          link.download = `${(paper?.title || 'question_paper').replace(/\s+/g, '_')}${suffix}.pdf`;
-          document.body.appendChild(link);
-          link.click();
-          document.body.removeChild(link);
-          URL.revokeObjectURL(url);
-          toast.success('PDF downloaded successfully');
-          return;
-        }
-      } catch (apiErr) {
-        console.warn('API PDF stream failed, trying asset URL...', apiErr);
-      }
-
-      // 2. If paper has pdfUrl, try direct link (only applies if we want full paper and it's generated)
-      if (type === 'both' && paper?.pdfUrl) {
-        const link = document.createElement('a');
-        link.href = resolveAssetUrl(paper.pdfUrl);
-        link.download = `${(paper.title || 'question_paper').replace(/\s+/g, '_')}.pdf`;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
-        return;
-      }
-
-      // 3. Fallback to print
-      window.print();
+      const res = await apiClient.get(`/papers/${id}/pdf?type=${type}`, { responseType: 'blob' });
+      const url = URL.createObjectURL(new Blob([res.data], { type: 'application/pdf' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `${(paper?.title || 'question_paper').replace(/\s+/g, '_')}_${type}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      URL.revokeObjectURL(url);
     } catch {
-      toast.error('Failed to download PDF');
+      toast.error(type === 'key' ? 'The answer key could not be downloaded.' : 'The paper could not be downloaded.');
     } finally {
       setDownloading(false);
     }
@@ -255,10 +238,10 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
     return (
       <div className="empty-state">
         <h2 className="empty-title">Failed to load question paper</h2>
-        <p className="empty-desc">The question paper could not be retrieved.</p>
+        <p className="empty-desc">{error ?? 'The question paper could not be retrieved.'}</p>
         <div className="empty-state-actions">
           <Link href={`/assignments/${id}`} className="btn btn-dark btn-pill">Back to Assignment</Link>
-          <button onClick={() => window.location.reload()} className="btn btn-secondary btn-pill">Reload Page</button>
+          <button onClick={() => { setLoading(true); void loadPaper(); }} className="btn btn-secondary btn-pill">Try again</button>
         </div>
       </div>
     );
@@ -318,7 +301,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                 {downloading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
                 Paper PDF
               </button>
-              <button
+              {!isStudent && <button
                 onClick={() => handleDownload('key')}
                 disabled={downloading}
                 className="btn btn-pill"
@@ -326,16 +309,16 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
               >
                 {downloading ? <Loader2 size={15} className="animate-spin" /> : <Download size={15} />}
                 Answer Key
-              </button>
+              </button>}
             </div>
           )}
         </div>
       </div>
 
       {/* Editor Panel & Preview split-layout or single layout */}
-      <div style={{ display: 'grid', gridTemplateColumns: isEditMode ? '1fr 340px' : '1fr', gap: 20 }}>
+      <div className={isEditMode ? 'grid gap-5 lg:grid-cols-[minmax(0,1fr)_340px]' : 'grid grid-cols-1'}>
         {/* Main Paper Layout */}
-        <div className="paper-card" style={{ fontFamily: '"Segoe UI", Tahoma, Geneva, Verdana, sans-serif', color: '#1a1a1a', background: '#fff', borderRadius: 12, padding: 40, border: '1px solid #e5e7eb', boxShadow: 'var(--shadow-sm)' }}>
+        <div className="paper-card" style={{ fontFamily: 'var(--font-sans)', color: '#1a1a1a', background: '#fff', borderRadius: 12, padding: 'clamp(16px, 4vw, 40px)', minWidth: 0, border: '1px solid #e5e7eb', boxShadow: 'var(--shadow-sm)' }}>
         {/* Header Banner with Introduction */}
           {paper.canonicalMetadata?.sections && (
             <div style={{
@@ -353,10 +336,10 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
 
           {/* School/Institution Header */}
           <div style={{ textAlign: 'center', marginBottom: 32, paddingBottom: 24, borderBottom: '3px solid #1a1a1a' }}>
-            <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, marginBottom: 8 }}>{schoolName}</h1>
+            <h1 style={{ fontSize: 24, fontWeight: 700, margin: 0, marginBottom: 8 }}>{schoolName || paperTitle}</h1>
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, fontSize: 15, marginBottom: 16, maxWidth: 400, margin: '16px auto 0' }}>
               <div>
-                <span style={{ fontWeight: 700 }}>Subject:</span> {paperTitle}
+                <span style={{ fontWeight: 700 }}>Subject:</span> {paper.canonicalMetadata?.subject || paperTitle}
               </div>
               <div>
                 <span style={{ fontWeight: 700 }}>Class:</span> {paper.canonicalMetadata?.className || '—'}
@@ -439,7 +422,8 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                           {isEditMode ? (
                             <textarea
                               className="input"
-                              style={{ width: '100%', minHeight: 60, fontFamily: '"Times New Roman", Times, serif', fontSize: 15, padding: 8 }}
+                              style={{ width: '100%', minHeight: 60, fontFamily: 'inherit', fontSize: 15, padding: 8 }}
+                              aria-label={`Text of question ${qNum}`}
                               value={q.question}
                               onChange={(e) => editQuestionText(sIdx, qIdx, e.target.value)}
                             />
@@ -479,6 +463,8 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                               <input
                                 type="number"
+                                min={0}
+                                aria-label={`Marks for question ${qNum}`}
                                 className="input"
                                 style={{ width: 50, padding: '2px 4px', height: 26, fontSize: 12, textAlign: 'center' }}
                                 value={q.marks}
@@ -498,6 +484,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                                 disabled={qIdx === 0}
                                 onClick={() => moveQuestion(sIdx, qIdx, 'up')}
                                 title="Move Up"
+                                aria-label={`Move question ${qNum} up`}
                               >
                                 <ArrowUp size={12} />
                               </button>
@@ -507,6 +494,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                                 disabled={qIdx === section.questions.length - 1}
                                 onClick={() => moveQuestion(sIdx, qIdx, 'down')}
                                 title="Move Down"
+                                aria-label={`Move question ${qNum} down`}
                               >
                                 <ArrowDown size={12} />
                               </button>
@@ -534,6 +522,13 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
         {/* Edit mode side panel (Regeneration Options) */}
         {isEditMode && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+            <div className="card" style={{ padding: 16, border: '1px solid var(--border)', display: 'flex', flexDirection: 'column', gap: 12 }}>
+              <h3 style={{ fontSize: 15, fontWeight: 700 }}>Paper details</h3>
+              <Input label="Title" value={paperTitle} maxLength={200} onChange={(e) => { setPaperTitle(e.target.value); setHasEdits(true); }} />
+              <Input label="School name" value={schoolName} maxLength={200} onChange={(e) => { setSchoolName(e.target.value); setHasEdits(true); }} />
+              <Input label="Time allowed (minutes)" type="number" min={1} max={600} value={duration} onChange={(e) => { setDuration(Number(e.target.value)); setHasEdits(true); }} />
+              <p style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Maximum marks: <strong>{totalMarks}</strong> (sum of all questions once marks are edited)</p>
+            </div>
             <div className="card" style={{ padding: 16, border: '1px solid var(--border)' }}>
               <h3 style={{ fontSize: 15, fontWeight: 700, marginBottom: 12, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <Sparkles size={16} color="var(--brand)" /> AI Studio Panel
@@ -593,7 +588,7 @@ export default function PaperViewPage({ params }: { params: Promise<{ id: string
                 </div>
               ) : (
                 <div style={{ fontSize: 13, color: 'var(--text-muted)', textAlign: 'center', padding: '20px 10px' }}>
-                  Click "Swap" on any question to load options and regenerate it using AI.
+                  Choose &quot;Swap&quot; on a question to replace it with a new AI question. Your edits are saved first.
                 </div>
               )}
             </div>

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useRef, useEffect, forwardRef, useImperativeHandle } from 'react';
+import React, { useState, useRef, useEffect, useId, forwardRef, useImperativeHandle } from 'react';
 import { cn } from '@/lib/utils';
 import { ChevronDown, Check } from 'lucide-react';
 
@@ -13,6 +13,9 @@ export interface SelectOption {
 
 export interface SelectDropdownProps {
   label?: string;
+  id?: string;
+  /** Name read out before the current value when there is no visible `label`. */
+  ariaLabel?: string;
   options?: SelectOption[];
   value?: string;
   onValueChange?: (value: string) => void;
@@ -31,6 +34,8 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
   (
     {
       label,
+      id,
+      ariaLabel,
       options: propOptions,
       value,
       onValueChange,
@@ -79,6 +84,40 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
       return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    const listboxId = useId();
+    const name = label ?? ariaLabel;
+
+    // Opening moves focus into the list, so arrow keys and Escape work without a mouse.
+    useEffect(() => {
+      if (!open) return;
+      const list = containerRef.current?.querySelector<HTMLElement>('[role="listbox"]');
+      (list?.querySelector<HTMLElement>('[aria-selected="true"]') ?? list?.querySelector<HTMLElement>('[role="option"]'))?.focus();
+    }, [open]);
+
+    const closeAndRefocus = () => {
+      setOpen(false);
+      containerRef.current?.querySelector<HTMLElement>('[aria-haspopup="listbox"]')?.focus();
+    };
+
+    const handleListKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        closeAndRefocus();
+        return;
+      }
+      if (e.key === 'Tab') {
+        setOpen(false);
+        return;
+      }
+      const items = Array.from(e.currentTarget.querySelectorAll<HTMLElement>('[role="option"]:not(:disabled)'));
+      const current = items.indexOf(document.activeElement as HTMLElement);
+      const next = { ArrowDown: current + 1, ArrowUp: current - 1, Home: 0, End: items.length - 1 }[e.key];
+      if (next === undefined || items.length === 0) return;
+      e.preventDefault();
+      items[Math.min(items.length - 1, Math.max(0, next))].focus();
+    };
+
     const toggleOpen = () => {
       if (disabled) return;
       if (!open && containerRef.current) {
@@ -93,13 +132,13 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
     const handleSelect = (optValue: string) => {
       onValueChange?.(optValue);
       onChange?.({ target: { value: optValue } });
-      setOpen(false);
+      closeAndRefocus();
     };
 
     return (
       <div className={cn('relative inline-flex items-center gap-2', open ? 'z-[60]' : 'z-20', containerClassName)} ref={containerRef}>
         {label && (
-          <span className="text-[11px] font-extrabold uppercase tracking-wider text-neutral-400 select-none pl-1 shrink-0">
+          <span className="text-xs font-extrabold uppercase tracking-wider text-neutral-500 select-none pl-1 shrink-0">
             {label}
           </span>
         )}
@@ -107,6 +146,13 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
         {/* Trigger Button - Clean High Contrast Light Theme */}
         <button
           type="button"
+          id={id}
+          aria-haspopup="listbox"
+          aria-expanded={open}
+          aria-controls={open ? listboxId : undefined}
+          // Without a name of its own the button is named by an outside <label>, which would hide the value.
+          aria-describedby={name ? undefined : `${listboxId}-value`}
+          aria-label={name ? `${name}: ${selectedOption?.label ?? placeholder}` : undefined}
           disabled={disabled}
           onClick={toggleOpen}
           className={cn(
@@ -118,13 +164,17 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
           )}
         >
           {selectedOption?.flag && <span>{selectedOption.flag}</span>}
-          <span className="truncate max-w-[220px] font-extrabold text-neutral-900">{selectedOption ? selectedOption.label : placeholder}</span>
+          <span id={`${listboxId}-value`} className="truncate max-w-[220px] font-extrabold text-neutral-900">{selectedOption ? selectedOption.label : placeholder}</span>
           <ChevronDown className={cn('h-3.5 w-3.5 text-neutral-500 transition-transform duration-200 shrink-0', open && 'rotate-180')} />
         </button>
 
         {/* Floating Glassmorphism Dropdown Menu with Smart Auto-Flipping Placement */}
         {open && (
           <div
+            id={listboxId}
+            role="listbox"
+            aria-label={name}
+            onKeyDown={handleListKeyDown}
             className={cn(
               'absolute min-w-[200px] max-h-64 overflow-y-auto rounded-2xl p-1.5 z-[100]',
               'bg-white/95 backdrop-blur-xl text-neutral-900',
@@ -143,6 +193,8 @@ export const SelectDropdown = forwardRef<HTMLDivElement, SelectDropdownProps>(
                   <button
                     key={opt.value}
                     type="button"
+                    role="option"
+                    aria-selected={Boolean(isSelected)}
                     disabled={opt.disabled}
                     onClick={() => handleSelect(opt.value)}
                     className={cn(

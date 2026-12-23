@@ -1,343 +1,288 @@
 'use client';
 
-import { useState } from 'react';
-import { PageHeader } from '@/design-system/PageHeader';
-import { Card } from '@/design-system/Card';
-import { Button } from '@/design-system/Button';
-import { Check, X, Calendar as CalendarIcon, Users, Clock, HelpCircle, Lock, CheckCircle2, Eye } from 'lucide-react';
-import { useAttendance, AttendanceStatus } from '@/hooks/useAttendance';
-import { NativeSelect } from '@/components/ui/native-select';
+import { useEffect, useState } from 'react';
+import Link from 'next/link';
+import toast from 'react-hot-toast';
+import { Check, CheckCircle2, Clock, Eye, HelpCircle, Lock, Users, X } from 'lucide-react';
+import {
+  Button,
+  Card,
+  EmptyState,
+  ErrorState,
+  Input,
+  LoadingState,
+  PageHeader,
+  Select,
+  useConfirm,
+} from '@/design-system';
+import { useAttendanceClasses, useRegister } from '@/hooks/useAttendance';
+import { dayState, localDateString, summarizeRegister, type AttendanceStatus } from '@/lib/attendance';
+import { useAuthStore } from '@/store/auth.store';
 
-function getTodayString() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
+const STATUS_BUTTONS: Array<{ status: AttendanceStatus; label: string; icon: typeof Check; active: string }> = [
+  { status: 'PRESENT', label: 'Present', icon: Check, active: 'bg-emerald-700 border-emerald-700 text-white' },
+  { status: 'ABSENT', label: 'Absent', icon: X, active: 'bg-red-700 border-red-700 text-white' },
+  { status: 'LATE', label: 'Late', icon: Clock, active: 'bg-amber-700 border-amber-700 text-white' },
+  { status: 'EXCUSED', label: 'Excused', icon: HelpCircle, active: 'bg-blue-700 border-blue-700 text-white' },
+];
 
 export default function AttendancePage() {
-  const [date, setDate] = useState(getTodayString());
-  const [subject, setSubject] = useState('Computer Science 101');
-  const [showConfirm, setShowConfirm] = useState(false);
+  const confirm = useConfirm();
+  const role = useAuthStore((s) => s.user?.role);
+  const isAdmin = role === 'ADMIN' || role === 'SUPER_ADMIN';
 
-  const {
-    students,
-    loading,
-    isLocked,
-    isFutureDate,
-    isSaved,
-    setStatus,
-    setAllStatus,
-    saveAttendance
-  } = useAttendance(date);
+  const [classId, setClassId] = useState('');
+  const [date, setDate] = useState(() => localDateString());
+  const [subject, setSubject] = useState('');
+  const [subjectDraft, setSubjectDraft] = useState('');
 
-  const isReadOnly = isLocked || isFutureDate;
+  const { classes, loading: classesLoading, error: classesError, reload: reloadClasses } = useAttendanceClasses();
+  const register = useRegister(classId, date, subject);
+  const { students, withoutAccount, alreadyTaken, loading, saving, dirty, mark } = register;
 
-  const handleSaveClick = () => {
-    if (isReadOnly) return;
+  useEffect(() => {
+    if (!classId && classes.length > 0) setClassId(classes[0].id);
+  }, [classes, classId]);
 
-    const unrecorded = students.filter(s => s.status === 'NONE').length;
-    if (unrecorded > 0) {
-      saveAttendance(subject); // triggers error toast inside hook
+  const day = dayState(date);
+  const editable = day === 'today' || (day === 'past' && isAdmin);
+  const summary = summarizeRegister(students);
+  const selectedClass = classes.find((c) => c.id === classId);
+
+  /** Switching class, date or subject loads another register, so unsaved marks need a decision first. */
+  const mayDiscard = async () =>
+    !dirty ||
+    confirm({
+      title: 'Discard unsaved marks?',
+      message: 'You have marks on this register that are not saved yet.',
+      confirmLabel: 'Discard',
+      danger: true,
+    });
+
+  const changeSubject = async () => {
+    const next = subjectDraft.trim();
+    if (next === subject) return;
+    if (await mayDiscard()) setSubject(next);
+    else setSubjectDraft(subject);
+  };
+
+  const handleSave = async () => {
+    if (summary.unmarked > 0) {
+      toast.error(`Mark every student first (${summary.unmarked} remaining).`);
       return;
     }
-
-    setShowConfirm(true);
+    const changesPast = day === 'past';
+    if (alreadyTaken || changesPast) {
+      const ok = await confirm({
+        title: changesPast ? 'Change a past register?' : 'Update attendance?',
+        message: `This replaces the saved marks of ${selectedClass?.name ?? 'this class'} for ${date}${subject ? ` (${subject})` : ''}.`,
+        confirmLabel: 'Save changes',
+      });
+      if (!ok) return;
+    }
+    try {
+      await register.save(changesPast);
+      toast.success('Attendance saved');
+    } catch (err) {
+      toast.error(err instanceof Error && err.message ? err.message : 'Attendance was not saved. Try again.');
+    }
   };
 
-  const confirmSave = async () => {
-    setShowConfirm(false);
-    await saveAttendance(subject);
-  };
-
-  const presentCount  = students.filter(s => s.status === 'PRESENT').length;
-  const absentCount   = students.filter(s => s.status === 'ABSENT').length;
-  const lateCount     = students.filter(s => s.status === 'LATE').length;
-  const excusedCount  = students.filter(s => s.status === 'EXCUSED').length;
-  const unrecordedCount = students.filter(s => s.status === 'NONE').length;
-  const totalCount    = students.length;
-
-  const attendanceRate = totalCount > 0
-    ? Math.round(((presentCount + lateCount + excusedCount) / totalCount) * 100)
-    : 0;
-
-  // Banner colour/text based on date state
-  const dateBanner = (() => {
-    if (isLocked) return {
-      bg: '#FEF2F2', border: '#FECACA', color: '#B91C1C',
-      icon: <Lock size={18} />,
-      text: 'Attendance for this past date is locked. Contact an admin to make changes.'
-    };
-    if (isFutureDate) return {
-      bg: '#EFF6FF', border: '#BFDBFE', color: '#1D4ED8',
-      icon: <Eye size={18} />,
-      text: 'This is a future date — you can view but cannot record attendance yet.'
-    };
-    if (isSaved) return {
-      bg: '#F0FDF4', border: '#BBF7D0', color: '#15803D',
-      icon: <CheckCircle2 size={18} />,
-      text: 'Attendance already saved for today. You can still edit and re-save until end of day.'
-    };
-    return null;
-  })();
+  if (classesLoading) return <LoadingState lines={6} />;
+  if (classesError) return <ErrorState message={classesError} onRetry={reloadClasses} />;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, position: 'relative' }}>
-      <PageHeader
-        title="Class Attendance"
-        subtitle="Record and manage daily or subject-specific attendance."
-      />
+    <div className="flex flex-col gap-6">
+      <PageHeader title="Class Attendance" subtitle="Take attendance for a class, for the whole day or for one subject." />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '320px 1fr', gap: 24, alignItems: 'stretch' }}>
-        {/* Left Column: Configuration & Summary */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <Card padding="20px">
-            <h3 style={{ fontSize: 'var(--text-base)', fontWeight: 600, marginBottom: 16, color: 'var(--text-primary)' }}>
-              Configuration
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                  Date
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)' }}>
-                  <CalendarIcon size={16} color="var(--text-muted)" />
-                  <input
-                    type="date"
-                    value={date}
-                    onChange={e => setDate(e.target.value)}
-                    style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', color: 'var(--text-primary)', fontSize: 'var(--text-sm)' }}
-                  />
-                </div>
-              </div>
-              <div>
-                <label style={{ display: 'block', fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                  Class / Subject
-                </label>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', border: '1px solid var(--border)', borderRadius: 8, background: 'var(--surface)' }}>
-                  <Users size={16} color="var(--text-muted)" />
-                  <NativeSelect
-                    value={subject}
-                    onChange={e => setSubject(e.target.value)}
-                    style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', color: 'var(--text-primary)', fontSize: 'var(--text-sm)' }}
-                  >
-                    <option value="Computer Science 101">Computer Science 101</option>
-                    <option value="Advanced Mathematics">Advanced Mathematics</option>
-                    <option value="Physics II">Physics II</option>
-                  </NativeSelect>
-                </div>
-              </div>
-            </div>
-          </Card>
-
-          <Card padding="20px">
-            <h3 style={{ fontSize: 'var(--text-base)', fontWeight: 600, marginBottom: 16, color: 'var(--text-primary)' }}>
-              Summary
-            </h3>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {[
-                { label: 'Total Students', value: totalCount, color: 'var(--text-primary)', bg: 'var(--bg-muted)' },
-                { label: 'Present',     value: presentCount,   color: '#10B981', bg: '#ECFDF5' },
-                { label: 'Absent',      value: absentCount,    color: '#EF4444', bg: '#FEF2F2' },
-                { label: 'Late',        value: lateCount,      color: '#F59E0B', bg: '#FFFBEB' },
-                { label: 'Excused',     value: excusedCount,   color: '#3B82F6', bg: '#EFF6FF' },
-                { label: 'Unrecorded',  value: unrecordedCount,color: '#6B7280', bg: '#F3F4F6' },
-              ].map(({ label, value, color, bg }) => (
-                <div key={label} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--text-sm)' }}>
-                  <span style={{ color: 'var(--text-secondary)' }}>{label}:</span>
-                  <span style={{ fontWeight: 600, color, background: bg, padding: '2px 8px', borderRadius: 12 }}>{value}</span>
-                </div>
-              ))}
-              <div style={{ height: 1, background: 'var(--border)', margin: '4px 0' }} />
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 'var(--text-sm)' }}>
-                <span style={{ color: 'var(--text-secondary)' }}>Attendance Rate:</span>
-                <span style={{ fontWeight: 700, color: 'var(--brand)', fontSize: 'var(--text-base)' }}>{attendanceRate}%</span>
-              </div>
-            </div>
-          </Card>
-
-          {/* Status banner */}
-          {dateBanner && (
-            <Card padding="16px" style={{ background: dateBanner.bg, border: `1px solid ${dateBanner.border}` }}>
-              <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10, color: dateBanner.color }}>
-                <div style={{ flexShrink: 0, marginTop: 1 }}>{dateBanner.icon}</div>
-                <div style={{ fontSize: 'var(--text-sm)', fontWeight: 500, lineHeight: 1.5 }}>
-                  {dateBanner.text}
-                </div>
+      {classes.length === 0 ? (
+        <Card padding="24px">
+          <EmptyState
+            icon={<Users size={28} />}
+            title="No classes yet"
+            description="An administrator needs to create a class with students before attendance can be taken."
+          />
+        </Card>
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-[320px_minmax(0,1fr)]">
+          <div className="flex min-w-0 flex-col gap-4">
+            <Card padding="20px">
+              <div className="flex flex-col gap-4">
+                <Select
+                  label="Class"
+                  value={classId}
+                  options={classes.map((c) => ({ value: c.id, label: `${c.name} (${c.studentCount})` }))}
+                  onChange={async (e) => {
+                    const next = e.target.value;
+                    if (next === classId || !(await mayDiscard())) return;
+                    setClassId(next);
+                    setSubject('');
+                    setSubjectDraft('');
+                  }}
+                />
+                <Input
+                  label="Date"
+                  type="date"
+                  value={date}
+                  max={localDateString()}
+                  onChange={async (e) => {
+                    const next = e.target.value;
+                    if (next && (await mayDiscard())) setDate(next);
+                  }}
+                />
+                <Input
+                  label="Subject (leave empty for the whole day)"
+                  value={subjectDraft}
+                  list="attendance-subjects"
+                  placeholder="Whole day"
+                  maxLength={100}
+                  onChange={(e) => setSubjectDraft(e.target.value)}
+                  onBlur={() => void changeSubject()}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') e.currentTarget.blur();
+                  }}
+                />
+                <datalist id="attendance-subjects">
+                  {selectedClass?.subjects.map((s) => <option key={s} value={s} />)}
+                </datalist>
               </div>
             </Card>
-          )}
-        </div>
 
-        {/* Right Column: Student List & Action Footer */}
-        <Card padding="24px" style={{ display: 'flex', flexDirection: 'column', height: '100%', justifyContent: 'space-between' }}>
-          <div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 24 }}>
-              <div>
-                <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, color: 'var(--text-primary)' }}>Student List</h3>
-                <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 2 }}>
-                  {isReadOnly ? 'Viewing attendance records (read-only).' : 'Mark individual attendance or use bulk actions.'}
-                </p>
-              </div>
-              <div style={{ display: 'flex', gap: 12, opacity: isReadOnly ? 0.4 : 1, pointerEvents: isReadOnly ? 'none' : 'auto' }}>
-                <Button variant="outline" size="sm" onClick={() => setAllStatus('PRESENT')}>Mark All Present</Button>
-                <Button variant="outline" size="sm" onClick={() => setAllStatus('ABSENT')}>Mark All Absent</Button>
-              </div>
-            </div>
-
-            {loading ? (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {[1, 2, 3, 4, 5].map(i => (
-                  <div key={i} style={{ height: 64, background: 'var(--bg-muted)', borderRadius: 8, animation: 'pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite' }} />
-                ))}
-              </div>
-            ) : students.length === 0 ? (
-              <div style={{ textAlign: 'center', padding: '48px 0', color: 'var(--text-secondary)' }}>
-                No students assigned to this class.
-              </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                {students.map((student) => (
-                  <div
-                    key={student.id}
-                    style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      padding: '12px 16px',
-                      background: 'var(--bg-muted)',
-                      borderRadius: 10,
-                      border: '1px solid var(--border-subtle, transparent)',
-                      opacity: isReadOnly ? 0.75 : 1,
-                      transition: 'border-color 0.2s',
-                      width: '100%',
-                    }}
-                  >
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                      <div style={{ width: 40, height: 40, borderRadius: '50%', background: 'var(--brand-light)', color: 'var(--brand)', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 'bold' }}>
-                        {student.name.charAt(0)}
-                      </div>
-                      <div>
-                        <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)', color: 'var(--text-primary)' }}>{student.name}</div>
-                        <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{student.rollNo}</div>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', gap: 8, opacity: isReadOnly ? 0.8 : 1, pointerEvents: isReadOnly ? 'none' : 'auto' }}>
-                      <StatusButton status="PRESENT" currentStatus={student.status} onClick={() => setStatus(student.id, 'PRESENT')} icon={<Check size={16} />} label="Present" activeColor="#10B981" />
-                      <StatusButton status="ABSENT"  currentStatus={student.status} onClick={() => setStatus(student.id, 'ABSENT')}  icon={<X size={16} />}     label="Absent"  activeColor="#EF4444" />
-                      <StatusButton status="LATE"    currentStatus={student.status} onClick={() => setStatus(student.id, 'LATE')}    icon={<Clock size={16} />}  label="Late"    activeColor="#F59E0B" />
-                      <StatusButton status="EXCUSED" currentStatus={student.status} onClick={() => setStatus(student.id, 'EXCUSED')} icon={<HelpCircle size={16} />} label="Excused" activeColor="#3B82F6" />
-                    </div>
+            <Card padding="20px">
+              <h2 className="mb-3 text-sm font-semibold text-neutral-900">Summary</h2>
+              <dl className="flex flex-col gap-2 text-sm">
+                {[
+                  ['Students', summary.total],
+                  ...STATUS_BUTTONS.map(({ status, label }) => [label, summary.counts[status]] as const),
+                  ['Not marked', summary.unmarked],
+                  ['Attendance rate', summary.rate === null ? '–' : `${summary.rate}%`],
+                ].map(([label, value]) => (
+                  <div key={label} className="flex justify-between gap-3">
+                    <dt className="text-neutral-600">{label}</dt>
+                    <dd className="font-semibold tabular-nums text-neutral-900">{value}</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
+            </Card>
+
+            {!editable && (
+              <Notice tone="blue" icon={day === 'future' ? Eye : Lock}>
+                {day === 'future'
+                  ? 'Attendance cannot be recorded for a future date.'
+                  : 'Past registers are locked. Ask an administrator to change one.'}
+              </Notice>
+            )}
+            {editable && alreadyTaken && !dirty && (
+              <Notice tone="green" icon={CheckCircle2}>
+                This register is saved. You can still change it{day === 'today' ? ' until the end of the day' : ''}.
+              </Notice>
+            )}
+            {withoutAccount.length > 0 && (
+              <Notice tone="amber" icon={Users}>
+                {withoutAccount.length} on the class list {withoutAccount.length === 1 ? 'has' : 'have'} no student account
+                and cannot be marked: {withoutAccount.slice(0, 5).join(', ')}
+                {withoutAccount.length > 5 ? ` and ${withoutAccount.length - 5} more` : ''}.
+              </Notice>
             )}
           </div>
 
-          {/* Footer */}
-          <div
-            style={{
-              marginTop: 32,
-              paddingTop: 20,
-              borderTop: '1px solid var(--border)',
-              display: 'flex',
-              justifyContent: 'space-between',
-              alignItems: 'center',
-              width: '100%',
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-              {unrecordedCount === 0 && !isFutureDate ? (
-                <>
-                  <CheckCircle2 size={18} color="#10B981" />
-                  <span style={{ color: '#10B981', fontWeight: 600 }}>All {totalCount} students recorded</span>
-                </>
-              ) : isFutureDate ? (
-                <span style={{ color: '#1D4ED8', fontWeight: 500 }}>Future date — view only</span>
-              ) : (
-                <span>
-                  <strong style={{ color: 'var(--text-primary)' }}>{totalCount - unrecordedCount}</strong> of <strong>{totalCount}</strong> recorded ({unrecordedCount} remaining)
-                </span>
+          <Card padding="20px" style={{ minWidth: 0 }}>
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+              <h2 className="text-base font-bold text-neutral-900">Students</h2>
+              {editable && students.length > 0 && (
+                <div className="flex flex-wrap gap-2">
+                  <Button variant="secondary" size="sm" onClick={() => mark('all', 'PRESENT')}>
+                    Mark all present
+                  </Button>
+                  <Button variant="secondary" size="sm" onClick={() => mark('all', 'ABSENT')}>
+                    Mark all absent
+                  </Button>
+                </div>
               )}
             </div>
 
-            {!isReadOnly && (
-              <Button
-                variant="primary"
-                onClick={handleSaveClick}
-                disabled={loading}
-                style={{ padding: '0 32px', height: 42, fontSize: 'var(--text-sm)', fontWeight: 600 }}
-              >
-                {isSaved ? 'Update Attendance' : 'Save Attendance'}
-              </Button>
-            )}
-          </div>
-        </Card>
-      </div>
+            {loading ? (
+              <LoadingState lines={5} />
+            ) : register.error ? (
+              <ErrorState message={register.error} onRetry={register.reload} />
+            ) : students.length === 0 ? (
+              <EmptyState
+                icon={<Users size={28} />}
+                title="No students to mark"
+                description="Nobody in this class has a student account in this school yet."
+              />
+            ) : (
+              <>
+                <ul className="flex flex-col gap-3">
+                  {students.map((student) => (
+                    <li
+                      key={student.id}
+                      className="flex flex-col gap-3 rounded-xl border border-neutral-200 p-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-semibold text-neutral-900">{student.name}</p>
+                        <p className="text-xs text-neutral-600">{student.rollNo || 'No roll number'}</p>
+                      </div>
+                      <div role="group" aria-label={`Attendance for ${student.name}`} className="grid grid-cols-2 gap-2 sm:flex">
+                        {STATUS_BUTTONS.map(({ status, label, icon: Icon, active }) => (
+                          <button
+                            key={status}
+                            type="button"
+                            aria-pressed={student.status === status}
+                            disabled={!editable || saving}
+                            onClick={() => mark(student.id, status)}
+                            className={`flex min-h-10 items-center justify-center gap-1.5 rounded-full border px-3 text-xs font-semibold transition-colors disabled:cursor-not-allowed ${
+                              student.status === status
+                                ? active
+                                : 'border-neutral-300 bg-white text-neutral-700 enabled:hover:bg-neutral-50 disabled:opacity-60'
+                            }`}
+                          >
+                            <Icon size={14} aria-hidden /> {label}
+                          </button>
+                        ))}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
 
-      {/* Confirm modal */}
-      {showConfirm && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.5)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}>
-          <div style={{ background: 'white', padding: 24, borderRadius: 16, maxWidth: 420, width: '100%', boxShadow: '0 20px 25px -5px rgba(0,0,0,0.1)' }}>
-            <h3 style={{ fontSize: 18, fontWeight: 700, marginBottom: 8, color: 'var(--text-primary)' }}>
-              {isSaved ? 'Update Attendance?' : 'Confirm Attendance'}
-            </h3>
-            <p style={{ color: 'var(--text-secondary)', marginBottom: 24, lineHeight: 1.5, fontSize: 'var(--text-sm)' }}>
-              {isSaved
-                ? `You are updating attendance for ${date}. This will overwrite the existing records for today.`
-                : `You are submitting attendance for ${date}. You can edit this until the end of today, but not after.`}
-            </p>
-            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 12 }}>
-              <Button variant="outline" onClick={() => setShowConfirm(false)}>Cancel</Button>
-              <Button variant="primary" onClick={confirmSave}>
-                {isSaved ? 'Update' : 'Submit Attendance'}
-              </Button>
-            </div>
-          </div>
+                <div className="mt-6 flex flex-wrap items-center justify-between gap-3 border-t border-neutral-200 pt-5">
+                  <p role="status" className="text-sm text-neutral-700">
+                    {summary.total - summary.unmarked} of {summary.total} marked{dirty ? ' · not saved yet' : ''}
+                  </p>
+                  {editable && (
+                    <Button onClick={handleSave} loading={saving} disabled={saving || (alreadyTaken && !dirty)}>
+                      {alreadyTaken ? 'Update attendance' : 'Save attendance'}
+                    </Button>
+                  )}
+                </div>
+              </>
+            )}
+          </Card>
         </div>
       )}
+      <p className="text-xs text-neutral-600">
+        Missing a student? Class lists are managed by administrators.{' '}
+        {isAdmin && (
+          <Link href="/admin/classes" className="font-semibold underline">
+            Open classes
+          </Link>
+        )}
+      </p>
     </div>
   );
 }
 
-function StatusButton({
-  status,
-  currentStatus,
-  onClick,
-  icon,
-  label,
-  activeColor
-}: {
-  status: AttendanceStatus,
-  currentStatus: AttendanceStatus,
-  onClick: () => void,
-  icon: React.ReactNode,
-  label: string,
-  activeColor: string
-}) {
-  const isActive = currentStatus === status;
+const TONES = {
+  blue: 'border-blue-200 bg-blue-50 text-blue-900',
+  green: 'border-emerald-200 bg-emerald-50 text-emerald-900',
+  amber: 'border-amber-200 bg-amber-50 text-amber-900',
+};
+
+function Notice({ tone, icon: Icon, children }: { tone: keyof typeof TONES; icon: typeof Check; children: React.ReactNode }) {
   return (
-    <button
-      onClick={onClick}
-      style={{
-        padding: '8px 14px',
-        borderRadius: 20,
-        fontWeight: 600,
-        display: 'flex',
-        alignItems: 'center',
-        gap: 6,
-        border: isActive ? `1px solid ${activeColor}` : '1px solid var(--border)',
-        cursor: 'pointer',
-        transition: 'all 0.2s ease-in-out',
-        background: isActive ? activeColor : 'var(--surface)',
-        color: isActive ? '#FFFFFF' : 'var(--text-secondary)',
-        boxShadow: isActive ? `0 4px 12px ${activeColor}33` : '0 1px 2px rgba(0,0,0,0.05)',
-        fontSize: 'var(--text-xs)'
-      }}
-    >
-      {icon} {label}
-    </button>
+    <div className={`flex items-start gap-2.5 rounded-xl border p-4 text-sm ${TONES[tone]}`}>
+      <Icon size={18} className="mt-0.5 shrink-0" aria-hidden />
+      <p>{children}</p>
+    </div>
   );
 }

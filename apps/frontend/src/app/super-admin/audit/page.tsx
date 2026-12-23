@@ -1,9 +1,9 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { api } from '@/lib/api';
 import { Search, Terminal, X, Eye } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { serverMessage } from '@/lib/admin-accounts';
 import { Pagination } from '@/components/ui/Pagination';
 import { Button, EmptyState, ErrorState, Input, LoadingState, Select } from '@/design-system';
 import { motion } from 'framer-motion';
@@ -26,6 +26,10 @@ interface AuditEntry {
   createdAt: string;
 }
 
+const PAGE_SIZE = 20;
+/** The API returns at most this many matching events, newest first, without paging. */
+const MAX_EVENTS = 500;
+
 export default function SuperAdminAudit() {
   const [logs, setLogs] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -35,17 +39,14 @@ export default function SuperAdminAudit() {
   const [dateFrom, setDateFrom] = useState('');
   const [dateTo, setDateTo] = useState('');
   const [page, setPage] = useState(1);
-  const [totalPages, setTotalPages] = useState(1);
   const [selectedLog, setSelectedLog] = useState<AuditEntry | null>(null);
   const [actions, setActions] = useState<string[]>([]);
 
-  const loadLogs = async () => {
+  const loadLogs = useCallback(async () => {
     try {
       setLoading(true);
       setLoadError(null);
       const params = new URLSearchParams();
-      params.set('page', String(page));
-      params.set('limit', '20');
       if (actionFilter) params.set('action', actionFilter);
       if (dateFrom) params.set('dateFrom', dateFrom);
       if (dateTo) params.set('dateTo', dateTo);
@@ -53,29 +54,29 @@ export default function SuperAdminAudit() {
 
       const res = await api.get(`/admin/audit?${params.toString()}`);
       if (res.data?.success) {
-        setLogs(res.data.data.logs || res.data.data);
-        setTotalPages(res.data.data.totalPages || 1);
-        const distinct = Array.from(
-          new Set((res.data.data.logs || res.data.data).map((l: AuditEntry) => l.action))
-        ).filter(Boolean) as string[];
+        const entries: AuditEntry[] = res.data.data ?? [];
+        setLogs(entries);
+        const distinct = Array.from(new Set(entries.map((l) => l.action))).filter(Boolean);
         setActions((prev) => (prev.length ? prev : distinct));
       }
-    } catch {
-      setLoadError('Failed to load audit logs');
-      toast.error('Failed to load audit logs');
+    } catch (err) {
+      setLoadError(serverMessage(err, 'The audit log could not be loaded.'));
     } finally {
       setLoading(false);
     }
-  };
+  }, [actionFilter, dateFrom, dateTo, search]);
 
+  // Filters apply as they change; the short wait keeps typing from sending a request per key.
   useEffect(() => {
-    loadLogs();
-  }, [page, actionFilter, dateFrom, dateTo, search]);
+    const timer = setTimeout(() => {
+      setPage(1);
+      void loadLogs();
+    }, 250);
+    return () => clearTimeout(timer);
+  }, [loadLogs]);
 
-  const handleFilter = () => {
-    setPage(1);
-    loadLogs();
-  };
+  const totalPages = Math.max(1, Math.ceil(logs.length / PAGE_SIZE));
+  const visibleLogs = logs.slice((page - 1) * PAGE_SIZE, page * PAGE_SIZE);
 
   const getActionBadgeClass = (action: string) => {
     if (action.includes('FAIL') || action.includes('ERR') || action.includes('DELETE')) {
@@ -107,10 +108,10 @@ export default function SuperAdminAudit() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-extrabold text-neutral-900 tracking-tight">
-            Security & Audit Trail
+            Audit log
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1">
-            Immutable platform-wide audit log for compliance, administrative actions, and IP tracking
+            Who did what, when, and from which address. The newest {MAX_EVENTS} matching events are shown.
           </p>
         </div>
       </div>
@@ -135,10 +136,7 @@ export default function SuperAdminAudit() {
                 <Select
                   aria-label="Filter by operation"
                   value={actionFilter}
-                  onChange={(e) => {
-                    setActionFilter(e.target.value);
-                    setPage(1);
-                  }}
+                  onChange={(e) => setActionFilter(e.target.value)}
                   options={[
                     { value: '', label: 'All Operations' },
                     ...actions.map((a) => ({ value: a, label: a })),
@@ -164,9 +162,20 @@ export default function SuperAdminAudit() {
                 onChange={(e) => setDateTo(e.target.value)}
                 className="px-2.5 py-1.5 bg-neutral-50 border border-neutral-200 rounded-lg text-xs"
               />
-              <Button variant="primary" size="sm" onClick={handleFilter}>
-                Apply
-              </Button>
+              {(search || actionFilter || dateFrom || dateTo) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => {
+                    setSearch('');
+                    setActionFilter('');
+                    setDateFrom('');
+                    setDateTo('');
+                  }}
+                >
+                  Clear filters
+                </Button>
+              )}
             </div>
           </div>
 
@@ -179,8 +188,8 @@ export default function SuperAdminAudit() {
             ) : logs.length === 0 ? (
               <EmptyState
                 icon={<Terminal className="w-10 h-10" />}
-                title="No Audit Events Logged"
-                description="Adjust your filters to inspect historical logs."
+                title="No events found"
+                description="Nothing matches these filters."
               />
             ) : (
               <div className="overflow-x-auto">
@@ -196,10 +205,10 @@ export default function SuperAdminAudit() {
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-neutral-100">
-                    {logs.map((log) => {
+                    {visibleLogs.map((log) => {
                       const userName = log.user
                         ? `${log.user.firstName} ${log.user.lastName}`.trim()
-                        : log.userEmail || log.userId || 'System Engine';
+                        : log.userEmail || 'System';
                       const isSelected = selectedLog?.id === log.id;
                       return (
                         <tr
@@ -264,10 +273,10 @@ export default function SuperAdminAudit() {
             {/* Pagination */}
             <div className="p-3 border-t border-neutral-100 flex items-center justify-between bg-neutral-50/50">
               <span className="text-xs text-neutral-400 font-medium">
-                Page {page} of {totalPages}
+                {logs.length === 0 ? 'No events' : `${logs.length}${logs.length >= MAX_EVENTS ? '+' : ''} events, page ${page} of ${totalPages}`}
               </span>
               <div className="max-w-xs">
-                <Pagination totalPages={totalPages || 1} value={page} onChange={setPage} />
+                <Pagination totalPages={totalPages} value={page} onChange={setPage} />
               </div>
             </div>
           </div>
@@ -280,7 +289,7 @@ export default function SuperAdminAudit() {
               <Terminal className="w-10 h-10 text-neutral-300 mb-2" />
               <h4 className="text-xs font-bold text-neutral-700 uppercase tracking-wider">Inspect Event</h4>
               <p className="text-xs text-neutral-400 mt-1 max-w-xs">
-                Select any log entry on the left to inspect its parameters, stack trace, and JSON metadata.
+                Select an event to see its full details.
               </p>
             </div>
           ) : (

@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   Sparkles,
@@ -18,7 +19,11 @@ import {
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '@/services/api.client';
-import { Button, Dialog, EmptyState, LoadingState, AiThinking } from '@/design-system';
+import { Button, Dialog, EmptyState, ErrorState, LoadingState, AiThinking } from '@/design-system';
+import { StatCard } from '@/app/student/_components/StatCard';
+import { isFinished, parseSession, practiceStats, scorePercent, type PracticeSession } from '@/lib/practice';
+
+const TEMPLATE_QUESTIONS = 5;
 
 interface GeneratedQuestion {
   id: string;
@@ -31,46 +36,6 @@ interface GeneratedQuestion {
   hint?: string;
 }
 
-interface ApiQuizSession {
-  id: string;
-  topic: string;
-  subject: string;
-  difficulty: string;
-  bloomLevel: string;
-  timeLimitSeconds: number;
-  timeTakenSeconds: number;
-  totalQuestions: number;
-  score: number;
-  attempts: Record<string, string>;
-  userId: string;
-  createdAt: string;
-  questions: Array<{
-    id: string;
-    questionIndex: number;
-    questionText: string;
-    options: string[];
-    answer: string;
-    difficulty: string;
-    bloomLevel: string;
-    aiConfidenceScore: number;
-    hint?: string;
-  }>;
-}
-
-interface HistoryQuiz {
-  id: string;
-  topic: string;
-  subject: string;
-  difficulty: string;
-  bloomLevel: string;
-  questions: GeneratedQuestion[];
-  timeLimitSeconds: number;
-  timeTakenSeconds: number;
-  attempts: Record<number, string>;
-  score: number;
-  timestamp: number;
-}
-
 const TEMPLATES = [
   {
     id: 't1',
@@ -78,7 +43,6 @@ const TEMPLATES = [
     subject: 'MATHEMATICS',
     topic: 'Quadratic equations and polynomials',
     description: 'Quadratic equations, polynomials, and complex numbers with step-by-step AI hints.',
-    qCount: 124,
     icon: <Calculator className="w-5 h-5 text-amber-600" />,
     badgeBg: 'bg-amber-50 text-amber-700 border-amber-200',
   },
@@ -88,7 +52,6 @@ const TEMPLATES = [
     subject: 'PHYSICS',
     topic: 'Heat transfer and entropy',
     description: 'Heat transfer, laws of thermodynamics, and entropy visualization challenges.',
-    qCount: 86,
     icon: <Thermometer className="w-5 h-5 text-orange-600" />,
     badgeBg: 'bg-orange-50 text-orange-700 border-orange-200',
   },
@@ -98,7 +61,6 @@ const TEMPLATES = [
     subject: 'HISTORY',
     topic: 'WWII to Digital Age',
     description: 'World War II to the Digital Age. Chronology, treaties, and thematic analysis.',
-    qCount: 210,
     icon: <Globe className="w-5 h-5 text-blue-600" />,
     badgeBg: 'bg-blue-50 text-blue-700 border-blue-200',
   },
@@ -108,125 +70,31 @@ const TEMPLATES = [
     subject: 'BIOLOGY',
     topic: 'Organelles and transcription',
     description: 'Micro-interactions, organelles, and genetic transcription practice questions.',
-    qCount: 156,
     icon: <Microscope className="w-5 h-5 text-emerald-600" />,
     badgeBg: 'bg-emerald-50 text-emerald-700 border-emerald-200',
   },
 ];
 
-// ── SVG Micro Bar Chart ──
-function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: string }) {
-  const max = Math.max(...values, 1);
-  return (
-    <div className="flex h-8 w-12 shrink-0 items-end justify-between gap-1">
-      {values.map((v, i) => {
-        const height = max > 0 && v > 0 ? Math.max(15, Math.round((v / max) * 100)) : 10;
-        return (
-          <span
-            key={i}
-            style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
-          />
-        );
-      })}
-    </div>
-  );
-}
-
 export default function PracticeDashboard() {
   const router = useRouter();
 
-  const [history, setHistory] = useState<HistoryQuiz[]>([]);
+  const [history, setHistory] = useState<PracticeSession[]>([]);
   const [historyLoading, setHistoryLoading] = useState(true);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   const [generatingTemplateId, setGeneratingTemplateId] = useState<string | null>(null);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
 
-  // Real stats calculated strictly from actual history
-  const [avgScore, setAvgScore] = useState(0);
-  const [timePerQuest, setTimePerQuest] = useState(0);
-  const [streakDays, setStreakDays] = useState(0);
-
-  const mapSessionToHistory = (s: ApiQuizSession): HistoryQuiz => ({
-    id: s.id,
-    topic: s.topic,
-    subject: s.subject,
-    difficulty: s.difficulty,
-    bloomLevel: s.bloomLevel,
-    questions: (s.questions || []).map((q) => ({
-      id: q.id,
-      question_text: q.questionText,
-      options: q.options,
-      answer: q.answer,
-      difficulty: q.difficulty,
-      bloomLevel: q.bloomLevel,
-      ai_confidence_score: q.aiConfidenceScore,
-      hint: q.hint,
-    })),
-    timeLimitSeconds: s.timeLimitSeconds,
-    timeTakenSeconds: s.timeTakenSeconds,
-    attempts: (s.attempts || {}) as unknown as Record<number, string>,
-    score: s.score,
-    timestamp: new Date(s.createdAt).getTime(),
-  });
-
-  function calculateStats(data: HistoryQuiz[]) {
-    if (data.length === 0) {
-      setAvgScore(0);
-      setTimePerQuest(0);
-      setStreakDays(0);
-      return;
-    }
-
-    let totalScore = 0;
-    let totalQuestions = 0;
-    let totalTime = 0;
-    let totalAttemptedQuestions = 0;
-
-    data.forEach((q) => {
-      totalScore += q.score;
-      totalQuestions += q.questions.length;
-      totalTime += q.timeTakenSeconds || 0;
-      totalAttemptedQuestions += Object.keys(q.attempts).length;
-    });
-
-    const scorePct = totalQuestions > 0 ? Math.round((totalScore / totalQuestions) * 100) : 0;
-    setAvgScore(scorePct);
-
-    const tpq = totalAttemptedQuestions > 0 ? Math.round(totalTime / totalAttemptedQuestions) : 0;
-    setTimePerQuest(tpq);
-
-    // Calculate unique practice days
-    const dates = data.map((q) => {
-      const d = new Date(q.timestamp);
-      d.setHours(0, 0, 0, 0);
-      return d.getTime();
-    });
-    const uniqueDates = Array.from(new Set(dates)).sort((a, b) => b - a);
-
-    let streak = 0;
-    const currentDate = new Date();
-    currentDate.setHours(0, 0, 0, 0);
-    const currentMs = currentDate.getTime();
-
-    if (uniqueDates.includes(currentMs) || uniqueDates.includes(currentMs - 86400000)) {
-      let checkMs = uniqueDates.includes(currentMs) ? currentMs : currentMs - 86400000;
-      while (uniqueDates.includes(checkMs)) {
-        streak++;
-        checkMs -= 86400000;
-      }
-    }
-    setStreakDays(streak);
-  }
+  const stats = useMemo(() => practiceStats(history), [history]);
 
   const loadHistory = useCallback(async () => {
+    setHistoryLoading(true);
+    setHistoryError(null);
     try {
-      const res = await apiClient.get<{ success: boolean; data: ApiQuizSession[] }>('/generate/history');
-      const mapped = (res.data.data || []).map(mapSessionToHistory);
-      mapped.sort((a, b) => b.timestamp - a.timestamp);
-      setHistory(mapped);
-      calculateStats(mapped);
-    } catch {
-      setHistory([]);
+      const res = await apiClient.get<{ data: unknown }>('/generate/history');
+      const rows = Array.isArray(res.data?.data) ? res.data.data : [];
+      setHistory(rows.map(parseSession).filter((session): session is PracticeSession => session !== null));
+    } catch (err) {
+      setHistoryError(err instanceof Error ? err.message : 'Your practice history could not be loaded.');
     } finally {
       setHistoryLoading(false);
     }
@@ -239,7 +107,7 @@ export default function PracticeDashboard() {
   const handleStartPractice = async (template: (typeof TEMPLATES)[0]) => {
     setGeneratingTemplateId(template.id);
     try {
-      const count = 5;
+      const count = TEMPLATE_QUESTIONS;
       const res = await apiClient.post<{ success: boolean; data: GeneratedQuestion[] }>(
         '/generate/questions',
         {
@@ -269,8 +137,8 @@ export default function PracticeDashboard() {
         newQuiz
       );
       router.push(`/student/practice/attempt?sessionId=${saveRes.data.data.id}`);
-    } catch (err: any) {
-      toast.error(err.message || 'Failed to generate practice module');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'The practice quiz could not be created.');
     } finally {
       setGeneratingTemplateId(null);
     }
@@ -282,10 +150,10 @@ export default function PracticeDashboard() {
       <section className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
         <div className="flex flex-col gap-1.5">
           <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-neutral-900">
-            Adaptive Practice & Quizzes
+            Practice quizzes
           </h1>
           <div className="flex items-center gap-2 text-sm text-neutral-500 font-medium">
-            <span>Generate instant Bloom&apos;s taxonomy practice sessions or choose pre-calibrated topic templates</span>
+            <span>Create a quiz on any topic, or start from a ready-made topic</span>
           </div>
         </div>
 
@@ -296,102 +164,47 @@ export default function PracticeDashboard() {
             onClick={() => setIsTemplateModalOpen(true)}
             icon={<BookOpen className="size-4" />}
           >
-            Topic Templates
+            Ready-made topics
           </Button>
           <Button
             type="button"
             onClick={() => router.push('/student/practice/generate')}
             icon={<Sparkles className="size-4" />}
           >
-            Generate Custom Quiz
+            Create a quiz
           </Button>
         </div>
       </section>
 
-      {/* ── 2. Top Stats Grid (4 Cards matching Admin Layout) ── */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Avg Accuracy */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Average Accuracy
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <CheckCircle2 className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">{avgScore}%</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {avgScore > 0 ? 'Quiz accuracy rate' : 'No quizzes completed'}
-              </p>
-            </div>
-            <MetricBars values={avgScore > 0 ? [Math.max(10, avgScore - 15), avgScore, avgScore, avgScore] : [0, 0, 0, 0]} color="#e05934" />
-          </div>
-        </article>
-
-        {/* Card 2: Speed / Question */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Avg Speed
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Clock className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">{timePerQuest}s</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {timePerQuest > 0 ? 'Per question response' : 'Pacing metric'}
-              </p>
-            </div>
-            <MetricBars values={timePerQuest > 0 ? [timePerQuest, timePerQuest, timePerQuest, timePerQuest] : [0, 0, 0, 0]} color="#3b82f6" />
-          </div>
-        </article>
-
-        {/* Card 3: Practice Streak */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Study Streak
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Flame className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">{streakDays} {streakDays === 1 ? 'Day' : 'Days'}</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {streakDays > 0 ? '🔥 Active streak' : 'Take a quiz today'}
-              </p>
-            </div>
-            <MetricBars values={streakDays > 0 ? [streakDays, streakDays, streakDays, streakDays] : [0, 0, 0, 0]} color="#f59e0b" />
-          </div>
-        </article>
-
-        {/* Card 4: Quizzes Completed */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Completed Quizzes
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Award className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">{history.length}</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">Total practice sessions</p>
-            </div>
-            <MetricBars values={history.length > 0 ? [history.length, history.length, history.length, history.length] : [0, 0, 0, 0]} color="#8b5cf6" />
-          </div>
-        </article>
-      </section>
+      {/* ── 2. Stats from finished quizzes ── */}
+      {!historyLoading && !historyError && (
+        <section aria-label="Practice summary" className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <StatCard
+            label="Average accuracy"
+            value={stats.accuracy === null ? '–' : `${stats.accuracy}%`}
+            hint={stats.accuracy === null ? 'No finished quizzes yet' : 'Across finished quizzes'}
+            icon={<CheckCircle2 className="size-4" />}
+          />
+          <StatCard
+            label="Time per question"
+            value={stats.secondsPerQuestion === null ? '–' : `${stats.secondsPerQuestion}s`}
+            hint={stats.secondsPerQuestion === null ? 'No answered questions yet' : 'Average for answered questions'}
+            icon={<Clock className="size-4" />}
+          />
+          <StatCard
+            label="Practice streak"
+            value={`${stats.streakDays} ${stats.streakDays === 1 ? 'day' : 'days'}`}
+            hint={stats.streakDays > 0 ? 'Days in a row with a finished quiz' : 'Finish a quiz to start one'}
+            icon={<Flame className="size-4" />}
+          />
+          <StatCard
+            label="Finished quizzes"
+            value={stats.finished}
+            hint={history.length === 0 ? 'No quizzes yet' : history.length > stats.finished ? `${history.length - stats.finished} not finished` : 'Every quiz you started'}
+            icon={<Award className="size-4" />}
+          />
+        </section>
+      )}
 
       {/* ── 3. Topic Templates & History Grid ── */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -399,10 +212,9 @@ export default function PracticeDashboard() {
         <div className="lg:col-span-2 bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs">
           <div className="flex items-center justify-between mb-5">
             <div>
-              <h2 className="text-base font-semibold text-neutral-900">Featured Study Modules</h2>
-              <p className="text-xs text-neutral-500">Pre-calibrated practice sets from core syllabus</p>
+              <h2 className="text-base font-semibold text-neutral-900">Ready-made topics</h2>
+              <p className="text-xs text-neutral-500">AI writes a new set of questions each time you start</p>
             </div>
-            <span className="text-xs font-semibold text-neutral-400">4 Modules Ready</span>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -416,7 +228,7 @@ export default function PracticeDashboard() {
                     <div className="w-10 h-10 rounded-xl bg-neutral-100 flex items-center justify-center shadow-2xs">
                       {t.icon}
                     </div>
-                    <span className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${t.badgeBg}`}>
+                    <span className={`text-xs font-bold uppercase px-2 py-0.5 rounded-full border ${t.badgeBg}`}>
                       {t.subject}
                     </span>
                   </div>
@@ -431,13 +243,13 @@ export default function PracticeDashboard() {
 
                 <div className="flex items-center justify-between pt-3 border-t border-neutral-100">
                   <span className="text-xs font-semibold text-neutral-500 flex items-center gap-1">
-                    <BarChart2 className="w-3.5 h-3.5" /> {t.qCount} Questions
+                    <BarChart2 className="w-3.5 h-3.5" aria-hidden /> {TEMPLATE_QUESTIONS} questions
                   </span>
                   {generatingTemplateId === t.id ? (
                     <AiThinking label="Generating" />
                   ) : (
-                    <Button size="sm" onClick={() => handleStartPractice(t)}>
-                      Start Set
+                    <Button size="sm" disabled={generatingTemplateId !== null} onClick={() => handleStartPractice(t)}>
+                      Start<span className="sr-only"> {t.title}</span>
                     </Button>
                   )}
                 </div>
@@ -449,54 +261,50 @@ export default function PracticeDashboard() {
         {/* Recent Practice History (Span 1) */}
         <div className="bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs flex flex-col justify-between">
           <div>
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="text-base font-semibold text-neutral-900">Recent Attempts</h2>
-              <span className="text-xs text-neutral-400">History</span>
-            </div>
+            <h2 className="mb-4 text-base font-semibold text-neutral-900">Recent quizzes</h2>
 
             <div className="space-y-3 mb-4">
               {historyLoading ? (
                 <LoadingState lines={3} />
+              ) : historyError ? (
+                <ErrorState message={historyError} onRetry={() => void loadHistory()} />
               ) : history.length > 0 ? (
                 history.slice(0, 5).map((session) => {
-                  const pct =
-                    session.questions.length > 0
-                      ? Math.round((session.score / session.questions.length) * 100)
-                      : 0;
+                  const finished = isFinished(session);
+                  const pct = scorePercent(session);
                   return (
-                    <button
-                      type="button"
+                    <Link
                       key={session.id}
-                      onClick={() => router.push(`/student/practice/attempt?sessionId=${session.id}`)}
-                      className="w-full text-left p-3.5 rounded-xl border border-neutral-100 hover:border-neutral-200 bg-neutral-50/60 hover:bg-white transition-colors cursor-pointer shadow-2xs group flex items-center justify-between"
+                      href={`/student/practice/attempt?sessionId=${session.id}`}
+                      className="ds-focus flex items-center justify-between gap-3 rounded-xl border border-neutral-100 bg-neutral-50/60 p-3.5 transition-colors hover:border-neutral-200 hover:bg-white"
                     >
-                      <div className="min-w-0">
-                        <h4 className="text-xs font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors truncate">
-                          {session.topic}
-                        </h4>
-                        <p className="text-[11px] text-neutral-500 mt-0.5">
-                          {new Date(session.timestamp).toLocaleDateString()} • {session.questions.length} Qs
-                        </p>
-                      </div>
+                      <span className="min-w-0">
+                        <span className="block truncate text-xs font-bold text-neutral-900">{session.topic}</span>
+                        <span className="mt-0.5 block text-xs text-neutral-500">
+                          {new Date(session.createdAt).toLocaleDateString()} &middot; {session.questions.length} questions
+                        </span>
+                      </span>
                       <span
-                        className={`text-xs font-extrabold px-2 py-0.5 rounded-full ${
-                          pct >= 80
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : pct >= 50
-                            ? 'bg-amber-50 text-amber-700'
-                            : 'bg-rose-50 text-rose-700'
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-bold ${
+                          !finished
+                            ? 'bg-neutral-100 text-neutral-700'
+                            : pct >= 80
+                              ? 'bg-emerald-50 text-emerald-800'
+                              : pct >= 50
+                                ? 'bg-amber-50 text-amber-800'
+                                : 'bg-rose-50 text-rose-800'
                         }`}
                       >
-                        {pct}%
+                        {finished ? `${pct}%` : 'Not finished'}
                       </span>
-                    </button>
+                    </Link>
                   );
                 })
               ) : (
                 <EmptyState
                   icon={<Award size={28} />}
-                  title="No attempts yet"
-                  description="No practice history recorded yet."
+                  title="No quizzes yet"
+                  description="Quizzes you start will appear here."
                 />
               )}
             </div>
@@ -507,14 +315,14 @@ export default function PracticeDashboard() {
             onClick={() => router.push('/student/practice/generate')}
             style={{ width: '100%' }}
           >
-            Create New Practice Set
+            Create a quiz
           </Button>
         </div>
       </div>
 
       {/* ── 4. Template Selection Modal ── */}
-      <Dialog open={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="Quiz Templates">
-        <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)', marginTop: 0 }}>Select a pre-calibrated syllabus module to start</p>
+      <Dialog open={isTemplateModalOpen} onClose={() => setIsTemplateModalOpen(false)} title="Ready-made topics">
+        <p className="text-xs mb-4" style={{ color: 'var(--text-secondary)', marginTop: 0 }}>Choose a topic. AI writes 5 new questions for it.</p>
         <div className="space-y-3">
           {TEMPLATES.map((t) => (
             <button

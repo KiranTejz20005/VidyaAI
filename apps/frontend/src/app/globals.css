@@ -6,6 +6,31 @@
 @source '../app/**/*.tsx';
 @source '../app/**/*.ts';
 
+/* `dark:` follows the app's own theme class, not the device setting (the app has no system theme). */
+@custom-variant dark (&:is(.dark *));
+
+/* Colour names used by components/ui (bg-primary, border-input, ...), mapped to the tokens below. */
+@theme inline {
+  --color-background: var(--bg-card);
+  --color-foreground: var(--text-primary);
+  --color-card: var(--bg-card);
+  --color-card-foreground: var(--text-primary);
+  --color-popover: var(--bg-card);
+  --color-popover-foreground: var(--text-primary);
+  --color-primary: var(--brand);
+  --color-primary-foreground: #FFFFFF;
+  --color-secondary: var(--bg-hover);
+  --color-secondary-foreground: var(--text-primary);
+  --color-muted: var(--bg-hover);
+  --color-muted-foreground: var(--text-muted);
+  --color-accent: var(--bg-hover);
+  --color-accent-foreground: var(--text-primary);
+  --color-destructive: var(--error);
+  --color-border: var(--border);
+  --color-input: var(--border-strong);
+  --color-ring: var(--border-focus);
+}
+
 @theme {
   --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
   --font-display: var(--font-geist-sans), ui-sans-serif, system-ui, sans-serif;
@@ -61,7 +86,8 @@ h3,
   /* Text */
   --text-primary: #111827;
   --text-secondary: #4B5563;
-  --text-muted: #9CA3AF;
+  --text-muted: #6B7280;
+  --text-disabled: #9CA3AF;
   --text-brand: #E8531D;
 
   /* Status */
@@ -70,6 +96,19 @@ h3,
   --status-completed: #10B981;
   --status-failed: #EF4444;
   --status-draft: #6B7280;
+  --error: #DC2626;
+  --error-light: #FEF2F2;
+  --error-muted: #FEE2E2;
+
+  /* Aliases for names used across the app */
+  --primary: var(--brand);
+  --brand-muted: var(--brand-light);
+  --brand-rgb: 232, 83, 29;
+  --surface: var(--bg-card);
+  --bg-muted: var(--bg-hover);
+  --border-subtle: var(--border);
+  --border-base: var(--border);
+  --text-tertiary: var(--text-muted);
 
   /* Shadows */
   --shadow-sm: 0 1px 3px rgba(0,0,0,0.07), 0 1px 2px rgba(0,0,0,0.04);
@@ -92,9 +131,9 @@ h3,
   --radius-pill: 100px;
 
   /* Fluid typography */
-  --text-xs: clamp(10px, 0.6vw, 11px);
-  --text-sm: clamp(11.5px, 0.7vw, 13px);
-  --text-base: clamp(13px, 0.85vw, 14px);
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
   --text-lg: clamp(15px, 1vw, 18px);
   --text-xl: clamp(18px, 1.3vw, 22px);
   --text-2xl: clamp(20px, 1.6vw, 28px);
@@ -2676,6 +2715,20 @@ hr { border: none; border-top: 1px solid var(--border); }
   body { background: white; }
 
   .print-hidden { display: none !important; }
+
+  /* A printable dialog replaces the page and flows over as many sheets as it needs. */
+  body:has(.ds-dialog-print) > *:not(:has(.ds-dialog-print)) { display: none !important; }
+  /* The open dialog locks page scrolling, which would cut the print off. */
+  html:has(.ds-dialog-print), body:has(.ds-dialog-print) { height: auto !important; overflow: visible !important; }
+  .ds-dialog-print {
+    position: static !important;
+    transform: none !important;
+    width: 100% !important;
+    max-width: none !important;
+    max-height: none !important;
+    box-shadow: none !important;
+  }
+  .ds-dialog-print .ds-dialog-body { overflow: visible !important; padding: 0 !important; }
   .outer-paper-container { background: transparent; border-radius: 0; padding: 0; box-shadow: none; }
   .paper-card { border-radius: 0; padding: 0; box-shadow: none; }
 }

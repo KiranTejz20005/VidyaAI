@@ -24,6 +24,7 @@ import {
 import toast from 'react-hot-toast';
 import { formatDate } from '@/utils/format';
 import { useAdminAuthStore } from '@/store/admin-auth.store';
+import { useAuthStore } from '@/store/auth.store';
 import { Avatar, AvatarFallback } from '@/components/base-ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Pagination } from '@/components/ui/Pagination';
@@ -42,7 +43,18 @@ import {
   ErrorState,
   Input,
   LoadingState,
+  Select,
 } from '@/design-system';
+import { CredentialsDialog, type CredentialsReport } from '@/components/admin/CredentialsDialog';
+import {
+  buildUserUpdate,
+  orgQuery,
+  plural,
+  readCredential,
+  readImportResult,
+  serverMessage,
+  validateUserForm,
+} from '@/lib/admin-accounts';
 
 // ── Interfaces ──
 interface UserRecord {
@@ -67,38 +79,12 @@ interface Organization {
 
 // ── Subcomponents ──
 
-function MetricBars({
-  values,
-  color = '#0284c7',
-}: {
-  values: number[];
-  color?: string;
-}) {
-  const max = Math.max(...values, 1);
-  return (
-    <div className="flex h-8 w-12 shrink-0 items-end justify-between gap-1">
-      {values.map((val, idx) => (
-        <span
-          key={idx}
-          className="w-1.5 rounded-t-xs transition-[width,height] duration-300"
-          style={{
-            height: `${Math.max((val / max) * 100, 15)}%`,
-            backgroundColor: color,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 interface MetricCardProps {
   title: string;
   value: string | number;
   trend: string;
   trendType?: 'positive' | 'warning' | 'neutral' | 'danger';
   icon: React.ComponentType<{ className?: string }>;
-  bars: number[];
-  color: string;
 }
 
 function MetricCard({
@@ -107,8 +93,6 @@ function MetricCard({
   trend,
   trendType = 'positive',
   icon: Icon,
-  bars,
-  color,
 }: MetricCardProps) {
   return (
     <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
@@ -141,8 +125,6 @@ function MetricCard({
             <span>{trend}</span>
           </p>
         </div>
-
-        <MetricBars values={bars} color={color} />
       </div>
     </div>
   );
@@ -171,35 +153,39 @@ export default function UsersManagement() {
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
-  const [emailPrefix, setEmailPrefix] = useState('');
+  const [email, setEmail] = useState('');
   const [userRole, setUserRole] = useState<'TEACHER' | 'STUDENT'>('TEACHER');
 
   const { activeOrganizationId } = useAdminAuthStore();
   const [organizations, setOrganizations] = useState<Organization[]>([]);
   const selectedOrg = organizations.find((o) => o.id === activeOrganizationId);
-  const domain = selectedOrg?.email ? selectedOrg.email.split('@')[1] : 'spec.com';
 
-  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [rosterFile, setRosterFile] = useState<File | null>(null);
+  const [importRole, setImportRole] = useState<'TEACHER' | 'STUDENT'>('TEACHER');
+  const [importing, setImporting] = useState(false);
+  // New temporary passwords, held only while the one-time dialog is open.
+  const [credentials, setCredentials] = useState<CredentialsReport | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
+
+  const isSuperAdmin = useAuthStore((s) => s.user?.role) === 'SUPER_ADMIN';
 
   const loadData = async () => {
     try {
       setLoading(true);
       setLoadError(null);
-      const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
+      const queryParams = orgQuery(activeOrganizationId);
       const [facRes, stuRes, orgsRes] = await Promise.all([
         api.get(`/admin/faculty${queryParams}`),
         api.get(`/admin/students${queryParams}`),
-        api.get('/admin/organizations').catch(() => ({ data: { success: true, data: [] } })),
+        // Only a super admin picks between organizations; the server refuses the list to anyone else.
+        isSuperAdmin ? api.get('/admin/organizations').catch(() => null) : null,
       ]);
 
       if (facRes.data?.success) setFacultyList(facRes.data.data || []);
       if (stuRes.data?.success) setStudentList(stuRes.data.data || []);
-      if (orgsRes.data?.success) setOrganizations(orgsRes.data.data || []);
+      if (orgsRes?.data?.success) setOrganizations(orgsRes.data.data || []);
     } catch (err) {
-      toast.error('Failed to load user records');
-      setLoadError('Failed to load user records. Please try again.');
-      console.error(err);
+      setLoadError(serverMessage(err, 'Failed to load user records. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -214,7 +200,7 @@ export default function UsersManagement() {
     setSelectedUser(null);
     setFirstName('');
     setLastName('');
-    setEmailPrefix('');
+    setEmail('');
     setUserRole(targetRole || (activeTab === 'STUDENT' ? 'STUDENT' : 'TEACHER'));
     setShowModal(true);
   };
@@ -224,47 +210,47 @@ export default function UsersManagement() {
     setSelectedUser(u);
     setFirstName(u.firstName);
     setLastName(u.lastName);
-    setEmailPrefix(u.email.split('@')[0] || '');
+    setEmail(u.email);
     setUserRole(u.role === 'STUDENT' ? 'STUDENT' : 'TEACHER');
     setShowModal(true);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!firstName || !lastName || !emailPrefix) {
-      toast.error('First Name, Last Name, and Email Prefix are required.');
+    const form = { firstName, lastName, email };
+    const problem = validateUserForm(form);
+    if (problem) {
+      toast.error(problem);
       return;
     }
-    const fullEmail = `${emailPrefix.trim()}@${domain}`;
-    const payload: any = {
-      firstName: firstName.trim(),
-      lastName: lastName.trim(),
-      email: fullEmail,
-      role: userRole,
-    };
-    if (activeOrganizationId) payload.organizationId = activeOrganizationId;
+    const label = userRole === 'TEACHER' ? 'Faculty' : 'Student';
+    const endpoint = userRole === 'TEACHER' ? '/admin/faculty' : '/admin/students';
+    const scope = activeOrganizationId ? { organizationId: activeOrganizationId } : {};
 
+    setSubmitting(true);
     try {
-      const endpoint = userRole === 'TEACHER' ? '/admin/faculty' : '/admin/students';
-      setSubmitting(true);
-      const toastId = toast.loading(modalType === 'create' ? 'Creating profile...' : 'Updating profile...');
       if (modalType === 'create') {
-        const res = await api.post(endpoint, payload);
-        if (res.data?.success) {
-          toast.success(`${userRole === 'TEACHER' ? 'Faculty' : 'Student'} created successfully!`, { id: toastId });
-          setShowModal(false);
-          loadData();
+        const account = { name: `${firstName.trim()} ${lastName.trim()}`, email: email.trim() };
+        const res = await api.post(endpoint, {
+          firstName: firstName.trim(),
+          lastName: lastName.trim(),
+          email: account.email,
+          ...scope,
+        });
+        const credential = readCredential(res.data, account);
+        if (credential) {
+          setCredentials({ title: `${label} account created`, accounts: [credential] });
+        } else {
+          toast.success(`${label} account created`);
         }
       } else if (selectedUser) {
-        const res = await api.put(`${endpoint}/${selectedUser.id}`, payload);
-        if (res.data?.success) {
-          toast.success(`${userRole === 'TEACHER' ? 'Faculty' : 'Student'} updated successfully!`, { id: toastId });
-          setShowModal(false);
-          loadData();
-        }
+        await api.put(`${endpoint}/${selectedUser.id}`, { ...buildUserUpdate(selectedUser, form), ...scope });
+        toast.success(`${label} updated`);
       }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || err?.response?.data?.message || 'Operation failed');
+      setShowModal(false);
+      void loadData();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The account could not be saved.'));
     } finally {
       setSubmitting(false);
     }
@@ -275,45 +261,47 @@ export default function UsersManagement() {
     const toastId = toast.loading('Removing user...');
     setActionLoading(id);
     try {
-      const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
-      const endpoint = '/admin/users';
-      const res = await api.delete(`${endpoint}/${id}${queryParams}`);
-      if (res.data?.success) {
-        toast.success('User removed successfully.', { id: toastId });
-        if (drawerUser?.id === id) setDrawerUser(null);
-        loadData();
-      } else {
-        toast.error('Failed to remove user.', { id: toastId });
-      }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Deletion failed', { id: toastId });
+      // Answers 204 with no body, so reaching the next line is the success signal.
+      await api.delete(`/admin/users/${id}${orgQuery(activeOrganizationId)}`);
+      toast.success('User removed', { id: toastId });
+      if (drawerUser?.id === id) setDrawerUser(null);
+      void loadData();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The user could not be removed.'), { id: toastId });
     } finally {
       setActionLoading(null);
     }
   };
 
-  const handleImportCsv = async (e: React.FormEvent) => {
+  const closeImport = () => {
+    setShowImportModal(false);
+    setRosterFile(null);
+  };
+
+  const handleImport = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!csvFile) {
-      toast.error('Please select a CSV file.');
+    if (!rosterFile) {
+      toast.error('Choose a CSV or Excel file.');
       return;
     }
     const formData = new FormData();
-    formData.append('file', csvFile);
+    formData.append('file', rosterFile);
+    const endpoint = importRole === 'STUDENT' ? '/admin/students/import' : '/admin/faculty/import';
+    setImporting(true);
     try {
-      const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
-      const endpoint = activeTab === 'STUDENT' ? '/admin/students/import' : '/admin/faculty/import';
-      const res = await api.post(`${endpoint}${queryParams}`, formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
+      const res = await api.post(`${endpoint}${orgQuery(activeOrganizationId)}`, formData);
+      const result = readImportResult(res.data);
+      setCredentials({
+        title: `${plural(result.created, 'account')} created`,
+        accounts: result.accounts,
+        errors: result.errors,
       });
-      if (res.data?.success) {
-        toast.success(`Import completed successfully!`);
-        setShowImportModal(false);
-        setCsvFile(null);
-        loadData();
-      }
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Import failed');
+      closeImport();
+      void loadData();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The file could not be imported.'));
+    } finally {
+      setImporting(false);
     }
   };
 
@@ -373,7 +361,10 @@ export default function UsersManagement() {
           <Button
             type="button"
             variant="outline"
-            onClick={() => setShowImportModal(true)}
+            onClick={() => {
+              setImportRole(activeTab === 'STUDENT' ? 'STUDENT' : 'TEACHER');
+              setShowImportModal(true);
+            }}
             className="h-9.5 rounded-xl px-3.5 text-xs font-semibold border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 shadow-xs"
           >
             <Upload className="size-4 mr-1.5 text-neutral-500" />
@@ -396,62 +387,33 @@ export default function UsersManagement() {
         <MetricCard
           title="Total Faculty"
           value={facultyCount}
-          trend={`${facultyCount} active educators`}
-          trendType="positive"
+          trend="Teacher accounts"
+          trendType="neutral"
           icon={GraduationCap}
-          bars={[
-            Math.max(1, facultyCount - 3),
-            Math.max(1, facultyCount - 2),
-            Math.max(1, facultyCount - 1),
-            facultyCount,
-            facultyCount,
-            Math.max(1, facultyCount),
-          ]}
-          color="#0284c7"
         />
 
         <MetricCard
           title="Total Students"
           value={studentCount}
-          trend={`${studentCount} enrolled learners`}
-          trendType="positive"
+          trend="Student accounts"
+          trendType="neutral"
           icon={Users}
-          bars={[
-            Math.max(1, studentCount - 4),
-            Math.max(1, studentCount - 2),
-            studentCount,
-            studentCount,
-            studentCount,
-            Math.max(1, studentCount),
-          ]}
-          color="#10b981"
         />
 
         <MetricCard
-          title="Active Status"
+          title="Active Accounts"
           value={activeCount}
-          trend={`${Math.round((activeCount / Math.max(totalCount, 1)) * 100)}% verified rate`}
-          trendType="positive"
+          trend={`of ${plural(totalCount, 'account')}`}
+          trendType="neutral"
           icon={CheckCircle2}
-          bars={[
-            Math.max(1, activeCount - 2),
-            activeCount,
-            activeCount,
-            activeCount,
-            activeCount,
-            Math.max(1, activeCount),
-          ]}
-          color="#8b5cf6"
         />
 
         <MetricCard
-          title="Organization Domain"
-          value={selectedOrg?.code || 'SPEC'}
-          trend={`@${domain}`}
+          title="Organization"
+          value={selectedOrg?.code || '–'}
+          trend={selectedOrg?.name || 'No organization selected'}
           trendType="neutral"
           icon={Building2}
-          bars={[1, 1, 1, 1, 1, 1]}
-          color="#f59e0b"
         />
       </section>
 
@@ -538,7 +500,7 @@ export default function UsersManagement() {
             <EmptyState
               icon={<UserIcon className="size-8" />}
               title="No users found"
-              description={`No matching ${activeTab.toLowerCase()} records found. Click "Add User" to create a new profile.`}
+              description={`No matching ${activeTab.toLowerCase()} records found. Use the Add button to create an account.`}
             />
           </div>
         ) : (
@@ -591,7 +553,7 @@ export default function UsersManagement() {
                               {fullName}
                             </p>
                             <p className="text-[11px] text-neutral-400 font-medium truncate mt-0.5">
-                              {u.department?.name || (isTeacher ? 'Academic Department' : 'Enrolled Student')}
+                              {u.department?.name || 'No department'}
                             </p>
                           </div>
                         </div>
@@ -610,7 +572,7 @@ export default function UsersManagement() {
                         <div className="flex items-center gap-1.5 min-w-0 text-neutral-700">
                           <Building2 className="size-3.5 text-neutral-400 shrink-0" />
                           <span className="text-xs font-semibold text-neutral-800 truncate">
-                            {u.organization?.code || u.organization?.name || selectedOrg?.code || 'SPEC'}
+                            {u.organization?.code || u.organization?.name || selectedOrg?.code || '–'}
                           </span>
                         </div>
                       </td>
@@ -768,14 +730,14 @@ export default function UsersManagement() {
                     </div>
                     <div className="rounded-xl bg-neutral-50 p-3.5 border border-neutral-100">
                       <p className="text-[11px] text-neutral-500 font-medium">Status</p>
-                      <p className="text-sm font-bold text-emerald-600 mt-1">
+                      <p className={cn('text-sm font-bold mt-1', !drawerUser.status || drawerUser.status === 'ACTIVE' ? 'text-emerald-600' : 'text-amber-700')}>
                         {drawerUser.status || 'Active'}
                       </p>
                     </div>
                     <div className="rounded-xl bg-neutral-50 p-3.5 border border-neutral-100">
                       <p className="text-[11px] text-neutral-500 font-medium">Organization</p>
                       <p className="text-sm font-bold text-neutral-900 mt-1 truncate">
-                        {drawerUser.organization?.name || selectedOrg?.name || 'SPEC'}
+                        {drawerUser.organization?.name || selectedOrg?.name || '–'}
                       </p>
                     </div>
                     <div className="rounded-xl bg-neutral-50 p-3.5 border border-neutral-100">
@@ -851,28 +813,20 @@ export default function UsersManagement() {
             />
           </div>
 
-          <div>
-            <label
-              htmlFor="admin-user-email-prefix"
-              className="block text-xs font-semibold text-neutral-700 mb-1.5"
-            >
-              Email Prefix *
-            </label>
-            <div className="flex rounded-xl border border-neutral-200 bg-white overflow-hidden shadow-2xs focus-within:border-neutral-400">
-              <input
-                id="admin-user-email-prefix"
-                type="text"
-                required
-                value={emailPrefix}
-                onChange={(e) => setEmailPrefix(e.target.value.replace(/\s+/g, ''))}
-                className="w-full bg-transparent px-3.5 py-2 text-xs font-medium focus:outline-hidden"
-                placeholder="username"
-              />
-              <span className="inline-flex items-center px-3 bg-neutral-100 text-neutral-500 text-xs font-medium border-l border-neutral-200">
-                @{domain}
-              </span>
-            </div>
-          </div>
+          <Input
+            label="Email *"
+            type="email"
+            required
+            autoComplete="off"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="name@school.edu"
+          />
+          {modalType === 'edit' && selectedUser && email.trim().toLowerCase() !== selectedUser.email.toLowerCase() && (
+            <p className="text-xs text-amber-700" role="status">
+              This changes the address they sign in with.
+            </p>
+          )}
 
           <div className="pt-2">
             <DSButton type="submit" loading={submitting} style={{ width: '100%' }}>
@@ -887,43 +841,48 @@ export default function UsersManagement() {
       </Dialog>
 
       {/* ── 6. Bulk Import Modal ── */}
-      <Dialog
-        open={showImportModal}
-        onClose={() => {
-          setShowImportModal(false);
-          setCsvFile(null);
-        }}
-        title={`Bulk Import ${activeTab === 'STUDENT' ? 'Students' : 'Faculty'}`}
-        size="sm"
-      >
+      <Dialog open={showImportModal} onClose={closeImport} title="Import accounts" size="sm">
         <p className="text-xs text-neutral-500 mb-4">
-          Upload a `.csv` roster file with student or faculty accounts.
+          Upload a CSV or Excel roster of up to 1,000 rows. Each new account gets a temporary password, shown once
+          after the import.
         </p>
 
-        <form onSubmit={handleImportCsv} className="space-y-4">
-          <div className="border-2 border-dashed border-neutral-200 rounded-2xl p-6 text-center cursor-pointer hover:bg-neutral-50 transition-colors relative">
+        <form onSubmit={handleImport} className="space-y-4">
+          <Select
+            label="These people are"
+            value={importRole}
+            onChange={(e) => setImportRole(e.target.value === 'STUDENT' ? 'STUDENT' : 'TEACHER')}
+            options={[
+              { value: 'TEACHER', label: 'Faculty' },
+              { value: 'STUDENT', label: 'Students' },
+            ]}
+          />
+          <div className="border-2 border-dashed border-neutral-200 rounded-2xl p-6 text-center cursor-pointer hover:bg-neutral-50 focus-within:border-neutral-500 transition-colors relative">
             <input
               type="file"
-              accept=".csv"
+              accept=".csv,.xlsx,.xls"
               required
-              aria-label="CSV roster file"
-              onChange={(e) => setCsvFile(e.target.files?.[0] || null)}
+              aria-label="Roster file"
+              onChange={(e) => setRosterFile(e.target.files?.[0] || null)}
               className="absolute inset-0 opacity-0 cursor-pointer w-full h-full"
             />
-            <FileSpreadsheet className="mx-auto text-neutral-400 mb-2 size-8" />
+            <FileSpreadsheet className="mx-auto text-neutral-400 mb-2 size-8" aria-hidden />
             <span className="text-xs font-bold text-neutral-800 block">
-              {csvFile ? csvFile.name : 'Click to select CSV roster file'}
+              {rosterFile ? rosterFile.name : 'Choose a roster file'}
             </span>
-            <span className="text-[11px] text-neutral-400 mt-1 block">
+            <span className="text-[11px] text-neutral-500 mt-1 block">
               Columns: firstName, lastName, email
+              {importRole === 'STUDENT' ? '. Optional: phone, rollNo, grade, section' : '. Optional: phone'}
             </span>
           </div>
 
-          <DSButton type="submit" disabled={!csvFile} style={{ width: '100%' }}>
-            Import Accounts
+          <DSButton type="submit" disabled={!rosterFile} loading={importing} style={{ width: '100%' }}>
+            Import accounts
           </DSButton>
         </form>
       </Dialog>
+
+      <CredentialsDialog report={credentials} onClose={() => setCredentials(null)} />
     </div>
   );
 }

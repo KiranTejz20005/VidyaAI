@@ -48,7 +48,7 @@ export async function fetchAssignment(id: string): Promise<Assignment> {
 }
 
 export async function createAssignment(
-  data: CreateAssignmentFormValues & { typeBreakdown?: string },
+  data: CreateAssignmentFormValues & { typeBreakdown?: string; classId?: string },
   files: File[]
 ): Promise<{ assignment: Assignment; jobId: string; position?: number; jobRecordId?: string; generationSeq?: number }> {
   const formData = new FormData();
@@ -64,6 +64,8 @@ export async function createAssignment(
   if (data.typeBreakdown) {
     formData.append('typeBreakdown', data.typeBreakdown);
   }
+
+  if (data.classId) formData.append('classId', data.classId);
 
   files.forEach((file) => formData.append('files', file));
 

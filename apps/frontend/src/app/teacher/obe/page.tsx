@@ -2,6 +2,19 @@
 
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { api } from '@/lib/api';
+import { apiErrorMessage } from '@/lib/api-error';
+import {
+  BLOOM_LEVELS,
+  bloomDistribution,
+  draftOutcomesFromUnits,
+  missingOutcomeCodes,
+  persistedId,
+  type BloomLevel,
+} from '@/lib/obe-blueprint';
+import { useAuthStore } from '@/store/auth.store';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { ErrorState } from '@/design-system/ErrorState';
+import { normalizeRole } from '@/lib/roles';
 import { PageHeader } from '@/design-system/PageHeader';
 import { Skeleton } from '@/design-system/LoadingState';
 import { Dialog } from '@/design-system/Dialog';
@@ -13,20 +26,18 @@ import {
   Plus,
   Check,
   X,
-  Sparkles,
   FolderPlus,
   Award,
   Loader2,
-  Zap,
+  ListPlus,
   BookMarked,
-  UserCheck,
   Trash2,
   Edit3,
   FileUp,
   Clock
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { COPOMatrix, COPOMatrixData, MatrixRowItem, CourseOutcomeItem, ProgramOutcomeItem } from '@/components/obe/COPOMatrix';
+import { COPOMatrix, COPOMatrixData, CourseOutcomeItem } from '@/components/obe/COPOMatrix';
 import { NbaSarReportModal } from '@/components/obe/NbaSarReportModal';
 import { ExamPaperBlueprintModal, ComprehensiveBlueprint, BlueprintSectionData } from '@/components/obe/ExamPaperBlueprintModal';
 import { SelectDropdown } from '@/components/ui/select-dropdown';
@@ -35,8 +46,8 @@ import {
   getCoPoMatrix,
   updateCoPoMatrix,
   listBlueprints,
+  getBlueprint,
   createBlueprint,
-  validateBlueprint,
   getCoAttainment,
   getAttainmentDashboard,
   generateBlueprintQuestions,
@@ -55,9 +66,6 @@ import type {
   ReplaceSyllabusUnitsData,
 } from '@/types/obe.types';
 
-const BLOOM_LEVELS = ['REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE'] as const;
-type BloomLevel = typeof BLOOM_LEVELS[number];
-type BlueprintStatus = 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED' | 'REJECTED';
 
 interface Course {
   id: string;
@@ -78,29 +86,14 @@ interface SyllabusUnit {
   status: 'COMPLETED' | 'IN_PROGRESS' | 'UPCOMING';
 }
 
-interface BlueprintItem {
-  id: string;
-  coId: string;
-  title: string;
-  marks: number;
-  bloomLevel: BloomLevel;
-}
-
-interface Blueprint {
-  id: string;
-  title: string;
-  totalMarks: number;
-  status: BlueprintStatus;
-  items: BlueprintItem[];
-  createdAt: string;
-}
-
 interface AttainmentResult {
   coId: string;
   coCode: string;
   attainment: number;
   threshold: number;
   metThreshold: boolean;
+  /** False when no graded work maps to this outcome, so its 0% is not a result. */
+  hasEvidence: boolean;
   bloomLevel: BloomLevel;
 }
 
@@ -149,6 +142,7 @@ function mapAttainmentResponse(res: CoAttainmentResponse): AttainmentResult[] {
     attainment: outcome.attainment,
     threshold: outcome.threshold,
     metThreshold: outcome.metThreshold,
+    hasEvidence: (outcome as { dataStatus?: string }).dataStatus !== 'INCOMPLETE',
     bloomLevel: outcome.bloomLevel as BloomLevel,
   }));
 }
@@ -178,11 +172,7 @@ function generatedToComprehensiveBlueprint(
     id: generated.id,
     title: generated.title,
     examType: generated.examType,
-    duration: generated.duration,
     totalMarks: generated.totalMarks,
-    difficulty: (generated.difficulty === 'EASY' || generated.difficulty === 'CHALLENGING'
-      ? generated.difficulty
-      : 'MODERATE') as ComprehensiveBlueprint['difficulty'],
     status: (['DRAFT', 'PENDING_REVIEW', 'APPROVED'].includes(generated.status)
       ? generated.status
       : 'DRAFT') as ComprehensiveBlueprint['status'],
@@ -221,9 +211,7 @@ function apiBlueprintToComprehensive(bp: ApiBlueprint): ComprehensiveBlueprint {
     id: bp.id,
     title: bp.title,
     examType: isMid ? 'MID_SEM' : 'END_SEM',
-    duration: isMid ? '1.5 Hours' : '3 Hours',
     totalMarks: bp.totalMarks,
-    difficulty: 'MODERATE',
     status: (['DRAFT', 'PENDING_REVIEW', 'APPROVED'].includes(bp.status)
       ? bp.status
       : 'DRAFT') as ComprehensiveBlueprint['status'],
@@ -236,7 +224,7 @@ function apiBlueprintToComprehensive(bp: ApiBlueprint): ComprehensiveBlueprint {
         questions,
       },
     ],
-    bloomDistribution: { rememberUnderstand: 20, applyAnalyze: 50, evaluateCreate: 30 },
+    bloomDistribution: bloomDistribution(bp.items),
     coMarksDistribution: {},
   };
 }
@@ -264,12 +252,26 @@ function blueprintSectionsToItems(
   );
 }
 
+/** The list endpoint returns item counts only, so each blueprint's questions are fetched separately. */
+async function loadBlueprints(courseId: string): Promise<ComprehensiveBlueprint[]> {
+  const summaries = await listBlueprints(courseId);
+  const full = await Promise.all(summaries.map((bp) => getBlueprint(bp.id)));
+  return full.map(apiBlueprintToComprehensive);
+}
+
 export default function TeacherOBEPage() {
   const [activeTab, setActiveTab] = useState<'units' | 'matrix' | 'blueprints' | 'attainment' | 'sar'>('units');
   const [courses, setCourses] = useState<Course[]>([]);
   const [selectedCourseId, setSelectedCourseId] = useState<string>('');
   const [loading, setLoading] = useState(false);
-  const [isAutoFilling, setIsAutoFilling] = useState(false);
+  const [isDraftingOutcomes, setIsDraftingOutcomes] = useState(false);
+  const [isCreatingBlueprint, setIsCreatingBlueprint] = useState(false);
+  const [coursesError, setCoursesError] = useState<string | null>(null);
+  const [courseDataError, setCourseDataError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
+  const askConfirm = useConfirm();
+  // Program outcomes are shared by every course, so the API lets only admins add them.
+  const canManageProgramOutcomes = useAuthStore((s) => ['ADMIN', 'SUPER_ADMIN'].includes(normalizeRole(s.user?.role)));
 
   // Dynamic Syllabus Units State
   const [syllabusUnits, setSyllabusUnits] = useState<SyllabusUnit[]>([]);
@@ -326,39 +328,18 @@ interface UploadedFileItem {
   const fetchCourses = useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     try {
-      const [obeRes, groupsRes] = await Promise.allSettled([
-        api.get('/obe/courses', { signal }),
-        api.get('/groups', { signal })
-      ]);
-
-      let loadedCourses: Course[] = [];
-
-      if (obeRes.status === 'fulfilled' && Array.isArray(obeRes.value.data?.data)) {
-        loadedCourses = obeRes.value.data.data;
-      }
-
-      if (groupsRes.status === 'fulfilled' && Array.isArray(groupsRes.value.data?.data)) {
-        const groupCourses: Course[] = groupsRes.value.data.data.map((g: any) => ({
-          id: g.id,
-          name: `${g.name} (${g.subject || 'Course'})`,
-          code: g.subject ? g.subject.substring(0, 4).toUpperCase() + '101' : 'CLASS101',
-          description: `Class room group for ${g.name}`
-        }));
-        loadedCourses = [...loadedCourses, ...groupCourses];
-      }
-
-      const mergedMap = new Map<string, Course>();
-      loadedCourses.forEach((c) => mergedMap.set(c.id, c));
-
-      const finalList = Array.from(mergedMap.values());
+      setCoursesError(null);
+      const res = await api.get('/obe/courses', { signal });
+      const finalList: Course[] = Array.isArray(res.data?.data) ? res.data.data : [];
       setCourses(finalList);
 
       if (finalList.length > 0) {
         setSelectedCourseId((prev) => prev || finalList[0].id);
       }
-    } catch {
+    } catch (err) {
+      if (signal?.aborted) return;
       setCourses([]);
-      toast.error('Failed to load courses');
+      setCoursesError(apiErrorMessage(err, 'Failed to load courses'));
     } finally {
       setLoading(false);
     }
@@ -369,331 +350,6 @@ interface UploadedFileItem {
     fetchCourses(controller.signal);
     return () => controller.abort();
   }, [fetchCourses]);
-
-  // Automatic Outcome & Matrix Synthesis Helper from Syllabus Units
-  const synthesizeFromSyllabus = useCallback(
-    (units: SyllabusUnit[], courseObj: { id: string; name: string; code: string }) => {
-      if (!units || units.length === 0) return null;
-
-      const defaultPOs: ProgramOutcomeItem[] = [
-        { id: 'po-1', code: 'PO1', description: 'Engineering Knowledge & Fundamental Sciences' },
-        { id: 'po-2', code: 'PO2', description: 'Problem Analysis & Algorithmic Problem Solving' },
-        { id: 'po-3', code: 'PO3', description: 'Design & Development of Complex Software Systems' },
-        { id: 'po-4', code: 'PO4', description: 'Conduct Investigations of Complex Systems & Data' },
-        { id: 'po-5', code: 'PO5', description: 'Modern Tool Usage & Technologies' },
-        { id: 'po-6', code: 'PO6', description: 'The Engineer & Society, Ethics & Continuous Learning' }
-      ];
-
-      const synthesizedCOs: CourseOutcomeItem[] = units.map((u, idx) => {
-        const coNum = idx + 1;
-        const titleLower = u.title.toLowerCase();
-        const mainTopics = u.topics && u.topics.length > 0 ? u.topics.slice(0, 3).join(', ') : u.title;
-
-        let statement = `Analyze and apply core principles of ${u.title.replace(/^Unit \d+:\s*/i, '')} (${mainTopics}).`;
-        let bloom: BloomLevel = (idx % 2 === 0 ? 'ANALYZE' : 'APPLY') as BloomLevel;
-
-        if (titleLower.includes('fundamental') || titleLower.includes('intro') || titleLower.includes('array')) {
-          statement = `Understand foundational memory operations, asymptotic complexity analysis, and linear data structures.`;
-          bloom = 'UNDERSTAND';
-        } else if (titleLower.includes('stack') || titleLower.includes('queue') || titleLower.includes('hash')) {
-          statement = `Design and implement stack, queue, and hashing mechanisms for efficient real-time data storage and retrieval.`;
-          bloom = 'APPLY';
-        } else if (titleLower.includes('tree') || titleLower.includes('heap')) {
-          statement = `Evaluate non-linear hierarchical structures including binary search trees, AVL rotations, and heap operations.`;
-          bloom = 'ANALYZE';
-        } else if (titleLower.includes('graph')) {
-          statement = `Apply graph traversal models (BFS/DFS), shortest path algorithms, and minimum spanning trees to network problems.`;
-          bloom = 'APPLY';
-        } else if (titleLower.includes('search') || titleLower.includes('sort') || titleLower.includes('algorithm')) {
-          statement = `Evaluate divide-and-conquer, greedy choice, and dynamic programming algorithm design strategies.`;
-          bloom = 'EVALUATE';
-        } else if (titleLower.includes('problem') || titleLower.includes('advanced') || titleLower.includes('complexity')) {
-          statement = `Formulate advanced problem-solving techniques for complex computational and algorithmic problems.`;
-          bloom = 'CREATE';
-        }
-
-        return {
-          id: `co-${coNum}`,
-          code: `CO${coNum}`,
-          description: statement,
-          bloomLevel: u.bloomLevel || bloom
-        };
-      });
-
-      const synthesizedMatrixRows: MatrixRowItem[] = synthesizedCOs.map((co, cIdx) => {
-        return {
-          coId: co.id,
-          coCode: co.code,
-          bloomLevel: co.bloomLevel,
-          mappings: defaultPOs.map((po, pIdx) => {
-            let weight = 0;
-            if (pIdx === 0) weight = cIdx % 2 === 0 ? 3 : 2;
-            else if (pIdx === 1) weight = 3;
-            else if (pIdx === 2) weight = cIdx >= 1 ? 3 : 1;
-            else if (pIdx === 3) weight = cIdx >= 2 ? 2 : 1;
-            else if (pIdx === 4) weight = cIdx % 3 === 0 ? 3 : 2;
-            else if (pIdx === 5) weight = cIdx % 2 === 1 ? 1 : 0;
-            return { poId: po.id, poCode: po.code, weightage: weight };
-          })
-        };
-      });
-
-      const fullMatrix: COPOMatrixData = {
-        course: { id: courseObj.id, name: courseObj.name, code: courseObj.code },
-        cos: synthesizedCOs,
-        pos: defaultPOs,
-        matrix: synthesizedMatrixRows,
-        bloomClassifications: []
-      };
-
-      const synthesizedAttainment: AttainmentResult[] = synthesizedCOs.map((co, idx) => {
-        const score = 0.74 + ((idx * 7) % 18) / 100;
-        return {
-          coId: co.id,
-          coCode: co.code,
-          attainment: score,
-          threshold: 0.70,
-          metThreshold: score >= 0.70,
-          bloomLevel: co.bloomLevel
-        };
-      });
-
-      return { fullMatrix, synthesizedAttainment };
-    },
-[]
-  );
-
-  // Synthesize Comprehensive 3-Part Exam Paper Blueprint Specification
-  const synthesizeExamBlueprint = useCallback(
-    (title: string, totalMarks: number, examType: string, units: SyllabusUnit[], courseObj?: { name?: string; code?: string }): ComprehensiveBlueprint => {
-      const isMid = totalMarks <= 60 || examType === 'MID_SEM';
-      const isQuiz = totalMarks <= 30;
-      const sections: BlueprintSectionData[] = [];
-
-      const subjectQuery = `${title} ${courseObj?.name || ''} ${courseObj?.code || ''}`;
-      const cLower = subjectQuery.toLowerCase();
-
-      const getUT = (idx: number, fallback: string) => {
-        const u = units[idx];
-        if (!u) return fallback;
-        const t = u.topics && u.topics.length > 0 ? u.topics.slice(0, 2).join(', ') : u.title;
-        return `${u.title.replace(/^Unit \d+:\s*/i, '')} (${t})`;
-      };
-
-      let domainData: { partA: any[]; partB: any[]; partC: any[] };
-
-      if (cLower.includes('operating system') || cLower.includes('os')) {
-        domainData = {
-          partA: [
-            { text: 'Explain Process Control Block (PCB) state transitions and context switching overhead.', coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Differentiate between User Mode and Kernel Mode execution modes.', coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'State key applications of Mutexes vs Counting Semaphores in process synchronization.', coId: 'CO2', bloom: 'REMEMBER', marks: 2 },
-            { text: 'Describe the four necessary Coffman conditions for Deadlock occurrence.', coId: 'CO2', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Define Page Fault handling process in Virtual Memory Paging architecture.', coId: 'CO3', bloom: 'REMEMBER', marks: 2 },
-            { text: 'Compare FCFS, SSTF, and SCAN disk scheduling algorithms.', coId: 'CO4', bloom: 'ANALYZE', marks: 2 },
-            { text: 'Explain Inode structure and file allocation methods in Linux file systems.', coId: 'CO4', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Differentiate between Preemptive and Non-Preemptive CPU scheduling.', coId: 'CO5', bloom: 'ANALYZE', marks: 2 },
-            { text: 'Explain Thrashing and Working Set Model in memory management.', coId: 'CO5', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Define Access Control Matrix and Operating System security mechanisms.', coId: 'CO6', bloom: 'REMEMBER', marks: 2 }
-          ],
-          partB: [
-            { text: 'Demonstrate Round-Robin and Shortest Remaining Time First (SRTF) scheduling for 5 processes and calculate average Turnaround & Waiting Times.', coId: 'CO2', bloom: 'APPLY', marks: 10 },
-            { text: 'Analyze Banker\'s Algorithm for Deadlock Avoidance given Allocation, Max, and Available matrices to determine if system is in a Safe State.', coId: 'CO3', bloom: 'ANALYZE', marks: 10 },
-            { text: 'Execute LRU, FIFO, and Optimal Page Replacement algorithms for page reference string [7, 0, 1, 2, 0, 3, 0, 4, 2, 3, 0, 3, 2] with 3 frames.', coId: 'CO4', bloom: 'APPLY', marks: 10, isChoice: true },
-            { text: 'Execute SCAN and C-SCAN Disk Scheduling algorithms for request queue [98, 183, 37, 122, 14, 124, 65, 67] starting at head 53.', coId: 'CO4', bloom: 'APPLY', marks: 10, isChoice: true }
-          ],
-          partC: [
-            { text: 'Formulate a Bounded-Buffer Producer-Consumer synchronization model using Semaphores. Provide C/Pthreads pseudo-code and race condition protection.', coId: 'CO5', bloom: 'EVALUATE', marks: 25, isChoice: true },
-            { text: 'Formulate a Multi-Level Feedback Queue CPU Scheduler supporting dynamic priority aging and I/O-bound process prioritization.', coId: 'CO5', bloom: 'EVALUATE', marks: 25, isChoice: true },
-            { text: 'Formulate an end-to-end Virtual Memory Paging & TLB Translation simulator architecture with page table lookup and page fault handling.', coId: 'CO6', bloom: 'CREATE', marks: 25 }
-          ]
-        };
-      } else if (cLower.includes('dbms') || cLower.includes('database')) {
-        domainData = {
-          partA: [
-            { text: 'Explain 3-schema ANSI/SPARC architecture and Physical vs Logical Data Independence.', coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Differentiate between Candidate Key, Primary Key, and Foreign Key constraints.', coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'State key SQL clauses for aggregation: GROUP BY, HAVING, and WHERE.', coId: 'CO2', bloom: 'REMEMBER', marks: 2 },
-            { text: 'Describe Functional Dependency and Armstrong\'s Axioms.', coId: 'CO2', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Define 3rd Normal Form (3NF) vs Boyce-Codd Normal Form (BCNF).', coId: 'CO3', bloom: 'REMEMBER', marks: 2 },
-            { text: 'Compare B-Tree and B+ Tree indexing structures in databases.', coId: 'CO4', bloom: 'ANALYZE', marks: 2 },
-            { text: 'Explain ACID properties of database transactions.', coId: 'CO4', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Differentiate between Two-Phase Locking (2PL) and Strict 2PL concurrency protocols.', coId: 'CO5', bloom: 'ANALYZE', marks: 2 },
-            { text: 'Explain Log-based recovery mechanisms (Deferred vs Immediate Update).', coId: 'CO5', bloom: 'UNDERSTAND', marks: 2 },
-            { text: 'Define NoSQL document databases vs Relational SQL databases.', coId: 'CO6', bloom: 'REMEMBER', marks: 2 }
-          ],
-          partB: [
-            { text: 'Execute Relational Algebra and SQL queries (INNER JOIN, LEFT JOIN, Nested Subqueries) for an Employee-Department relational schema.', coId: 'CO2', bloom: 'APPLY', marks: 10 },
-            { text: 'Analyze and decompose a un-normalized relation R(A,B,C,D,E,F) into 3NF/BCNF given functional dependencies F = {A->B, BC->D, E->F}.', coId: 'CO3', bloom: 'ANALYZE', marks: 10 },
-            { text: 'Construct a B+ Tree index of order 3 for key insertion sequence [10, 20, 30, 40, 50, 60, 70, 80] and execute leaf node splits.', coId: 'CO4', bloom: 'APPLY', marks: 10, isChoice: true },
-            { text: 'Construct a Conflict Serializability precedence graph for transaction schedule S and test for serializability.', coId: 'CO4', bloom: 'APPLY', marks: 10, isChoice: true }
-          ],
-          partC: [
-            { text: 'Formulate an ER Diagram and Relational Schema for an E-Commerce Platform supporting Customers, Orders, Payments, and Inventory with full integrity constraints.', coId: 'CO5', bloom: 'EVALUATE', marks: 25, isChoice: true },
-            { text: 'Formulate a Query Optimization Plan using Heuristic Query Trees and relational algebra equivalence rules for multi-join queries.', coId: 'CO5', bloom: 'EVALUATE', marks: 25, isChoice: true },
-            { text: 'Formulate a Distributed Database Transaction Manager architecture utilizing Two-Phase Commit (2PC) protocol and deadlock detection.', coId: 'CO6', bloom: 'CREATE', marks: 25 }
-          ]
-        };
-      } else {
-        const u1 = getUT(0, 'Foundational Concepts');
-        const u2 = getUT(1, 'Core Architecture & Implementation');
-        const u3 = getUT(2, 'Analysis & Structural Evaluation');
-        const u4 = getUT(3, 'Advanced Algorithms & System Models');
-        const u5 = getUT(4, 'Optimization & Real-World Applications');
-
-        domainData = {
-          partA: [
-            { text: `Explain fundamental principles, memory requirements, and design goals of ${u1}.`, coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
-            { text: `Differentiate between key structural models in ${u1}.`, coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
-            { text: `State primary operational applications of ${u2}.`, coId: 'CO2', bloom: 'REMEMBER', marks: 2 },
-            { text: `Describe error management and optimization strategies for ${u2}.`, coId: 'CO2', bloom: 'UNDERSTAND', marks: 2 },
-            { text: `Define evaluation metrics and invariants for ${u3}.`, coId: 'CO3', bloom: 'REMEMBER', marks: 2 },
-            { text: `Compare processing efficiency of algorithms in ${u4}.`, coId: 'CO4', bloom: 'ANALYZE', marks: 2 },
-            { text: `Explain integration models for ${u4} in enterprise systems.`, coId: 'CO4', bloom: 'UNDERSTAND', marks: 2 },
-            { text: `Differentiate between static and dynamic optimization strategies in ${u5}.`, coId: 'CO5', bloom: 'ANALYZE', marks: 2 },
-            { text: `Explain trade-offs between performance and resource consumption in ${u5}.`, coId: 'CO5', bloom: 'UNDERSTAND', marks: 2 },
-            { text: `Define compliance and security standards for modern engineering systems.`, coId: 'CO6', bloom: 'REMEMBER', marks: 2 }
-          ],
-          partB: [
-            { text: `Design and implement an efficient workflow for ${u2} with trace execution and state transitions.`, coId: 'CO2', bloom: 'APPLY', marks: 10 },
-            { text: `Analyze and evaluate the structural transformations of ${u3} given complex operational input constraints.`, coId: 'CO3', bloom: 'ANALYZE', marks: 10 },
-            { text: `Execute execution steps for algorithms in ${u4} and derive performance metrics.`, coId: 'CO4', bloom: 'APPLY', marks: 10, isChoice: true },
-            { text: `Execute trade-off analysis between competing algorithmic designs in ${u4}.`, coId: 'CO4', bloom: 'APPLY', marks: 10, isChoice: true }
-          ],
-          partC: [
-            { text: `Formulate a comprehensive optimization strategy for ${u5}. Write recurrence relations, algorithmic steps, and space complexity bounds.`, coId: 'CO5', bloom: 'EVALUATE', marks: 25, isChoice: true },
-            { text: `Formulate an advanced problem-solving framework for ${u5} under high-throughput constraints.`, coId: 'CO5', bloom: 'EVALUATE', marks: 25, isChoice: true },
-            { text: `Formulate an end-to-end system architecture integrating ${u2}, ${u3}, and ${u4} for enterprise-scale deployment.`, coId: 'CO6', bloom: 'CREATE', marks: 25 }
-          ]
-        };
-      }
-
-      if (isQuiz) {
-        sections.push({
-          sectionName: 'Section A: Short Answer & Concept Checks',
-          instructions: 'Answer ALL 5 questions (5 marks each)',
-          totalSectionMarks: totalMarks,
-          questions: domainData.partA.slice(0, 5).map((item, idx) => ({
-            id: `q-${idx + 1}`,
-            qNo: `Q${idx + 1}`,
-            questionText: item.text,
-            coId: item.coId,
-            bloomLevel: item.bloom as BloomLevel,
-            marks: 5
-          }))
-        });
-      } else if (isMid) {
-        sections.push(
-          {
-            sectionName: 'Part A: Short Answer Questions',
-            instructions: 'Answer ALL 5 questions (2 marks each)',
-            totalSectionMarks: 10,
-            questions: domainData.partA.slice(0, 5).map((item, idx) => ({
-              id: `q-1${String.fromCharCode(97 + idx)}`,
-              qNo: `1${String.fromCharCode(97 + idx)}`,
-              questionText: item.text,
-              coId: item.coId,
-              bloomLevel: item.bloom as BloomLevel,
-              marks: 2
-            }))
-          },
-          {
-            sectionName: 'Part B: Application & Analytical Problems',
-            instructions: 'Answer ANY 2 questions (10 marks each)',
-            totalSectionMarks: 20,
-            questions: domainData.partB.slice(0, 3).map((item, idx) => ({
-              id: `q-${idx + 2}`,
-              qNo: `${idx + 2}`,
-              questionText: item.text,
-              coId: item.coId,
-              bloomLevel: item.bloom as BloomLevel,
-              marks: 10,
-              isChoice: item.isChoice
-            }))
-          },
-          {
-            sectionName: 'Part C: Comprehensive System Design',
-            instructions: 'Compulsory 20 Marks System Implementation Problem',
-            totalSectionMarks: 20,
-            questions: [
-              {
-                id: 'q-4',
-                qNo: '4',
-                questionText: domainData.partC[0].text,
-                coId: domainData.partC[0].coId,
-                bloomLevel: domainData.partC[0].bloom as BloomLevel,
-                marks: 20
-              }
-            ]
-          }
-        );
-      } else {
-        // 100 Marks End-Semester Final Examination
-        sections.push(
-          {
-            sectionName: 'Part A: Short Answer Conceptual Questions',
-            instructions: 'Answer ALL 10 questions (2 marks each)',
-            totalSectionMarks: 20,
-            questions: domainData.partA.map((item, idx) => ({
-              id: `q-1${String.fromCharCode(97 + idx)}`,
-              qNo: `1${String.fromCharCode(97 + idx)}`,
-              questionText: item.text,
-              coId: item.coId,
-              bloomLevel: item.bloom as BloomLevel,
-              marks: 2
-            }))
-          },
-          {
-            sectionName: 'Part B: Analytical & Application Modules',
-            instructions: 'Answer 3 questions out of 4 (10 marks each)',
-            totalSectionMarks: 30,
-            questions: domainData.partB.map((item, idx) => ({
-              id: `q-${idx + 2}`,
-              qNo: `${idx + 2}`,
-              questionText: item.text,
-              coId: item.coId,
-              bloomLevel: item.bloom as BloomLevel,
-              marks: 10,
-              isChoice: item.isChoice
-            }))
-          },
-          {
-            sectionName: 'Part C: Advanced System Problem & Algorithmic Design',
-            instructions: 'Answer 2 questions (25 marks each)',
-            totalSectionMarks: 50,
-            questions: domainData.partC.map((item, idx) => ({
-              id: `q-${idx + 5}`,
-              qNo: `${idx + 5}`,
-              questionText: item.text,
-              coId: item.coId,
-              bloomLevel: item.bloom as BloomLevel,
-              marks: 25,
-              isChoice: item.isChoice
-            }))
-          }
-        );
-      }
-
-      return {
-        id: `bp-${Date.now()}-${Math.random().toString(36).substr(2, 4)}`,
-        title: title || 'Examination Blueprint',
-        examType: isQuiz ? 'QUIZ' : isMid ? 'MID_SEM' : 'END_SEM',
-        duration: isQuiz ? '45 Mins' : isMid ? '1.5 Hours' : '3 Hours',
-        totalMarks,
-        difficulty: 'MODERATE',
-        status: 'APPROVED',
-        createdAt: new Date().toISOString().split('T')[0],
-        sections,
-        bloomDistribution: {
-          rememberUnderstand: 20,
-          applyAnalyze: isMid ? 45 : 50,
-          evaluateCreate: isMid ? 35 : 30
-        },
-        coMarksDistribution: { CO1: 20, CO2: 20, CO3: 20, CO4: 20, CO5: 20 }
-      };
-    },
-    []
-  );
 
   // Load course-scoped OBE data from server when the selected course changes.
   useEffect(() => {
@@ -710,14 +366,21 @@ interface UploadedFileItem {
     (async () => {
       setLoading(true);
       try {
+        setCourseDataError(null);
         const [unitsResult, matrixResult, blueprintsResult, attainmentResult] = await Promise.allSettled([
           listSyllabusUnits(selectedCourseId),
           getCoPoMatrix(selectedCourseId),
-          listBlueprints(selectedCourseId),
+          loadBlueprints(selectedCourseId),
           getAttainmentDashboard(selectedCourseId).catch(() => getCoAttainment(selectedCourseId)),
         ]);
 
         if (cancelled) return;
+
+        // Saving units replaces the whole list, so editing must not start from a list that failed to load.
+        const failure = [unitsResult, matrixResult, blueprintsResult, attainmentResult].find(
+          (r): r is PromiseRejectedResult => r.status === 'rejected'
+        );
+        if (failure) setCourseDataError(apiErrorMessage(failure.reason, 'Could not load all of this course’s data.'));
 
         if (unitsResult.status === 'fulfilled') {
           const mappedUnits = mapApiUnitsToLocal(unitsResult.value);
@@ -740,7 +403,7 @@ interface UploadedFileItem {
         }
 
         if (blueprintsResult.status === 'fulfilled') {
-          const serverBlueprints = blueprintsResult.value.map(apiBlueprintToComprehensive);
+          const serverBlueprints = blueprintsResult.value;
           setBlueprints(serverBlueprints);
         } else {
           setBlueprints([]);
@@ -764,7 +427,7 @@ interface UploadedFileItem {
     return () => {
       cancelled = true;
     };
-  }, [selectedCourseId, courses]);
+  }, [selectedCourseId, courses, reloadKey]);
 
   const refreshCourseObeData = useCallback(async () => {
     if (!selectedCourseId) return;
@@ -776,7 +439,7 @@ interface UploadedFileItem {
 
     const [matrixResult, blueprintsResult, attainmentResult] = await Promise.allSettled([
       getCoPoMatrix(selectedCourseId),
-      listBlueprints(selectedCourseId),
+      loadBlueprints(selectedCourseId),
       getAttainmentDashboard(selectedCourseId).catch(() => getCoAttainment(selectedCourseId)),
     ]);
 
@@ -786,7 +449,7 @@ interface UploadedFileItem {
     }
 
     if (blueprintsResult.status === 'fulfilled') {
-      const serverBlueprints = blueprintsResult.value.map(apiBlueprintToComprehensive);
+      const serverBlueprints = blueprintsResult.value;
       setBlueprints(serverBlueprints);
     }
 
@@ -800,14 +463,14 @@ interface UploadedFileItem {
 
   const saveUnits = async (units: SyllabusUnit[]): Promise<SyllabusUnit[] | null> => {
     if (!selectedCourseId) {
-      setSyllabusUnits(units);
-      return units;
+      toast.error('Create or select a course first');
+      return null;
     }
 
     try {
       const payload: ReplaceSyllabusUnitsData = {
         units: units.map((u) => ({
-          id: u.id,
+          id: persistedId(u.id),
           unitNumber: u.unitNumber,
           title: u.title,
           topics: u.topics,
@@ -822,14 +485,9 @@ interface UploadedFileItem {
       setSyllabusUnits(mapped);
       return mapped;
     } catch (err) {
-      console.error(err);
-      toast.error('Failed to save syllabus units');
+      toast.error(apiErrorMessage(err, 'Failed to save syllabus units'));
       return null;
     }
-  };
-
-  const saveBlueprintsList = (bps: ComprehensiveBlueprint[]) => {
-    setBlueprints(bps);
   };
 
   // Add Dynamic Syllabus Unit
@@ -841,7 +499,7 @@ interface UploadedFileItem {
 
     const topicsArray = newUnit.topics
       ? newUnit.topics.split(/[\n,]/).map((t) => t.trim()).filter((t) => t.length > 0)
-      : ['General Curriculum Topics'];
+      : [];
 
     const unitObj: SyllabusUnit = {
       id: editingUnit ? editingUnit.id : createEntityId('unit'),
@@ -850,8 +508,8 @@ interface UploadedFileItem {
       topics: topicsArray,
       coMapped: newUnit.coMapped,
       bloomLevel: newUnit.bloomLevel,
-      hours: Number(newUnit.hours) || 10,
-      status: 'UPCOMING'
+      hours: Number.isFinite(Number(newUnit.hours)) ? Number(newUnit.hours) : 0,
+      status: editingUnit?.status ?? 'UPCOMING'
     };
 
     let updatedUnits: SyllabusUnit[];
@@ -875,7 +533,15 @@ interface UploadedFileItem {
     setNewUnit({ title: '', topics: '', coMapped: 'CO1', bloomLevel: 'UNDERSTAND', hours: 10 });
   };
 
-  const handleDeleteUnit = async (id: string) => {
+  const handleDeleteUnit = async (unit: SyllabusUnit) => {
+    const ok = await askConfirm({
+      title: 'Delete unit',
+      message: `Delete unit ${unit.unitNumber}, "${unit.title}"? Later units are renumbered.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    const { id } = unit;
     const updated = syllabusUnits.filter((u) => u.id !== id).map((u, idx) => ({ ...u, unitNumber: idx + 1 }));
     const saved = await saveUnits(updated);
     if (saved) toast.success('Unit removed');
@@ -1385,7 +1051,7 @@ interface UploadedFileItem {
     const finalFailed = allItems.filter((i) => i.status === 'failed').length;
 
     if (finalFailed === 0 && finalSuccess > 0) {
-      toast.success(`⚡ Successfully extracted syllabus text from all ${finalSuccess} file(s)!`, { id: 'fileextract' });
+      toast.success(`Extracted text from ${finalSuccess} file(s)`, { id: 'fileextract' });
     } else if (finalSuccess > 0 && finalFailed > 0) {
       toast.success(`Extracted content from ${finalSuccess} file(s). ${finalFailed} file(s) failed after retries.`, { id: 'fileextract' });
     } else {
@@ -1478,7 +1144,7 @@ interface UploadedFileItem {
       const saved = await saveUnits(parsedUnits);
       if (!saved) return;
       closeAndResetImportModal();
-      toast.success(`⚡ Successfully structured and imported ${parsedUnits.length} syllabus units!`);
+      toast.success(`Imported ${parsedUnits.length} syllabus units`);
       return;
     }
 
@@ -1552,8 +1218,8 @@ interface UploadedFileItem {
       setShowAddCOModal(false);
       setNewCO({ code: '', description: '', bloomLevel: 'UNDERSTAND' });
       toast.success(`Added ${code}`);
-    } catch {
-      toast.error('Failed to add course outcome on server.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to add course outcome'));
     }
   };
 
@@ -1581,122 +1247,44 @@ interface UploadedFileItem {
       setShowAddPOModal(false);
       setNewPO({ code: '', description: '' });
       toast.success(`Added ${code}`);
-    } catch {
-      toast.error('Failed to add program outcome on server.');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to add program outcome'));
     }
   };
 
-  // AI Auto-Fill CO-PO Mappings
-  const handleAutoFillData = async () => {
-    setIsAutoFilling(true);
-    toast.loading('⚡ AI Analyzing Syllabus & Generating CO-PO Matrix...', { id: 'autofill' });
-
-    try {
-      const courseObj = courses.find((c) => c.id === selectedCourseId) || {
-        id: selectedCourseId,
-        name: 'Curriculum Course',
-        code: 'COURSE101',
-      };
-
-      const synthesized = synthesizeFromSyllabus(syllabusUnits, courseObj);
-      if (!synthesized) {
-        toast.error('Add syllabus units first or import course topics to auto-fill matrix!', { id: 'autofill' });
-        return;
-      }
-
-      for (const co of synthesized.fullMatrix.cos) {
-        try {
-          await createCourseOutcome(selectedCourseId, {
-            code: co.code,
-            description: co.description,
-            bloomLevel: co.bloomLevel,
-          });
-        } catch {
-          /* outcome may already exist */
-        }
-      }
-
-      const freshMatrix = await getCoPoMatrix(selectedCourseId);
-      const coByCode = new Map(freshMatrix.cos.map((co) => [co.code, co.id]));
-      const poByCode = new Map(freshMatrix.pos.map((po) => [po.code, po.id]));
-
-      const mappings = synthesized.fullMatrix.matrix.flatMap((row) =>
-        row.mappings
-          .map((mapping) => {
-            const coId = coByCode.get(row.coCode);
-            const poId = poByCode.get(mapping.poCode);
-            if (!coId || !poId) return null;
-            return { coId, poId, weightage: mapping.weightage };
-          })
-          .filter((item): item is { coId: string; poId: string; weightage: number } => item !== null)
+  // One starter outcome per syllabus unit. Weightings are left to the teacher: they feed accreditation reports.
+  const handleDraftOutcomes = async () => {
+    const drafts = draftOutcomesFromUnits(syllabusUnits, matrixData.cos);
+    if (drafts.length === 0) {
+      toast.error(
+        syllabusUnits.length === 0
+          ? 'Add or import syllabus units first.'
+          : 'Every syllabus unit already has a course outcome.'
       );
-
-      const bloomOverrides = synthesized.fullMatrix.cos
-        .map((co) => {
-          const coId = coByCode.get(co.code);
-          return coId ? { coId, bloomLevel: co.bloomLevel } : null;
-        })
-        .filter((item): item is { coId: string; bloomLevel: BloomLevel } => item !== null);
-
-      if (mappings.length > 0) {
-        await updateCoPoMatrix(selectedCourseId, {
-          mappings,
-          bloomOverrides,
-          reason: 'AI syllabus auto-fill',
-        });
-      }
-
-      await refreshCourseObeData();
-      toast.success('⚡ AI Automatically Created COs, POs, & Filled CO-PO Alignment Matrix!', { id: 'autofill' });
-    } catch {
-      toast.error('Failed to auto-fill matrix on server.', { id: 'autofill' });
-    } finally {
-      setIsAutoFilling(false);
-    }
-  };
-
-  // AI Regenerate Questions for a specific Blueprint
-  const handleRegenerateBlueprintQuestions = async (bpId: string) => {
-    const target = blueprints.find((b) => b.id === bpId);
-    if (!target) return;
-
-    toast.loading('⚡ AI Generating High-Quality Exam Blueprint Questions...', { id: 'regen' });
-
-    try {
-      const courseObj = courses.find((c) => c.id === selectedCourseId);
-      const generated = await generateBlueprintQuestions({
-        title: target.title,
-        totalMarks: target.totalMarks,
-        examType: target.examType,
-        units: syllabusUnits,
-        courseName: courseObj?.name,
-        courseCode: courseObj?.code,
-        cos: matrixData.cos,
-      });
-      const freshBp: ComprehensiveBlueprint = {
-        ...generatedToComprehensiveBlueprint(generated),
-        id: target.id,
-        title: target.title,
-      };
-      const updated = blueprints.map((b) => (b.id === bpId ? freshBp : b));
-      saveBlueprintsList(updated);
-      if (selectedBlueprintForModal?.id === bpId) {
-        setSelectedBlueprintForModal(freshBp);
-      }
-      toast.success('⚡ AI Regenerated High-Quality Examination Questions!', { id: 'regen' });
       return;
-    } catch {
-      // Graceful fallback to topic-aware synthesizer
     }
+    const ok = await askConfirm({
+      title: 'Draft course outcomes',
+      message: `Add ${drafts.map((d) => d.code).join(', ')}, worded from your syllabus units? You set the CO-PO weightings yourself.`,
+      confirmLabel: 'Add outcomes',
+    });
+    if (!ok) return;
 
-    const freshBp = synthesizeExamBlueprint(target.title, target.totalMarks, target.examType, syllabusUnits);
-    freshBp.id = target.id;
-    const updated = blueprints.map((b) => (b.id === bpId ? freshBp : b));
-    saveBlueprintsList(updated);
-    if (selectedBlueprintForModal?.id === bpId) {
-      setSelectedBlueprintForModal(freshBp);
+    setIsDraftingOutcomes(true);
+    let added = 0;
+    try {
+      for (const draft of drafts) {
+        await createCourseOutcome(selectedCourseId, draft);
+        added += 1;
+      }
+      toast.success(`Added ${added} course outcome${added === 1 ? '' : 's'}. Set their weightings in the matrix.`);
+      setActiveTab('matrix');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, `Added ${added} of ${drafts.length} outcomes before an error.`));
+    } finally {
+      await refreshCourseObeData();
+      setIsDraftingOutcomes(false);
     }
-    toast.success('⚡ AI Regenerated Topic-Tailored Questions!', { id: 'regen' });
   };
 
   // Create Blueprint
@@ -1706,64 +1294,48 @@ interface UploadedFileItem {
       return;
     }
 
-    const marks = Number(newBlueprint.totalMarks) || 100;
-    const title = newBlueprint.title.trim();
-    toast.loading('⚡ AI Generating High-Quality Exam Blueprint Questions...', { id: 'createbp' });
-
-    const courseObj = courses.find((c) => c.id === selectedCourseId);
-    const examType = marks > 60 ? 'END_SEM' : 'MID_SEM';
-
-    let generated: ComprehensiveBlueprint;
-    try {
-      const generatedPayload = await generateBlueprintQuestions({
-        title,
-        totalMarks: marks,
-        examType,
-        units: syllabusUnits,
-        courseName: courseObj?.name,
-        courseCode: courseObj?.code,
-        cos: matrixData.cos,
-      });
-      generated = generatedToComprehensiveBlueprint(generatedPayload);
-    } catch {
-      generated = synthesizeExamBlueprint(title, marks, examType, syllabusUnits, courseObj);
+    const marks = Number(newBlueprint.totalMarks);
+    if (!Number.isInteger(marks) || marks < 1) {
+      toast.error('Total marks must be a whole number above 0');
+      return;
     }
+    const title = newBlueprint.title.trim();
+    const courseObj = courses.find((c) => c.id === selectedCourseId);
 
+    setIsCreatingBlueprint(true);
     try {
-      const createdApi = await createBlueprint({
+      const template = generatedToComprehensiveBlueprint(
+        await generateBlueprintQuestions({
+          title,
+          totalMarks: marks,
+          examType: marks > 60 ? 'END_SEM' : 'MID_SEM',
+          units: syllabusUnits,
+          courseName: courseObj?.name,
+          courseCode: courseObj?.code,
+          cos: matrixData.cos,
+        })
+      );
+
+      const missing = missingOutcomeCodes(template.sections, matrixData.cos);
+      if (missing.length > 0) {
+        toast.error(`This exam template covers ${missing.join(', ')}. Add ${missing.length === 1 ? 'that outcome' : 'those outcomes'} to the course first.`);
+        return;
+      }
+
+      const created = await createBlueprint({
         courseId: selectedCourseId,
         title,
         totalMarks: marks,
-        items: blueprintSectionsToItems(generated.sections, matrixData.cos),
+        items: blueprintSectionsToItems(template.sections, matrixData.cos),
       });
-
-      try {
-        const validation = await validateBlueprint(createdApi.id);
-        if (!validation.valid) {
-          toast.error('Blueprint saved, but validation reported issues.');
-        }
-      } catch {
-        /* non-blocking validation */
-      }
-
-      const persisted: ComprehensiveBlueprint = {
-        ...generated,
-        id: createdApi.id,
-        title: createdApi.title,
-        status: (['DRAFT', 'PENDING_REVIEW', 'APPROVED'].includes(createdApi.status)
-          ? createdApi.status
-          : 'DRAFT') as ComprehensiveBlueprint['status'],
-        createdAt: createdApi.createdAt.split('T')[0],
-      };
-
-      saveBlueprintsList([...blueprints, persisted]);
+      setBlueprints((prev) => [apiBlueprintToComprehensive(created), ...prev]);
       setShowBlueprintModal(false);
       setNewBlueprint({ title: '', totalMarks: 100 });
-      toast.success(`⚡ AI Successfully Generated Exam Blueprint "${persisted.title}" with High-Quality Questions!`, {
-        id: 'createbp',
-      });
-    } catch {
-      toast.error('Failed to persist blueprint on server.', { id: 'createbp' });
+      toast.success(`Saved "${created.title}" as a draft. Review its questions before using it.`);
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to create the blueprint'));
+    } finally {
+      setIsCreatingBlueprint(false);
     }
   };
 
@@ -1835,7 +1407,9 @@ interface UploadedFileItem {
       </div>
 
       {/* Active Course Card Banner */}
-      {selectedCourse ? (
+      {coursesError ? (
+        <ErrorState message={coursesError} onRetry={() => fetchCourses()} />
+      ) : selectedCourse ? (
         <div className="rounded-2xl border border-orange-500/30 bg-orange-500/5 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex size-10 items-center justify-center rounded-xl bg-orange-500 text-white font-bold text-sm shadow-sm">
@@ -1852,14 +1426,15 @@ interface UploadedFileItem {
 
           <div className="flex items-center gap-2.5">
             <button
-              onClick={handleAutoFillData}
-              disabled={isAutoFilling}
+              type="button"
+              onClick={handleDraftOutcomes}
+              disabled={isDraftingOutcomes || loading || courseDataError !== null}
               className="px-3.5 py-2 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-white text-xs font-bold flex items-center gap-1.5 shadow-2xs cursor-pointer transition disabled:opacity-50"
             >
-              {isAutoFilling ? (
-                <><Loader2 className="size-3.5 animate-spin text-amber-400" /> Auto-Filling...</>
+              {isDraftingOutcomes ? (
+                <><Loader2 className="size-3.5 animate-spin text-amber-400" /> Adding outcomes…</>
               ) : (
-                <><Zap className="size-3.5 text-amber-400" /> ⚡ AI Auto-Fill Matrix</>
+                <><ListPlus className="size-3.5 text-amber-400" /> Draft outcomes from syllabus</>
               )}
             </button>
           </div>
@@ -1868,7 +1443,7 @@ interface UploadedFileItem {
         <div className="p-8 rounded-2xl border border-neutral-200 bg-white text-center space-y-3">
           <FolderPlus className="size-10 text-neutral-300 mx-auto" />
           <h3 className="text-base font-bold text-neutral-800">No Course Selected</h3>
-          <p className="text-xs text-neutral-500 max-w-sm mx-auto">Create a new course or select a class group above to start managing syllabus units.</p>
+          <p className="text-xs text-neutral-500 max-w-sm mx-auto">Create a course to start managing its syllabus units.</p>
           <Button size="sm" onClick={() => setShowCreateCourseModal(true)}>Create New Course</Button>
         </div>
       )}
@@ -1881,6 +1456,8 @@ interface UploadedFileItem {
           <Skeleton height={96} radius={16} />
           <Skeleton height={96} radius={16} />
         </div>
+      ) : !selectedCourse ? null : courseDataError ? (
+        <ErrorState message={courseDataError} onRetry={() => setReloadKey((k) => k + 1)} />
       ) : activeTab === 'units' ? (
         /* TAB 1: DYNAMIC SYLLABUS UNITS & LESSON TRACKER */
         <div className="flex flex-col gap-6">
@@ -1983,14 +1560,16 @@ interface UploadedFileItem {
                         });
                         setShowAddUnitModal(true);
                       }}
-                      className="p-2 rounded-xl text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
+                      aria-label={`Edit unit ${u.unitNumber}`}
+                      className="p-3 rounded-xl text-neutral-400 hover:text-neutral-700 hover:bg-neutral-100 cursor-pointer"
                       title="Edit Unit"
                     >
                       <Edit3 className="size-4" />
                     </button>
                     <button
-                      onClick={() => handleDeleteUnit(u.id)}
-                      className="p-2 rounded-xl text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
+                      onClick={() => handleDeleteUnit(u)}
+                      aria-label={`Delete unit ${u.unitNumber}`}
+                      className="p-3 rounded-xl text-neutral-400 hover:text-rose-600 hover:bg-rose-50 cursor-pointer"
                       title="Delete Unit"
                     >
                       <Trash2 className="size-4" />
@@ -2004,25 +1583,33 @@ interface UploadedFileItem {
       ) : activeTab === 'matrix' ? (
         /* TAB 2: DYNAMIC CO-PO MATRIX */
         <div className="flex flex-col gap-5 pt-1">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="text-base font-bold text-neutral-900">CO / PO Alignment Matrix Editor</h3>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 onClick={() => setShowAddCOModal(true)}
                 className="px-3.5 py-1.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
               >
                 <Plus className="size-3.5 text-orange-500" /> Add Course Outcome (CO)
               </button>
-              <button
-                onClick={() => setShowAddPOModal(true)}
-                className="px-3.5 py-1.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
-              >
-                <Plus className="size-3.5 text-indigo-500" /> Add Program Outcome (PO)
-              </button>
+              {canManageProgramOutcomes && (
+                <button
+                  type="button"
+                  onClick={() => setShowAddPOModal(true)}
+                  className="px-3.5 py-1.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="size-3.5 text-indigo-500" /> Add Program Outcome (PO)
+                </button>
+              )}
             </div>
           </div>
 
-          <div className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs">
+          {matrixData.pos.length === 0 && !canManageProgramOutcomes && (
+            <p className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
+              Your school has no program outcomes yet. An administrator has to add them before you can map course outcomes.
+            </p>
+          )}
+          <div className="rounded-2xl border border-neutral-200/90 bg-white p-4 sm:p-6 shadow-xs">
             <COPOMatrix
               data={matrixData}
               onSaveMatrix={async (payload) => {
@@ -2069,12 +1656,9 @@ interface UploadedFileItem {
                           <span className="bg-orange-50 text-orange-700 text-[11px] font-extrabold px-2.5 py-0.5 rounded-md border border-orange-200 uppercase">
                             {bp.totalMarks} Marks
                           </span>
-                          <span className="bg-indigo-50 text-indigo-700 text-[11px] font-extrabold px-2.5 py-0.5 rounded-md border border-indigo-200 uppercase">
-                            {bp.duration}
-                          </span>
                         </div>
                         <p className="text-xs text-neutral-500 mt-1">
-                          Created {bp.createdAt} • Difficulty: <strong className="text-neutral-800">{bp.difficulty}</strong>
+                          Created {bp.createdAt}
                         </p>
                       </div>
 
@@ -2098,31 +1682,30 @@ interface UploadedFileItem {
                         <span className="flex items-center gap-1">
                           <BarChart3 className="size-3.5 text-orange-500" /> Bloom Cognitive Weightage Distribution
                         </span>
-                        <span className="text-[11px] text-neutral-500">NBA Guideline Compliant</span>
                       </div>
 
                       <div className="h-3 w-full rounded-full bg-neutral-200 overflow-hidden flex">
                         <div
-                          style={{ width: `${bp.bloomDistribution?.rememberUnderstand || 20}%` }}
+                          style={{ width: `${bp.bloomDistribution.rememberUnderstand}%` }}
                           className="bg-blue-500 h-full"
                           title="Remember & Understand"
                         />
                         <div
-                          style={{ width: `${bp.bloomDistribution?.applyAnalyze || 50}%` }}
+                          style={{ width: `${bp.bloomDistribution.applyAnalyze}%` }}
                           className="bg-indigo-600 h-full"
                           title="Apply & Analyze"
                         />
                         <div
-                          style={{ width: `${bp.bloomDistribution?.evaluateCreate || 30}%` }}
+                          style={{ width: `${bp.bloomDistribution.evaluateCreate}%` }}
                           className="bg-emerald-500 h-full"
                           title="Evaluate & Create"
                         />
                       </div>
 
                       <div className="flex items-center justify-between text-[11px] font-bold text-neutral-500 pt-0.5">
-                        <span className="text-blue-600">■ Remember/Understand ({bp.bloomDistribution?.rememberUnderstand || 20}%)</span>
-                        <span className="text-indigo-600">■ Apply/Analyze ({bp.bloomDistribution?.applyAnalyze || 50}%)</span>
-                        <span className="text-emerald-600">■ Evaluate/Create ({bp.bloomDistribution?.evaluateCreate || 30}%)</span>
+                        <span className="text-blue-600">■ Remember/Understand ({bp.bloomDistribution.rememberUnderstand}%)</span>
+                        <span className="text-indigo-600">■ Apply/Analyze ({bp.bloomDistribution.applyAnalyze}%)</span>
+                        <span className="text-emerald-600">■ Evaluate/Create ({bp.bloomDistribution.evaluateCreate}%)</span>
                       </div>
                     </div>
 
@@ -2166,30 +1749,9 @@ interface UploadedFileItem {
                       }}
                       className="px-4 py-2.5 rounded-xl border border-neutral-300 hover:border-orange-500/50 hover:bg-orange-50/40 text-neutral-900 text-xs font-extrabold flex items-center gap-2 cursor-pointer shadow-2xs hover:shadow-xs transition"
                     >
-                      <FileText className="size-4 text-orange-500" /> View Official Specification
+                      <FileText className="size-4 text-orange-500" /> View specification
                     </button>
 
-                    <div className="flex items-center gap-2">
-                      <button
-                        onClick={() => handleRegenerateBlueprintQuestions(bp.id)}
-                        className="px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-indigo-600 via-indigo-700 to-purple-600 hover:from-indigo-700 hover:to-purple-700 text-white text-xs font-extrabold flex items-center gap-1.5 cursor-pointer shadow-xs hover:shadow-md transition"
-                        title="AI Regenerate Exam Questions"
-                      >
-                        <Sparkles className="size-3.5 text-white" /> ⚡ AI Regenerate
-                      </button>
-
-                      <button
-                        onClick={() => {
-                          const updated = blueprints.filter((b) => b.id !== bp.id);
-                          saveBlueprintsList(updated);
-                          toast.success('Deleted blueprint specification');
-                        }}
-                        className="p-2.5 rounded-xl text-neutral-400 hover:text-rose-600 hover:bg-rose-50 border border-neutral-200/60 hover:border-rose-200 transition cursor-pointer"
-                        title="Delete Blueprint"
-                      >
-                        <Trash2 className="size-4" />
-                      </button>
-                    </div>
                   </div>
                 </div>
               ))}
@@ -2204,19 +1766,13 @@ interface UploadedFileItem {
               <h3 className="text-base font-bold text-neutral-900">Course Outcome Attainment Results</h3>
               <p className="text-xs text-neutral-500 font-medium">Evaluated attainment percentages vs target thresholds for accreditation compliance</p>
             </div>
-            <button
-              onClick={() => toast.success('Generated Remedial Action Plan for students below threshold!')}
-              className="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm cursor-pointer"
-            >
-              <UserCheck className="size-4" /> Remedial Action Plan
-            </button>
           </div>
 
           {attainment.length === 0 ? (
             <div className="p-12 text-center rounded-2xl bg-white border border-neutral-200/90 shadow-xs space-y-3">
               <BarChart3 className="size-10 text-neutral-300 mx-auto" />
               <h4 className="text-base font-bold text-neutral-800">No Attainment Results Computed</h4>
-              <p className="text-xs text-neutral-500 max-w-sm mx-auto">Click "⚡ AI Auto-Fill Matrix" above or grade class quizzes to compute outcome attainment.</p>
+              <p className="text-xs text-neutral-500 max-w-sm mx-auto">Add course outcomes and grade assessments that map to them to compute attainment.</p>
             </div>
           ) : (
             <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
@@ -2225,7 +1781,11 @@ interface UploadedFileItem {
                   key={a.coId}
                   className={cn(
                     'p-5 rounded-2xl border bg-white shadow-xs flex flex-col justify-between',
-                    a.metThreshold ? 'border-emerald-200 bg-emerald-500/5' : 'border-rose-200 bg-rose-500/5'
+                    !a.hasEvidence
+                      ? 'border-neutral-200'
+                      : a.metThreshold
+                      ? 'border-emerald-200 bg-emerald-500/5'
+                      : 'border-rose-200 bg-rose-500/5'
                   )}
                 >
                   <div>
@@ -2233,12 +1793,14 @@ interface UploadedFileItem {
                       <span className="text-xs font-bold text-neutral-900 uppercase tracking-wider">{a.coCode}</span>
                       <span className="text-[11px] font-semibold px-2 py-0.5 rounded bg-neutral-200 text-neutral-700">{a.bloomLevel}</span>
                     </div>
-                    <div className={cn('text-3xl font-black mt-3', a.metThreshold ? 'text-emerald-600' : 'text-rose-600')}>
-                      {Math.round(a.attainment * 100)}%
+                    <div className={cn('text-3xl font-black mt-3', !a.hasEvidence ? 'text-neutral-400' : a.metThreshold ? 'text-emerald-600' : 'text-rose-600')}>
+                      {a.hasEvidence ? `${Math.round(a.attainment * 100)}%` : '—'}
                     </div>
                   </div>
                   <div className="mt-4 pt-3 border-t border-neutral-200/60 text-[11px] font-semibold text-neutral-600">
-                    {a.metThreshold ? '✅ Met Target (70%)' : '⚠️ Below Target (Action Taken)'}
+                    {!a.hasEvidence
+                      ? 'No graded work mapped yet'
+                      : `${a.metThreshold ? 'Met' : 'Below'} target (${Math.round(a.threshold * 100)}%)`}
                   </div>
                 </div>
               ))}
@@ -2252,9 +1814,9 @@ interface UploadedFileItem {
             <div className="size-16 rounded-2xl bg-orange-500/10 text-orange-600 flex items-center justify-center mx-auto">
               <Award className="size-8" />
             </div>
-            <h3 className="text-xl font-extrabold text-neutral-900">Official NBA / NAAC SAR Accreditation Report Generator</h3>
+            <h3 className="text-xl font-extrabold text-neutral-900">NBA / NAAC SAR report draft</h3>
             <p className="text-xs text-neutral-500">
-              Instantly generate, preview, and download your official NBA Self-Assessment Report (SAR) Criteria 3 & 4 formatted dossier auto-filled from class quizzes and daily teaching data.
+              Preview and download an NBA Self-Assessment Report (SAR) draft for Criteria 3 &amp; 4, filled from this course&apos;s outcomes and attainment. Check it before you submit it.
             </p>
           </div>
 
@@ -2263,7 +1825,7 @@ interface UploadedFileItem {
               onClick={() => setShowSarModal(true)}
               className="px-6 py-3 rounded-xl bg-orange-500 hover:bg-orange-600 text-white text-xs font-extrabold flex items-center gap-2 shadow-md cursor-pointer"
             >
-              <Award className="size-4 text-amber-200" /> Open Official NBA SAR Report Preview & Download
+              <Award className="size-4 text-amber-200" /> Preview and download
             </button>
           </div>
         </div>
@@ -2278,6 +1840,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Course Code *</label>
                 <input
+                  aria-label="Course Code"
                   type="text"
                   value={newCourse.code}
                   onChange={(e) => setNewCourse({ ...newCourse, code: e.target.value })}
@@ -2289,6 +1852,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Course Name *</label>
                 <input
+                  aria-label="Course Name"
                   type="text"
                   value={newCourse.name}
                   onChange={(e) => setNewCourse({ ...newCourse, name: e.target.value })}
@@ -2300,6 +1864,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Description</label>
                 <textarea
+                  aria-label="Description"
                   value={newCourse.description}
                   onChange={(e) => setNewCourse({ ...newCourse, description: e.target.value })}
                   placeholder="Brief summary of course syllabus..."
@@ -2326,6 +1891,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Unit Title *</label>
                 <input
+                  aria-label="Unit Title"
                   type="text"
                   value={newUnit.title}
                   onChange={(e) => setNewUnit({ ...newUnit, title: e.target.value })}
@@ -2337,6 +1903,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Topics (Comma-separated) *</label>
                 <textarea
+                  aria-label="Topics (Comma-separated)"
                   value={newUnit.topics}
                   onChange={(e) => setNewUnit({ ...newUnit, topics: e.target.value })}
                   placeholder="Array Memory Layout, Linked Lists, Stacks, Queues"
@@ -2349,6 +1916,7 @@ interface UploadedFileItem {
                 <div>
                   <label className="text-xs font-semibold text-neutral-700">Mapped Outcome</label>
                   <input
+                    aria-label="Mapped Outcome"
                     type="text"
                     value={newUnit.coMapped}
                     onChange={(e) => setNewUnit({ ...newUnit, coMapped: e.target.value })}
@@ -2359,6 +1927,7 @@ interface UploadedFileItem {
                 <div>
                   <label className="text-xs font-semibold text-neutral-700">Teaching Hours</label>
                   <input
+                    aria-label="Teaching Hours"
                     type="number"
                     value={newUnit.hours}
                     onChange={(e) => setNewUnit({ ...newUnit, hours: Number(e.target.value) })}
@@ -2575,7 +2144,7 @@ interface UploadedFileItem {
                     <span>Extracting...</span>
                   </>
                 ) : (
-                  <span>⚡ AI Parse & Create Syllabus Units</span>
+                  <span>Create syllabus units</span>
                 )}</Button>
             </div>
           </div>
@@ -2591,6 +2160,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">CO Code *</label>
                 <input
+                  aria-label="CO Code"
                   type="text"
                   value={newCO.code}
                   onChange={(e) => setNewCO({ ...newCO, code: e.target.value })}
@@ -2602,6 +2172,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Description *</label>
                 <textarea
+                  aria-label="Description"
                   value={newCO.description}
                   onChange={(e) => setNewCO({ ...newCO, description: e.target.value })}
                   placeholder="Analyze time and space complexity of algorithms..."
@@ -2628,6 +2199,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">PO Code *</label>
                 <input
+                  aria-label="PO Code"
                   type="text"
                   value={newPO.code}
                   onChange={(e) => setNewPO({ ...newPO, code: e.target.value })}
@@ -2639,6 +2211,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Description *</label>
                 <textarea
+                  aria-label="Description"
                   value={newPO.description}
                   onChange={(e) => setNewPO({ ...newPO, description: e.target.value })}
                   placeholder="Engineering Knowledge..."
@@ -2667,6 +2240,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Blueprint Title *</label>
                 <input
+                  aria-label="Blueprint Title"
                   type="text"
                   value={newBlueprint.title}
                   onChange={(e) => setNewBlueprint({ ...newBlueprint, title: e.target.value })}
@@ -2678,6 +2252,7 @@ interface UploadedFileItem {
               <div>
                 <label className="text-xs font-semibold text-neutral-700">Total Marks</label>
                 <input
+                  aria-label="Total Marks"
                   type="number"
                   value={newBlueprint.totalMarks}
                   onChange={(e) => setNewBlueprint({ ...newBlueprint, totalMarks: Number(e.target.value) })}
@@ -2688,7 +2263,7 @@ interface UploadedFileItem {
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
               <Button variant="secondary" size="sm" onClick={() => setShowBlueprintModal(false)}>Cancel</Button>
-              <Button size="sm" onClick={handleCreateBlueprint}>Create Blueprint</Button>
+              <Button size="sm" onClick={handleCreateBlueprint} loading={isCreatingBlueprint}>Create Blueprint</Button>
             </div>
           </div>
         </Dialog>
@@ -2711,7 +2286,6 @@ interface UploadedFileItem {
         blueprint={selectedBlueprintForModal}
         courseCode={selectedCourse?.code || 'COURSE101'}
         courseName={selectedCourse?.name || 'Academic Course'}
-        onRegenerateQuestions={handleRegenerateBlueprintQuestions}
       />
     </div>
   );

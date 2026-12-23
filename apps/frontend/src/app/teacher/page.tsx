@@ -1,7 +1,6 @@
 'use client';
 
 import { useCallback, useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import { api } from '@/lib/api';
 import { useAuthStore } from '@/store/auth.store';
@@ -21,21 +20,10 @@ import Link from 'next/link';
 import { PageHeader } from '@/design-system/PageHeader';
 import { ErrorState } from '@/design-system/ErrorState';
 import { Skeleton } from '@/design-system/LoadingState';
-
-interface TeacherStats {
-  totalStudents: number;
-  presentToday: number;
-  absent: number;
-  testsConducted: number;
-  assignmentsCreated: number;
-  averageClassScore: number;
-  pendingEvaluations: number;
-  recentTests?: any[];
-  topStudents?: any[];
-}
+import { apiErrorMessage } from '@/lib/api-error';
+import { attendanceSummary, formatPercent, type TeacherStats } from '@/lib/dashboard-stats';
 
 export default function TeacherDashboard() {
-  const router = useRouter();
   const { user } = useAuthStore();
   const [stats, setStats] = useState<TeacherStats | null>(null);
   const [loading, setLoading] = useState(true);
@@ -51,9 +39,8 @@ export default function TeacherDashboard() {
         } else {
           setError('Failed to load statistics');
         }
-      } catch (err: any) {
-        setError(err?.message || 'Failed to load dashboard');
-        console.error(err);
+      } catch (err) {
+        setError(apiErrorMessage(err, 'Failed to load dashboard'));
       } finally {
         setLoading(false);
       }
@@ -63,19 +50,9 @@ export default function TeacherDashboard() {
     fetchStats();
   }, [fetchStats]);
 
-  const data = stats || {
-    totalStudents: 0,
-    presentToday: 0,
-    absent: 0,
-    testsConducted: 0,
-    assignmentsCreated: 0,
-    averageClassScore: 0,
-    pendingEvaluations: 0,
-    recentTests: [],
-    topStudents: [],
-  };
-
-  const teacherName = user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : 'Professor';
+  const teacherName = user?.firstName ? `${user.firstName} ${user.lastName || ''}`.trim() : '';
+  // topStudents is empty exactly when nothing has been graded, and an average of 0 then means "none yet".
+  const hasScores = stats != null && stats.averageClassScore !== null;
 
   if (loading) {
     return (
@@ -100,8 +77,8 @@ export default function TeacherDashboard() {
   return (
     <div className="max-w-[1600px] mx-auto text-slate-900 font-sans flex flex-col gap-6">
       <PageHeader
-        title={`Welcome back, ${teacherName}`}
-        subtitle="Faculty Command Center • Real-Time Classroom Analytics & Assessment Overview"
+        title={teacherName ? `Welcome back, ${teacherName}` : 'Welcome back'}
+        subtitle="Your classes, assessments and grading at a glance"
         actions={
           <>
             <Link
@@ -122,38 +99,39 @@ export default function TeacherDashboard() {
         }
       />
 
-      {error && <ErrorState message={error} onRetry={fetchStats} />}
+      {!stats && <ErrorState message={error ?? 'Failed to load dashboard'} onRetry={fetchStats} />}
 
       {/* 4-Card Primary Metric Grid */}
+      {stats && (
       <div className="ds-stagger grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
           {
             title: 'TOTAL STUDENTS',
-            value: data.totalStudents,
-            sub: `${data.presentToday} present today`,
+            value: stats.totalStudents,
+            sub: attendanceSummary(stats),
             icon: Users,
             color: 'text-blue-600',
             bg: 'bg-blue-50',
           },
           {
             title: 'TESTS CONDUCTED',
-            value: data.testsConducted,
-            sub: `${data.assignmentsCreated} assignments created`,
+            value: stats.testsConducted,
+            sub: `${stats.assignmentsCreated} assignments created`,
             icon: FileText,
             color: 'text-[#e05934]',
             bg: 'bg-orange-50',
           },
           {
             title: 'CLASS AVERAGE',
-            value: `${data.averageClassScore}%`,
-            sub: 'Overall academic score',
+            value: hasScores ? formatPercent(stats.averageClassScore) : '—',
+            sub: hasScores ? 'Across all graded work' : 'No graded work yet',
             icon: Percent,
             color: 'text-emerald-600',
             bg: 'bg-emerald-50',
           },
           {
             title: 'PENDING EVALUATIONS',
-            value: data.pendingEvaluations,
+            value: stats.pendingEvaluations,
             sub: 'Submissions awaiting review',
             icon: ClipboardList,
             color: 'text-amber-600',
@@ -183,17 +161,18 @@ export default function TeacherDashboard() {
           );
         })}
       </div>
+      )}
 
       {/* Main Two-Column Analytics Layout */}
       <div className="ds-stagger grid grid-cols-1 lg:grid-cols-3 gap-6">
         {/* Left 2 Cols: Recent Assessments & Top Performers */}
-        <div className="lg:col-span-2 flex flex-col gap-6">
+        {stats && <div className="lg:col-span-2 flex flex-col gap-6">
           {/* Recent Test Statistics Card */}
           <div className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
                 <h3 className="text-base font-bold text-neutral-900">Recent Test Statistics</h3>
-                <p className="text-xs text-neutral-500 font-medium">Live evaluation metrics and class average outcomes</p>
+                <p className="text-xs text-neutral-500 font-medium">Your latest published assessments and their average score</p>
               </div>
               <Link
                 href="/teacher/assessments"
@@ -205,8 +184,8 @@ export default function TeacherDashboard() {
             </div>
 
             <div className="space-y-3 pt-2">
-              {data.recentTests && data.recentTests.length > 0 ? (
-                data.recentTests.map((test: any) => (
+              {stats.recentTests && stats.recentTests.length > 0 ? (
+                stats.recentTests.map((test) => (
                   <div
                     key={test.id}
                     className="p-4 rounded-xl border border-neutral-100 bg-neutral-50/60 hover:bg-neutral-50 transition-colors flex items-center justify-between gap-4"
@@ -222,8 +201,8 @@ export default function TeacherDashboard() {
                     </div>
 
                     <div className="text-right shrink-0">
-                      <div className="text-sm font-bold text-neutral-900">{test.score}% Avg</div>
-                      <span className="text-[11px] font-semibold text-emerald-600">Evaluated</span>
+                      <div className="text-sm font-bold text-neutral-900">{formatPercent(test.score)}</div>
+                      <span className="text-[11px] font-semibold text-neutral-500">{test.score === null ? 'No average yet' : 'Average'}</span>
                     </div>
                   </div>
                 ))
@@ -243,8 +222,8 @@ export default function TeacherDashboard() {
           <div className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col gap-4">
             <div className="flex items-center justify-between">
               <div>
-                <h3 className="text-base font-bold text-neutral-900">Student Academic Standings</h3>
-                <p className="text-xs text-neutral-500 font-medium">Real-time grade rankings and mastery progress</p>
+                <h3 className="text-base font-bold text-neutral-900">Top Students</h3>
+                <p className="text-xs text-neutral-500 font-medium">Highest averages across your graded assessments</p>
               </div>
               <Link
                 href="/teacher/insights"
@@ -256,10 +235,10 @@ export default function TeacherDashboard() {
             </div>
 
             <div className="space-y-3 pt-2">
-              {data.topStudents && data.topStudents.length > 0 ? (
-                data.topStudents.map((student: any, idx: number) => (
+              {stats.topStudents && stats.topStudents.length > 0 ? (
+                stats.topStudents.map((student) => (
                   <div
-                    key={student.id || idx}
+                    key={student.id}
                     className="p-4 rounded-xl border border-neutral-100 bg-neutral-50/60 hover:bg-neutral-50 transition-colors flex items-center justify-between gap-4"
                   >
                     <div className="flex items-center gap-3">
@@ -268,18 +247,17 @@ export default function TeacherDashboard() {
                       </div>
                       <div>
                         <div className="text-sm font-bold text-neutral-900">{student.name}</div>
-                        <div className="text-xs text-neutral-500">Roll: {student.rollNo || `STU-${idx + 1}`}</div>
+                        {student.rollNo && student.rollNo !== 'N/A' && (
+                          <div className="text-xs text-neutral-500">Roll: {student.rollNo}</div>
+                        )}
                       </div>
                     </div>
 
                     <div className="flex items-center gap-4">
                       <div className="text-right">
                         <div className="text-sm font-extrabold text-neutral-900">{student.average}%</div>
-                        <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">Score</span>
+                        <span className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider">Average</span>
                       </div>
-                      <span className="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                        Grade A
-                      </span>
                     </div>
                   </div>
                 ))
@@ -294,7 +272,7 @@ export default function TeacherDashboard() {
               )}
             </div>
           </div>
-        </div>
+        </div>}
 
         {/* Right Col: Quick Actions & Operations */}
         <div className="flex flex-col gap-6">
@@ -306,7 +284,7 @@ export default function TeacherDashboard() {
               {[
                 {
                   label: 'AI Lesson Copilot',
-                  desc: 'Generate interactive lesson plans & Bloom matrices',
+                  desc: 'Generate and export lesson plans',
                   href: '/teacher/copilot',
                   icon: Sparkles,
                   color: 'text-[#e05934]',
@@ -346,7 +324,7 @@ export default function TeacherDashboard() {
                 },
                 {
                   label: 'Classroom Announcements',
-                  desc: 'Broadcast notices to all students and sections',
+                  desc: 'Post notices to everyone in your organization',
                   href: '/teacher/announcements',
                   icon: BookOpen,
                   color: 'text-rose-600',

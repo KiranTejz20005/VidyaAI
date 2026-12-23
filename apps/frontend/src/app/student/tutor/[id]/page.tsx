@@ -44,6 +44,9 @@ import {
 } from '@/components/ui/Citation';
 import { FeedbackBar } from '@/components/ui/FeedbackBar';
 
+/** Id for a message that the server has not numbered yet. */
+const localId = (prefix: string) => `${prefix}-${Date.now()}`;
+
 export default function TutorChatPage() {
   const { id } = useParams() as { id: string };
   const { user } = useAuthStore();
@@ -128,20 +131,17 @@ export default function TutorChatPage() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages, activeStream?.content]);
 
-  const handleSend = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const query = inputValue.trim();
+  const ask = async (query: string) => {
     if (!query || isSending) return;
 
-    const reqId = `req-${Date.now()}`;
-    const optimisticId = `msg-${Date.now()}`;
+    const reqId = localId('req');
+    const optimisticId = localId('msg');
 
     lastQueryRef.current = query;
-    setInputValue('');
     setIsSending(true);
 
     const userMessage: TutorMessage = {
-      id: `temp-${Date.now()}`,
+      id: localId('temp'),
       sessionId: id,
       role: 'USER',
       content: query,
@@ -155,7 +155,7 @@ export default function TutorChatPage() {
       if (transport === 'http') {
         const res = await sendChatMessage(id, query, mode);
         const assistantMsg: TutorMessage = {
-          id: res.messageId || `msg-${Date.now()}`,
+          id: res.messageId || localId('msg'),
           sessionId: id,
           role: 'ASSISTANT',
           content: res.message,
@@ -169,7 +169,7 @@ export default function TutorChatPage() {
       try {
         const res = await sendChatMessage(id, query, mode);
         const assistantMsg: TutorMessage = {
-          id: res.messageId || `msg-${Date.now()}`,
+          id: res.messageId || localId('msg'),
           sessionId: id,
           role: 'ASSISTANT',
           content: res.message,
@@ -183,6 +183,24 @@ export default function TutorChatPage() {
         setIsSending(false);
       }
     }
+  };
+
+  const handleSend = (e?: React.FormEvent) => {
+    e?.preventDefault();
+    const query = inputValue.trim();
+    if (!query || isSending) return;
+    setInputValue('');
+    void ask(query);
+  };
+
+  /** Asks the question that led to the answer at this position once more. */
+  const askAgain = (index: number) => {
+    const question = displayMessages.slice(0, index).findLast((m) => m.role === 'USER');
+    if (question) void ask(question.content);
+  };
+
+  const copyAnswer = (content: string) => {
+    navigator.clipboard.writeText(content).catch(() => toast.error('Your browser did not allow copying'));
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -362,8 +380,10 @@ export default function TutorChatPage() {
                     {!isUser && !msg.isStreaming && msg.content && (
                       <MessageActions className="pt-1">
                         <MessageActionGroup>
-                          <MessageAction icon="copy" tooltip="Copy answer" />
-                          <MessageAction icon="regenerate" tooltip="Regenerate explanation" onClick={() => handleSend()} />
+                          <MessageAction icon="copy" tooltip="Copy answer" onClick={() => copyAnswer(msg.content)} />
+                          {session.status === 'ACTIVE' && !isSending && (
+                            <MessageAction icon="regenerate" tooltip="Ask this question again" onClick={() => askAgain(idx)} />
+                          )}
                         </MessageActionGroup>
                         <FeedbackBar
                           targetId={msg.id}

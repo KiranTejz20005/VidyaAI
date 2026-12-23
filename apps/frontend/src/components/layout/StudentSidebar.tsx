@@ -223,23 +223,24 @@ export function StudentSidebar() {
                 <Search className="w-4 h-4" />
               </motion.button>
             ) : (
-              <motion.div
+              <motion.button
+                type="button"
                 key="search-expanded"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
                 onClick={handleOpenSearch}
-                className="relative flex items-center w-full bg-neutral-50 border border-neutral-200/90 rounded-xl px-3 py-1.5 cursor-pointer hover:border-neutral-300 hover:bg-neutral-100/60 transition-colors group"
+                className="relative ds-focus flex items-center w-full bg-neutral-50 border border-neutral-200/90 rounded-xl px-3 py-1.5 cursor-pointer hover:border-neutral-300 hover:bg-neutral-100/60 transition-colors group"
               >
                 <Search className="w-3.5 h-3.5 text-neutral-400 group-hover:text-neutral-600 transition-colors shrink-0 mr-2" />
-                <span className="text-xs text-neutral-400 flex-1 truncate">
+                <span className="text-xs text-neutral-400 flex-1 truncate text-left">
                   Search
                 </span>
                 <kbd className="text-[11px] font-mono text-neutral-400 bg-white px-1.5 py-0.5 rounded border border-neutral-200 shadow-2xs shrink-0">
                   Ctrl+D
                 </kbd>
-              </motion.div>
+              </motion.button>
             )}
           </AnimatePresence>
         </div>
@@ -364,13 +365,24 @@ export function StudentSidebar() {
             </AnimatePresence>
 
             <div className="space-y-0.5">
-              <div
-                onClick={() => setCommunityExpanded(!communityExpanded)}
+              <button
+                type="button"
+                aria-label="Community Spaces"
+                aria-expanded={!isCollapsed && communityExpanded}
+                onClick={() => {
+                  // The sub-pages have no room in the narrow sidebar, so widen it first.
+                  if (isCollapsed) {
+                    toggleCollapsed();
+                    setCommunityExpanded(true);
+                  } else {
+                    setCommunityExpanded(!communityExpanded);
+                  }
+                }}
                 title={isCollapsed ? 'Community Spaces' : undefined}
-                className={`flex items-center rounded-xl text-xs font-medium transition-colors cursor-pointer group ${
+                className={`ds-focus flex items-center rounded-xl text-xs font-medium transition-colors cursor-pointer group ${
                   isCollapsed
                     ? 'w-10 h-10 mx-auto justify-center p-0'
-                    : 'justify-between px-2.5 py-2'
+                    : 'w-full justify-between px-2.5 py-2'
                 } ${
                   pathname.startsWith('/student/community')
                     ? 'bg-neutral-100 text-neutral-950 font-semibold shadow-2xs'
@@ -406,7 +418,7 @@ export function StudentSidebar() {
                     <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
                   )
                 )}
-              </div>
+              </button>
 
               {!isCollapsed && communityExpanded && (
                 <div className="pl-3 ml-3 border-l border-neutral-200/90 space-y-0.5 mt-0.5">
@@ -456,7 +468,6 @@ export function StudentSidebar() {
                     initials || 'ST'
                   )}
                 </div>
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
               </div>
 
               <AnimatePresence initial={false}>

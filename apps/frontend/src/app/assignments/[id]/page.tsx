@@ -34,14 +34,30 @@ import { useGenerationSocket } from '@/hooks/useSocket';
 import { useGenerationStore } from '@/store/generation.store';
 import { GenerationScreen } from '@/components/generation/GenerationScreen';
 import { useAssignmentPhase } from '@/hooks/useAssignmentPhase';
+import { useGenerationPolling } from '@/hooks/useGenerationPolling';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import { assignmentStatusLabel, attemptLabel, closedReason, handInWarning, isHandedIn } from '@/lib/exam';
 import { useAuthStore } from '@/store/auth.store';
 import type { Assignment } from '@/types/assignment.types';
 import type { GeneratedPaper } from '@/types/paper.types';
 
+const PAPER_READY = [
+  'COMPLETED',
+  'PARTIALLY_GENERATED',
+  'PENDING_APPROVAL',
+  'APPROVED',
+  'REJECTED',
+  'PUBLISHED',
+  'ACTIVE',
+  'ARCHIVED',
+];
+const RELEASED = ['PUBLISHED', 'ACTIVE', 'ARCHIVED'];
+
 const WORKFLOW_STEPS = [
   { key: 'DRAFT', label: 'Draft', icon: FileText },
-  { key: 'generated', label: 'Generated', icon: Zap },
-  { key: 'COMPLETED', label: 'Completed', icon: Check },
+  { key: 'PAPER', label: 'Paper ready', icon: Zap },
+  { key: 'APPROVAL', label: 'Approval', icon: CheckCircle2 },
+  { key: 'RELEASED', label: 'With students', icon: Check },
 ];
 
 const BADGE_MAP: Record<string, string> = {
@@ -56,16 +72,19 @@ const BADGE_MAP: Record<string, string> = {
   active: 'badge-completed',
 };
 
-function getWorkflowStep(status: string | Assignment['status']): number {
-  if (status === 'DRAFT') return 0;
-  if (['QUEUED', 'GENERATING'].includes(status)) return 1;
-  if (['COMPLETED', 'PARTIALLY_GENERATED', 'APPROVED', 'PUBLISHED', 'ACTIVE'].includes(status)) return 2;
-  return 0;
+function getWorkflowStep(status: string): number {
+  if (RELEASED.includes(status)) return 3;
+  if (['PENDING_APPROVAL', 'APPROVED'].includes(status)) return 2;
+  return PAPER_READY.includes(status) ? 1 : 0;
 }
+
+const errorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error && error.message ? error.message : fallback;
 
 export default function AssignmentDetailPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
   const router = useRouter();
+  const askConfirm = useConfirm();
   const { user, hasPermission } = useAuthStore();
   const isFaculty = user?.role === 'TEACHER' || user?.role === 'FACULTY';
   const isAdmin = user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN' || user?.role === 'ORG_ADMIN';
@@ -74,6 +93,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
 
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [paper, setPaper] = useState<GeneratedPaper | null>(null);
+  const [paperError, setPaperError] = useState<string | null>(null);
   const [paperHistory, setPaperHistory] = useState<any[]>([]);
   const [selectedPaperId, setSelectedPaperId] = useState<string | undefined>();
   const [loading, setLoading] = useState(true);
@@ -83,7 +103,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
   const [downloading, setDownloading] = useState(false);
 
   // Student specific submission state
-  const [submissionMode, setSubmissionMode] = useState<'ONLINE' | 'UPLOAD'>('UPLOAD');
+  const [submissionMode, setSubmissionMode] = useState<'ONLINE' | 'UPLOAD'>('ONLINE');
   const [studentAnswers, setStudentAnswers] = useState<Record<string, string>>({});
   const [submissionFile, setSubmissionFile] = useState<File | null>(null);
   const [isSubmittingTest, setIsSubmittingTest] = useState(false);
@@ -123,7 +143,10 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
     getAssessmentDraft(id)
       .then((draft) => {
         if (cancelled) return;
-        if (draft.answers && Object.keys(draft.answers).length > 0) setStudentAnswers(draft.answers);
+        if (draft.answers && Object.keys(draft.answers).length > 0) {
+          setStudentAnswers(draft.answers);
+          setSubmissionMode('ONLINE');
+        }
       })
       .catch(() => {
         if (!cancelled) toast.error('Could not load your saved draft', { id: 'draft-load' });
@@ -135,24 +158,40 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
   }, [isStudent, id]);
 
   const draftTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingDraftRef = useRef<Record<string, string> | null>(null);
+  const [draftState, setDraftState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+
+  const cancelDraftSave = useCallback(() => {
+    if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
+    draftTimerRef.current = null;
+    pendingDraftRef.current = null;
+  }, []);
+
+  const saveDraftNow = useCallback(async () => {
+    const answers = pendingDraftRef.current;
+    cancelDraftSave();
+    if (!answers) return;
+    setDraftState('saving');
+    try {
+      await saveAssessmentDraft(id, answers);
+      setDraftState('saved');
+    } catch (err) {
+      setDraftState('error');
+      toast.error(errorMessage(err, 'Draft could not be saved. Check your connection.'), { id: 'draft-save' });
+    }
+  }, [cancelDraftSave, id]);
+
   const queueDraftSave = useCallback(
     (answers: Record<string, string>) => {
-      if (!id) return;
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
-      draftTimerRef.current = setTimeout(() => {
-        saveAssessmentDraft(id, answers).catch(() => {
-          toast.error('Draft could not be saved. Check your connection.', { id: 'draft-save' });
-        });
-      }, 1200);
+      cancelDraftSave();
+      pendingDraftRef.current = answers;
+      draftTimerRef.current = setTimeout(() => void saveDraftNow(), 1200);
     },
-    [id]
+    [cancelDraftSave, saveDraftNow]
   );
-  useEffect(
-    () => () => {
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
-    },
-    []
-  );
+
+  // Leaving the page within a second of typing must not lose the last words.
+  useEffect(() => () => void saveDraftNow(), [saveDraftNow]);
 
   const updateAnswer = (qKey: string, val: string) => {
     const updated = { ...studentAnswers, [qKey]: val };
@@ -160,26 +199,24 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
     queueDraftSave(updated);
   };
 
-  // Listen for generation completion events and refresh assignment immediately
+  // Generation finished or failed: show the assignment as it now is.
   useEffect(() => {
-    const { status: currentStatus } = useGenerationStore.getState();
-    if (currentStatus === 'completed' || currentStatus === 'partial_success') {
-      loadAssignmentData();
-      if (!isStudent) {
-        fetchAssignmentHistory(id).then(setPaperHistory).catch(console.error);
-      }
+    if (status !== 'completed' && status !== 'partial_success' && status !== 'failed') return;
+    void loadAssignmentData();
+    if (!isStudent) {
+      fetchAssignmentHistory(id).then(setPaperHistory).catch(() => undefined);
     }
   }, [id, status, isStudent, loadAssignmentData]);
 
   useEffect(() => {
     if (!assignment) return;
     const loadPaperAndQuestions = async () => {
-      if (['COMPLETED', 'PARTIALLY_GENERATED', 'PENDING_APPROVAL', 'APPROVED', 'PUBLISHED', 'ACTIVE'].includes(assignment.status)) {
+      if (PAPER_READY.includes(assignment.status)) {
         try {
-          const p = await fetchPaper(id, selectedPaperId);
-          setPaper(p);
-        } catch {
-          /* ignore */
+          setPaper(await fetchPaper(id, selectedPaperId));
+          setPaperError(null);
+        } catch (err) {
+          setPaperError(errorMessage(err, 'The question paper could not be loaded.'));
         }
       }
     };
@@ -208,8 +245,8 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
       await api.post(`/assignments/${id}/submit`);
       toast.success('Submitted for approval');
       setAssignment((prev) => (prev ? { ...prev, status: 'PENDING_APPROVAL' as any } : prev));
-    } catch {
-      toast.error('Failed to submit for approval');
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to submit for approval'));
     } finally {
       setIsSubmittingForApproval(false);
     }
@@ -218,6 +255,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
   const [isPublishing, setIsPublishing] = useState(false);
 
   const handleStudentSubmit = async () => {
+    const answeredCount = Object.values(studentAnswers).filter((a) => a && a.trim().length > 0).length;
     if (submissionMode === 'UPLOAD') {
       if (!submissionFile) {
         toast.error('Please select a solution file to upload');
@@ -228,14 +266,25 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
         return;
       }
     } else {
-      const answeredCount = Object.values(studentAnswers).filter((a) => a && a.trim().length > 0).length;
       if (answeredCount === 0) {
         toast.error('Please write at least one answer before submitting');
         return;
       }
     }
 
+    // Handing in is final, so one stray tap must not end the exam.
+    const questionCount = (paper?.sections ?? []).reduce((sum, section) => sum + (section.questions?.length ?? 0), 0);
+    const confirmed = await askConfirm({
+      title: 'Hand in this assessment?',
+      message: handInWarning(submissionMode, answeredCount, questionCount),
+      confirmLabel: 'Hand in',
+      cancelLabel: 'Keep working',
+    });
+    if (!confirmed) return;
+
     setIsSubmittingTest(true);
+    // An autosave that fires after this point would arrive once the exam is already handed in.
+    cancelDraftSave();
     try {
       if (submissionMode === 'UPLOAD' && submissionFile) {
         const formData = new FormData();
@@ -250,7 +299,6 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
       }
 
       toast.success('Assessment submitted successfully!');
-      if (draftTimerRef.current) clearTimeout(draftTimerRef.current);
       setAssignment((prev) =>
         prev
           ? {
@@ -271,7 +319,13 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
           : prev
       );
     } catch (err: any) {
-      toast.error(err.response?.data?.error || err.message || 'Failed to submit assignment');
+      toast.error(errorMessage(err, 'Failed to submit assignment'));
+      if (err.response?.status === 409) {
+        // Closed, past the deadline, or already handed in from another device.
+        await loadAssignmentData();
+      } else if (Object.keys(studentAnswers).length > 0) {
+        queueDraftSave(studentAnswers);
+      }
     } finally {
       setIsSubmittingTest(false);
     }
@@ -283,8 +337,8 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
       await api.post(`/assignments/${id}/publish`);
       toast.success('Assignment published to students');
       setAssignment((prev) => (prev ? { ...prev, status: 'PUBLISHED' as any } : prev));
-    } catch {
-      toast.error('Failed to publish assignment');
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to publish assignment'));
     } finally {
       setIsPublishing(false);
     }
@@ -296,8 +350,8 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
       await api.post(`/admin/approvals/${id}/approve`);
       toast.success('Assignment approved and published to students');
       setAssignment((prev) => (prev ? { ...prev, status: 'PUBLISHED' as any } : prev));
-    } catch {
-      toast.error('Failed to approve and publish assignment');
+    } catch (err) {
+      toast.error(errorMessage(err, 'Failed to approve and publish assignment'));
     } finally {
       setIsPublishing(false);
     }
@@ -306,11 +360,11 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
   const handleGenerate = useCallback(async () => {
     if (retryCooldownRef.current) return;
     retryCooldownRef.current = true;
-    wasGeneratingRef.current = true;
     setIsRetrying(true);
-    setShowGenScreen(true);
     try {
       const queued = await generateAssignment(id);
+      // Forget the previous job, or the store ignores every event of the new one.
+      reset();
       setQueued(queued.jobRecordId, queued.generationSeq, 0, Date.now());
       setAssignment((prev) => (prev ? { ...prev, status: 'QUEUED' } : prev));
     } catch (err) {
@@ -326,7 +380,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
         retryCooldownRef.current = false;
       }, 3000);
     }
-  }, [id, setQueued]);
+  }, [id, reset, setQueued]);
 
   const handleViewPaper = useCallback(() => {
     router.push(`/assignments/${id}/paper`);
@@ -342,32 +396,13 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
   const isPartial = assignment?.status === 'PARTIALLY_GENERATED';
   const failureReason = genMeta?.failureReason || error || null;
 
-  const isGenActive =
-    showGenScreen &&
-    stage !== null &&
-    [
-      'QUEUED',
-      'EXTRACTING_CONTENT',
-      'TOPIC_PREPROCESSING',
-      'GENERATION_PLANNING',
-      'BATCH_GENERATING',
-      'VALIDATING',
-      'ANSWER_KEY_GENERATING',
-      'PDF_COMPOSING',
-      'PERSISTING',
-      'PDF-GENERATING',
-    ].includes(stage as string);
+  useGenerationPolling(id, showGeneration, () => void loadAssignmentData());
 
   const phase = useAssignmentPhase({
     isLoading: loading,
     error: fetchError,
-    isProcessing: isGenActive || showGeneration,
-    isComplete:
-      !isGenActive &&
-      !showGeneration &&
-      ['COMPLETED', 'PARTIALLY_GENERATED', 'PENDING_APPROVAL', 'APPROVED', 'PUBLISHED', 'ACTIVE'].includes(
-        assignment?.status ?? ''
-      ),
+    isProcessing: showGeneration,
+    isComplete: PAPER_READY.includes(assignment?.status ?? ''),
   });
 
   if (loading) {
@@ -404,7 +439,10 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
   }
 
   const currentStep = getWorkflowStep(assignment.status);
-  const isSubmittedOrGraded = !!assignment.studentSubmission && ['SUBMITTED', 'GRADED'].includes(assignment.studentSubmission.status);
+  const submission = assignment.studentSubmission;
+  const isSubmittedOrGraded = isHandedIn(submission);
+  const closed = isStudent && !isSubmittedOrGraded ? closedReason(assignment) : null;
+  const canAnswer = isStudent && !isSubmittedOrGraded && !closed;
 
   return (
     <>
@@ -479,7 +517,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                       BADGE_MAP[assignment.status.toLowerCase()] || 'bg-neutral-100 text-neutral-800'
                     }`}
                   >
-                    {assignment.status.replace('_', ' ')}
+                    {isStudent ? attemptLabel(assignment) : assignmentStatusLabel(assignment.status)}
                   </span>
                 </div>
               </div>
@@ -503,7 +541,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                   {
                     icon: CheckCircle2,
                     label: 'Status',
-                    value: assignment.studentSubmission ? 'Submitted' : 'Ready to Attempt',
+                    value: isStudent ? attemptLabel(assignment) : assignmentStatusLabel(assignment.status),
                   },
                 ].map(({ icon: Icon, label, value }) => (
                   <div key={label} className="text-center p-3 rounded-xl bg-neutral-50/60 border border-neutral-100">
@@ -551,6 +589,17 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                   })}
                 </div>
 
+                {assignment.status === 'FAILED' && (
+                  <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                    The paper could not be generated. {failureReason ?? 'Please try again.'}
+                  </p>
+                )}
+                {assignment.status === 'REJECTED' && assignment.reviewComments && (
+                  <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-sm text-amber-900">
+                    Sent back by the reviewer: {assignment.reviewComments}
+                  </p>
+                )}
+
                 <div className="flex flex-wrap gap-2 pt-2">
                   {isFaculty && (assignment.status === 'DRAFT' || assignment.status === 'REJECTED') && (
                     <button
@@ -560,9 +609,42 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                       <Edit3 className="w-3.5 h-3.5" /> Edit
                     </button>
                   )}
-                  {['COMPLETED', 'PARTIALLY_GENERATED', 'PENDING_APPROVAL', 'APPROVED', 'PUBLISHED', 'ACTIVE'].includes(
-                    assignment.status
-                  ) && (
+                  {isFaculty && ['DRAFT', 'FAILED', 'REJECTED', 'PARTIALLY_GENERATED'].includes(assignment.status) && (
+                    <button
+                      type="button"
+                      onClick={handleGenerate}
+                      disabled={isRetrying}
+                      className="px-4 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5 disabled:opacity-50"
+                    >
+                      <Zap className="w-3.5 h-3.5" />
+                      {isRetrying ? 'Starting...' : paper ? 'Generate Again' : 'Generate Paper'}
+                    </button>
+                  )}
+                  {isFaculty && ['DRAFT', 'COMPLETED', 'PARTIALLY_GENERATED', 'REJECTED', 'FAILED'].includes(assignment.status) && (
+                    <Link
+                      href={`/teacher/assessments/${id}/edit`}
+                      className="px-4 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5"
+                    >
+                      Edit Details
+                    </Link>
+                  )}
+                  {isFaculty && RELEASED.includes(assignment.status) && (
+                    <>
+                      <Link
+                        href={`/teacher/assessments/${id}/submissions`}
+                        className="px-4 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <FileText className="w-3.5 h-3.5" /> Submissions
+                      </Link>
+                      <Link
+                        href={`/teacher/assessments/${id}/review`}
+                        className="px-4 py-2 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-800 text-xs font-bold flex items-center gap-1.5"
+                      >
+                        <Star className="w-3.5 h-3.5" /> Review & Release Results
+                      </Link>
+                    </>
+                  )}
+                  {PAPER_READY.includes(assignment.status) && (
                     <>
                       <button
                         onClick={handleViewPaper}
@@ -598,7 +680,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                         <Download className="w-3.5 h-3.5" /> {downloading ? 'Downloading...' : 'Download PDF'}
                       </button>
                       {isFaculty &&
-                        ['DRAFT', 'COMPLETED', 'PARTIALLY_GENERATED', 'REJECTED'].includes(assignment.status) && (
+                        ['COMPLETED', 'PARTIALLY_GENERATED', 'REJECTED'].includes(assignment.status) && (
                           <button
                             onClick={handleSendForApproval}
                             className="px-4 py-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold flex items-center gap-1.5"
@@ -619,7 +701,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                           </button>
                         </>
                       )}
-                      {(isFaculty || canApprove) && assignment.status === 'APPROVED' && (
+                      {canApprove && assignment.status === 'APPROVED' && (
                         <button
                           onClick={handlePublish}
                           className="px-4 py-2 rounded-xl bg-[#e05934] hover:bg-[#c94a2a] text-white text-xs font-bold flex items-center gap-1.5"
@@ -632,6 +714,24 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                   )}
                 </div>
               </motion.div>
+            )}
+
+            {!isStudent && Boolean(genMeta?.sourceWarnings?.length) && (
+              <div role="status" className="rounded-2xl border border-amber-200 bg-amber-50 p-5 text-sm text-amber-900">
+                <p className="font-bold">Check this paper before you use it</p>
+                <ul className="mt-1 list-disc pl-5">
+                  {genMeta?.sourceWarnings?.map((warning) => <li key={warning}>{warning}</li>)}
+                </ul>
+              </div>
+            )}
+
+            {paperError && !paper && (
+              <div role="alert" className="rounded-2xl border border-red-200 bg-red-50 p-5 text-sm text-red-800 flex flex-wrap items-center justify-between gap-3">
+                <span>{paperError}</span>
+                <button type="button" onClick={() => void loadAssignmentData()} className="font-bold underline">
+                  Try again
+                </button>
+              </div>
             )}
 
             {/* Question Paper Display & Interactive Exam Sheet */}
@@ -718,7 +818,8 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                                           <button
                                             key={opt.key}
                                             type="button"
-                                            disabled={!isStudent || isSubmittedOrGraded || submissionMode === 'UPLOAD'}
+                                            aria-pressed={isSelected}
+                                            disabled={!canAnswer || submissionMode === 'UPLOAD'}
                                             onClick={() => updateAnswer(qKey, opt.key)}
                                             className={`p-3 rounded-xl border text-left text-xs font-medium transition flex items-center gap-3 ${
                                               isSelected
@@ -743,7 +844,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                                   )}
 
                                   {/* Student Online Answer Box */}
-                                  {isStudent && !isSubmittedOrGraded && submissionMode === 'ONLINE' && (
+                                  {canAnswer && submissionMode === 'ONLINE' && (
                                     <div className="pt-2">
                                       {q.type === 'mcq' ? (
                                         <div className="text-[11px] text-neutral-400 flex items-center gap-1 font-medium">
@@ -757,6 +858,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                                             <span>{currentAnswer.length} characters</span>
                                           </div>
                                           <textarea
+                                            aria-label={`Answer to question ${qNumber}`}
                                             value={currentAnswer}
                                             onChange={(e) => updateAnswer(qKey, e.target.value)}
                                             placeholder="Write your explanation or mathematical solution step by step..."
@@ -799,7 +901,7 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                     </span>
                   ) : (
                     <span className="px-3 py-1 rounded-full bg-amber-50 text-amber-700 text-xs font-bold border border-amber-200">
-                      Pending Submission
+                      {closed ? 'Closed' : 'Not submitted yet'}
                     </span>
                   )}
                 </div>
@@ -816,16 +918,25 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                         {new Date(
                           assignment.studentSubmission.submittedAt || assignment.studentSubmission.createdAt || 0
                         ).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}{' '}
-                        • Type: <strong>{assignment.studentSubmission.fileType}</strong>
                       </p>
                     </div>
-                    <Link
-                      href={`/student/results?id=${assignment.id}`}
-                      className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors text-center shrink-0"
-                    >
-                      View Results & Grades
-                    </Link>
+                    {assignment.studentSubmission.status === 'RESULT_PUBLISHED' ? (
+                      <Link
+                        href={`/student/results/published/${assignment.studentSubmission.id}`}
+                        className="px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold transition-colors text-center shrink-0"
+                      >
+                        View Result
+                      </Link>
+                    ) : (
+                      <p className="text-xs text-emerald-800 md:max-w-56">
+                        Your result will appear here once your teacher releases it.
+                      </p>
+                    )}
                   </div>
+                ) : closed ? (
+                  <p className="rounded-xl border border-neutral-200 bg-neutral-50 p-4 text-sm text-neutral-700">
+                    {closed} Nothing more can be submitted. Contact your teacher if you think this is a mistake.
+                  </p>
                 ) : (
                   <div className="space-y-6">
                     {/* Submission Mode Selector */}
@@ -863,7 +974,15 @@ export default function AssignmentDetailPage({ params }: { params: Promise<{ id:
                               {Object.values(studentAnswers).filter((a) => a && a.trim().length > 0).length}
                             </strong>
                           </span>
-                          <span className="text-emerald-600 font-semibold">● Auto-saving draft locally</span>
+                          <span aria-live="polite" className={draftState === 'error' ? 'text-red-700 font-semibold' : 'text-emerald-700 font-semibold'}>
+                            {draftState === 'saving'
+                              ? 'Saving draft...'
+                              : draftState === 'saved'
+                                ? 'Draft saved'
+                                : draftState === 'error'
+                                  ? 'Draft not saved'
+                                  : 'Drafts save automatically'}
+                          </span>
                         </div>
                         <p className="text-xs text-neutral-500 leading-relaxed">
                           Your answers entered in the question sections above will be compiled and evaluated by your

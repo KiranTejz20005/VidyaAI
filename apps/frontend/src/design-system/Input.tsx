@@ -9,11 +9,14 @@ interface InputProps extends React.InputHTMLAttributes<HTMLInputElement> {
   className?: string;
 }
 
-export function Input({ label, error, icon, className, style, ...props }: InputProps) {
+export function Input({ label, error, icon, className, style, id, ...props }: InputProps) {
+  const generatedId = React.useId();
+  const inputId = id ?? generatedId;
+  const errorId = `${inputId}-error`;
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
       {label && (
-        <label style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' }}>
+        <label htmlFor={inputId} style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' }}>
           {label}
         </label>
       )}
@@ -34,6 +37,9 @@ export function Input({ label, error, icon, className, style, ...props }: InputP
           </span>
         )}
         <input
+          id={inputId}
+          aria-invalid={error ? true : undefined}
+          aria-describedby={error ? errorId : undefined}
           className={className}
           {...props}
           style={{
@@ -64,7 +70,7 @@ export function Input({ label, error, icon, className, style, ...props }: InputP
         />
       </div>
       {error && (
-        <span style={{ fontSize: 'var(--text-xs)', color: 'var(--status-failed)', fontWeight: 500 }}>
+        <span id={errorId} role="alert" style={{ fontSize: 'var(--text-xs)', color: 'var(--error)', fontWeight: 500 }}>
           {error}
         </span>
       )}

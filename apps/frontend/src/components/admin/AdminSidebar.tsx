@@ -74,7 +74,7 @@ export function AdminSidebar() {
   const displayName = user?.firstName
     ? `${user.firstName} ${user.lastName || ''}`.trim()
     : 'Admin User';
-  const displayEmail = user?.email || 'admin@vidyaai.com';
+  const displayEmail = user?.email ?? '';
   const initials = displayName
     .split(' ')
     .map((n) => n[0])

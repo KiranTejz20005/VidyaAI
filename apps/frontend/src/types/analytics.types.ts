@@ -10,21 +10,21 @@ export interface DashboardStats {
 
 export interface AssignmentAnalytics {
   totalAssignments: number;
-  averageScore: number;
+  averageScore: number | null;
   submissionRate: number;
   gradeDistribution: Record<string, number>;
 }
 
 export interface QuizAnalytics {
   totalQuizzes: number;
-  averageScore: number;
+  averageScore: number | null;
   completionRate: number;
   questionDistribution: Record<string, number>;
 }
 
 export interface StudentPerformance {
   studentId: string;
-  averageScore: number;
+  averageScore: number | null;
   totalSubmissions: number;
   growthTrend: string;
   topicMastery: Array<{ topic: string; mastery: number }>;
@@ -35,7 +35,7 @@ export interface TeacherPerformance {
   teacherId: string;
   name: string;
   totalAssignments: number;
-  averageClassScore: number;
+  averageClassScore: number | null;
   papersGenerated: number;
 }
 

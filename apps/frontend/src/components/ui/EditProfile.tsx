@@ -2,6 +2,7 @@
 
 import React, { useState, useEffect, useRef } from 'react';
 import { Pencil, Check } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { Dialog } from '@/design-system/Dialog';
 import { Button } from '@/design-system/Button';
 import { Input } from '@/design-system/Input';
@@ -17,10 +18,12 @@ import {
 const GENDER_OPTIONS = [
     { value: 'male', label: 'Male (Default Avatar: Alex)' },
     { value: 'female', label: 'Female (Default Avatar: Olivia)' },
-    { value: 'other', label: 'Other / Non-Binary' },
+    { value: 'other', label: 'Other / prefer not to say' },
 ];
 
-const TIMEZONE_OPTIONS = ['GMT-8', 'GMT-5', 'GMT+0', 'GMT+1', 'GMT+5:30', 'GMT+5', 'GMT+8'].map((tz) => ({ value: tz, label: tz }));
+const TIMEZONE_OPTIONS = [{ value: '', label: 'Not set' }].concat(['GMT-8', 'GMT-5', 'GMT+0', 'GMT+1', 'GMT+5:30', 'GMT+5', 'GMT+8'].map((tz) => ({ value: tz, label: tz })));
+
+const MAX_AVATAR_BYTES = 350 * 1024;
 
 export interface ProfileData {
     fullName: string;
@@ -30,6 +33,8 @@ export interface ProfileData {
     role: string;
     avatarUrl: string;
     lastUpdated: string;
+    /** Only filled in, and only needed, when the email address changes. */
+    currentPassword?: string;
 }
 
 interface EditProfileProps {
@@ -58,16 +63,6 @@ export const EditProfile: React.FC<EditProfileProps> = ({
         }
     }, [isOpen, initialData]);
 
-    // The design-system Dialog has no built-in Escape handling; keep it here.
-    useEffect(() => {
-        if (!isOpen) return;
-        const onKeyDown = (event: KeyboardEvent) => {
-            if (event.key === 'Escape') onClose();
-        };
-        window.addEventListener('keydown', onKeyDown);
-        return () => window.removeEventListener('keydown', onKeyDown);
-    }, [isOpen, onClose]);
-
     const handleFieldChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const { name, value } = e.target;
         setFormData((prev) => ({ ...prev, [name]: value }));
@@ -91,6 +86,11 @@ export const EditProfile: React.FC<EditProfileProps> = ({
     const handleAvatarChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         const file = e.target.files?.[0];
         if (!file) return;
+        // The server stores the picture inline and refuses anything above 500,000 characters.
+        if (file.size > MAX_AVATAR_BYTES) {
+            toast.error('Choose a picture smaller than 350 KB.');
+            return;
+        }
         const reader = new FileReader();
         reader.onload = (event) => {
             if (event.target?.result) {
@@ -117,7 +117,7 @@ export const EditProfile: React.FC<EditProfileProps> = ({
             footer={
                 <div className="flex w-full flex-col-reverse items-center justify-between gap-4 sm:flex-row">
                     <span className="text-[13px] text-(--text-muted)">
-                        Last updated: <span className="font-medium">{formData.lastUpdated || 'Just now'}</span>
+                        Last updated: <span className="font-medium">{formData.lastUpdated || 'Never'}</span>
                     </span>
                     <div className="flex w-full gap-3 sm:w-auto">
                         <Button variant="secondary" onClick={onClose} style={{ flex: 1 }}>
@@ -159,6 +159,16 @@ export const EditProfile: React.FC<EditProfileProps> = ({
                         onChange={handleFieldChange}
                         autoComplete="email"
                     />
+                    {formData.email !== initialData.email && (
+                        <Input
+                            label="Current password (needed to change your email)"
+                            name="currentPassword"
+                            type="password"
+                            value={formData.currentPassword ?? ''}
+                            onChange={handleFieldChange}
+                            autoComplete="current-password"
+                        />
+                    )}
                     <div className="flex flex-col gap-4 sm:flex-row">
                         <div className="flex-1">
                             <Select

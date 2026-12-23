@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { motion } from 'framer-motion';
 import { api } from '@/lib/api';
 import {
@@ -9,11 +9,10 @@ import {
   Send,
   Edit2,
   Trash2,
-  Radio,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { NativeSelect } from '@/components/ui/native-select';
-import { useConfirm } from '@/design-system/ConfirmDialog';
+import { ErrorState, useConfirm } from '@/design-system';
+import { apiErrorMessage } from '@/lib/api-error';
 
 interface Announcement {
   id: string;
@@ -23,32 +22,38 @@ interface Announcement {
   date: string;
 }
 
+/**
+ * The API publishes every announcement to the whole organization and keeps the
+ * audience only as a tag, so the form does not offer a choice it cannot honour.
+ */
+const ORG_AUDIENCE = 'Whole organization';
+
 export default function AnnouncementsPage() {
   const askConfirm = useConfirm();
   const [title, setTitle] = useState('');
   const [message, setMessage] = useState('');
-  const [audience, setAudience] = useState('All Enrolled Students');
   const [announcements, setAnnouncements] = useState<Announcement[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
-  useEffect(() => {
-    const fetchAnnouncements = async () => {
-      try {
-        setLoading(true);
-        const res = await api.get('/teacher/announcements');
-        if (res.data?.success) {
-          setAnnouncements(res.data.data);
-        }
-      } catch {
-        toast.error('Failed to load announcements');
-      } finally {
-        setLoading(false);
-      }
-    };
-    fetchAnnouncements();
+  const fetchAnnouncements = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    try {
+      const res = await api.get('/teacher/announcements');
+      setAnnouncements(res.data?.data ?? []);
+    } catch (err) {
+      setLoadError(apiErrorMessage(err, 'Failed to load announcements'));
+    } finally {
+      setLoading(false);
+    }
   }, []);
+
+  useEffect(() => {
+    fetchAnnouncements();
+  }, [fetchAnnouncements]);
 
   const handlePublish = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -60,10 +65,10 @@ export default function AnnouncementsPage() {
     setIsSubmitting(true);
     try {
       if (editingId) {
-        const res = await api.put(`/teacher/announcements/${editingId}`, { title, message, audience });
+        const res = await api.put(`/teacher/announcements/${editingId}`, { title, message });
         if (res.data?.success) {
           setAnnouncements((prev) =>
-            prev.map((a) => (a.id === editingId ? { ...a, title, message, audience } : a))
+            prev.map((a) => (a.id === editingId ? { ...a, title, message } : a))
           );
           setEditingId(null);
           setTitle('');
@@ -71,13 +76,13 @@ export default function AnnouncementsPage() {
           toast.success('Announcement updated successfully!');
         }
       } else {
-        const res = await api.post('/teacher/announcements', { title, message, audience });
+        const res = await api.post('/teacher/announcements', { title, message, audience: ORG_AUDIENCE });
         if (res.data?.success) {
           const newAnnouncement: Announcement = {
             id: res.data.data.id,
             title: res.data.data.title || title,
             message: res.data.data.content || message,
-            audience,
+            audience: ORG_AUDIENCE,
             date: res.data.data.createdAt || new Date().toISOString(),
           };
           setAnnouncements((prev) => [newAnnouncement, ...prev]);
@@ -86,8 +91,8 @@ export default function AnnouncementsPage() {
           toast.success('Announcement published successfully!');
         }
       }
-    } catch {
-      toast.error(editingId ? 'Failed to update announcement' : 'Failed to publish announcement');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, editingId ? 'Failed to update announcement' : 'Failed to publish announcement'));
     } finally {
       setIsSubmitting(false);
     }
@@ -97,7 +102,6 @@ export default function AnnouncementsPage() {
     setEditingId(item.id);
     setTitle(item.title);
     setMessage(item.message);
-    setAudience(item.audience);
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -114,8 +118,8 @@ export default function AnnouncementsPage() {
         }
         toast.success('Announcement removed');
       }
-    } catch {
-      toast.error('Failed to delete announcement');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to delete announcement'));
     }
   };
 
@@ -128,14 +132,13 @@ export default function AnnouncementsPage() {
             Class Announcements & Broadcasts
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1">
-            Publish notices, urgent alerts, and exam notifications directly to student feeds
+            Publish notices to the community feed. Everyone in your organization can see them.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="px-3.5 py-1.5 rounded-xl bg-orange-50 text-[#e05934] text-xs font-bold border border-orange-100 flex items-center gap-1.5">
-            <Radio className="w-3.5 h-3.5 animate-pulse" />
-            <span>{announcements.length} Live Broadcasts</span>
+            <span>{announcements.length} published</span>
           </span>
         </div>
       </div>
@@ -146,7 +149,7 @@ export default function AnnouncementsPage() {
         <div className="lg:col-span-1">
           <form
             onSubmit={handlePublish}
-            className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col gap-4 sticky top-6"
+            className="rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col gap-4 lg:sticky lg:top-6"
           >
             <div className="flex items-center justify-between pb-3 border-b border-neutral-100">
               <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
@@ -170,10 +173,11 @@ export default function AnnouncementsPage() {
 
             <div className="space-y-3.5">
               <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1.5">
+                <label htmlFor="announcement-title" className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1.5">
                   Headline Title
                 </label>
                 <input
+                  id="announcement-title"
                   type="text"
                   placeholder="e.g., Mid-Term Assessment Schedule Announced"
                   value={title}
@@ -183,26 +187,11 @@ export default function AnnouncementsPage() {
               </div>
 
               <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1.5">
-                  Target Audience
-                </label>
-                <NativeSelect
-                  value={audience}
-                  onChange={(e) => setAudience(e.target.value)}
-                  className="w-full px-3.5 py-2.5 bg-neutral-50 border border-neutral-200 rounded-xl text-xs font-medium text-neutral-900 focus:outline-none focus:ring-2 focus:ring-[#e05934] focus:bg-white"
-                >
-                  <option value="All Enrolled Students">All Enrolled Students</option>
-                  <option value="Computer Science Section A">Computer Science Section A</option>
-                  <option value="Computer Science Section B">Computer Science Section B</option>
-                  <option value="Faculty & Mentors">Faculty & Mentors</option>
-                </NativeSelect>
-              </div>
-
-              <div>
-                <label className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1.5">
+                <label htmlFor="announcement-message" className="text-[11px] font-bold text-neutral-500 uppercase tracking-wider block mb-1.5">
                   Notice Details
                 </label>
                 <textarea
+                  id="announcement-message"
                   placeholder="Write message content, instructions, links, or deadlines..."
                   value={message}
                   onChange={(e) => setMessage(e.target.value)}
@@ -236,12 +225,14 @@ export default function AnnouncementsPage() {
                 <div key={i} className="skeleton h-32 rounded-2xl" />
               ))}
             </div>
+          ) : loadError ? (
+            <ErrorState message={loadError} onRetry={fetchAnnouncements} />
           ) : announcements.length === 0 ? (
             <div className="p-12 text-center rounded-2xl bg-white border border-neutral-200/90 shadow-xs flex flex-col items-center">
               <Megaphone className="w-10 h-10 text-neutral-300 mb-2" />
               <h4 className="text-sm font-bold text-neutral-800">No Announcements Published</h4>
               <p className="text-xs text-neutral-400 mt-1 max-w-sm">
-                Use the composer on the left to post updates and news to your students.
+                Use the composer to post updates and news to your students.
               </p>
             </div>
           ) : (
@@ -270,15 +261,19 @@ export default function AnnouncementsPage() {
 
                     <div className="flex items-center gap-1 shrink-0">
                       <button
+                        type="button"
+                        aria-label={`Edit ${item.title}`}
                         onClick={() => handleEdit(item)}
-                        className="p-1.5 rounded-lg hover:bg-neutral-100 text-neutral-500 transition-colors"
+                        className="ds-focus flex size-10 items-center justify-center rounded-lg hover:bg-neutral-100 text-neutral-500 transition-colors"
                         title="Edit Announcement"
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
                       <button
+                        type="button"
+                        aria-label={`Delete ${item.title}`}
                         onClick={() => handleDelete(item.id)}
-                        className="p-1.5 rounded-lg hover:bg-rose-50 text-rose-500 transition-colors"
+                        className="ds-focus flex size-10 items-center justify-center rounded-lg hover:bg-rose-50 text-rose-500 transition-colors"
                         title="Delete Announcement"
                       >
                         <Trash2 className="w-3.5 h-3.5" />

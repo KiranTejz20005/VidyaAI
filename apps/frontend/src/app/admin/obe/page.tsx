@@ -1,178 +1,213 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { api } from '@/lib/api';
-import { PageHeader } from '@/design-system/PageHeader';
-import { Card } from '@/design-system/Card';
-import { Button } from '@/design-system/Button';
-import { MetricCard } from '@/design-system/MetricCard';
-import { Building2, AlertTriangle, CheckCircle, Clock, BarChart3, Settings } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { BarChart3, Building2, Clock, Layers } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button, Card, Dialog, EmptyState, ErrorState, LoadingState, MetricCard, PageHeader } from '@/design-system';
+import { api } from '@/lib/api';
+import { orgQuery, plural, serverMessage } from '@/lib/admin-accounts';
+import { formatCount } from '@/lib/admin-format';
+import { useAdminAuthStore } from '@/store/admin-auth.store';
 
-interface DepartmentOBE { departmentId: string; departmentName: string; totalCOs: number; mappedCOs: number; blueprints: number; approvedBlueprints: number }
-interface PendingBlueprint { id: string; title: string; totalMarks: number; course?: { id: string; code: string; name: string }; _count?: { items: number } }
+interface CourseRow {
+  id: string;
+  departmentId: string | null;
+  _count?: { outcomes: number; blueprints: number };
+}
+
+interface PendingBlueprint {
+  id: string;
+  title: string;
+  totalMarks: number;
+  course?: { name: string };
+  _count?: { items: number };
+}
+
+interface DepartmentRow {
+  id: string;
+  name: string;
+  courses: number;
+  outcomes: number;
+  blueprints: number;
+}
+
+function byDepartment(courses: CourseRow[], names: Map<string, string>): DepartmentRow[] {
+  const rows = new Map<string, DepartmentRow>();
+  for (const course of courses) {
+    const id = course.departmentId ?? 'none';
+    const row = rows.get(id) ?? {
+      id,
+      name: course.departmentId ? names.get(course.departmentId) ?? 'Unnamed department' : 'No department',
+      courses: 0,
+      outcomes: 0,
+      blueprints: 0,
+    };
+    row.courses += 1;
+    row.outcomes += course._count?.outcomes ?? 0;
+    row.blueprints += course._count?.blueprints ?? 0;
+    rows.set(id, row);
+  }
+  return Array.from(rows.values()).sort((a, b) => a.name.localeCompare(b.name));
+}
 
 export default function AdminOBEPage() {
-  const [departments, setDepartments] = useState<DepartmentOBE[]>([]);
+  const activeOrganizationId = useAdminAuthStore((s) => s.activeOrganizationId);
+  const [departments, setDepartments] = useState<DepartmentRow[]>([]);
+  const [pending, setPending] = useState<PendingBlueprint[]>([]);
   const [loading, setLoading] = useState(true);
-  const [pendingApprovals, setPendingApprovals] = useState<PendingBlueprint[]>([]);
-  const [rejectTarget, setRejectTarget] = useState<string | null>(null);
-  const [rejectReason, setRejectReason] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<PendingBlueprint | null>(null);
+  const [reason, setReason] = useState('');
 
-  const fetchData = useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
+  const load = useCallback(async () => {
+    setError(null);
     try {
-      const [coursesRes, pendingRes] = await Promise.all([
-        api.get('/obe/courses', { signal }).catch(() => ({ data: { data: [] } })),
-        api.get('/obe/blueprints/pending', { signal }).catch(() => ({ data: { data: [] } })),
+      const [courses, blueprints, departmentList] = await Promise.all([
+        api.get('/obe/courses'),
+        api.get('/obe/blueprints/pending'),
+        api.get(`/admin/departments${orgQuery(activeOrganizationId)}`),
       ]);
-
-      const courses = coursesRes.data.data || [];
-      setPendingApprovals(pendingRes.data.data || []);
-
-      const deptMap = new Map<string, DepartmentOBE>();
-      for (const course of courses) {
-        const deptId = course.departmentId || 'unassigned';
-        const deptName = course.departmentId ? `Department ${course.departmentId.slice(0, 8)}` : 'Unassigned';
-        if (!deptMap.has(deptId)) {
-          deptMap.set(deptId, { departmentId: deptId, departmentName: deptName, totalCOs: 0, mappedCOs: 0, blueprints: 0, approvedBlueprints: 0 });
-        }
-        const dept = deptMap.get(deptId)!;
-        dept.totalCOs += course._count?.outcomes ?? 0;
-        dept.blueprints += course._count?.blueprints ?? 0;
-      }
-
-      setDepartments(Array.from(deptMap.values()));
-    } catch {
-      toast.error('Failed to load OBE data');
+      const names = new Map<string, string>((departmentList.data.data ?? []).map((d: { id: string; name: string }) => [d.id, d.name]));
+      setDepartments(byDepartment(courses.data.data ?? [], names));
+      setPending(blueprints.data.data ?? []);
+    } catch (err) {
+      setError(serverMessage(err, 'Outcome data could not be loaded.'));
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [activeOrganizationId]);
 
   useEffect(() => {
-    const controller = new AbortController();
-    fetchData(controller.signal);
-    return () => controller.abort();
-  }, [fetchData]);
+    void load();
+  }, [load]);
 
-  const handleApprove = async (blueprintId: string) => {
+  const decide = async (blueprint: PendingBlueprint, action: 'approve' | 'reject') => {
+    setBusyId(blueprint.id);
     try {
-      await api.post(`/obe/blueprints/${blueprintId}/approve`, { comments: 'Approved by admin' });
-      toast.success('Blueprint approved');
-      fetchData();
-    } catch { toast.error('Failed to approve'); }
+      await api.post(`/obe/blueprints/${blueprint.id}/${action}`, action === 'approve' ? { comments: 'Approved by admin' } : { reason: reason.trim() });
+      toast.success(action === 'approve' ? 'Blueprint approved' : 'Blueprint rejected');
+      setRejecting(null);
+      await load();
+    } catch (err) {
+      toast.error(serverMessage(err, `The blueprint could not be ${action === 'approve' ? 'approved' : 'rejected'}.`));
+    } finally {
+      setBusyId(null);
+    }
   };
 
-  const handleReject = async (blueprintId: string) => {
-    setRejectTarget(blueprintId);
-    setRejectReason('');
-  };
-
-  const submitReject = async () => {
-    if (!rejectTarget || !rejectReason.trim()) { toast.error('Reason required'); return; }
-    try {
-      await api.post(`/obe/blueprints/${rejectTarget}/reject`, { reason: rejectReason });
-      toast.success('Blueprint rejected');
-      setRejectTarget(null);
-      setRejectReason('');
-      fetchData();
-    } catch { toast.error('Failed to reject'); }
-  };
-
-  const totalCOs = departments.reduce((s, d) => s + d.totalCOs, 0);
-  const totalBlueprints = departments.reduce((s, d) => s + d.blueprints, 0);
+  const total = (key: 'outcomes' | 'blueprints') => departments.reduce((sum, d) => sum + d[key], 0);
 
   return (
-    <div style={{ padding: '0 0 48px' }}>
-      <PageHeader
-        title="OBE Administration"
-        subtitle="Department-level overview and approval workflows"
-      />
+    <div className="mx-auto w-full max-w-[1200px] p-4 md:p-8">
+      <PageHeader title="Outcome-based education" subtitle="Course outcomes and exam blueprints by department." />
 
       {loading ? (
-        <Card style={{ padding: 48, textAlign: 'center' }}><p style={{ color: '#94a3b8' }}>Loading...</p></Card>
+        <LoadingState lines={6} />
+      ) : error ? (
+        <ErrorState
+          message={error}
+          onRetry={() => {
+            setLoading(true);
+            void load();
+          }}
+        />
       ) : (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 16 }}>
-            <MetricCard label="Departments" value={departments.length} icon={<Building2 size={20} />} />
-            <MetricCard label="Total COs" value={totalCOs} icon={<BarChart3 size={20} />} />
-            <MetricCard label="Blueprints" value={totalBlueprints} icon={<Settings size={20} />} />
-            <MetricCard label="Pending Approvals" value={pendingApprovals.length} icon={<Clock size={20} />} badgeText={pendingApprovals.length > 0 ? 'Action needed' : undefined} badgeVariant={pendingApprovals.length > 0 ? 'warning' : 'success'} />
+        <div className="flex flex-col gap-6">
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <MetricCard icon={<Building2 size={18} />} label="Departments with courses" value={formatCount(departments.filter((d) => d.id !== 'none').length)} />
+            <MetricCard icon={<BarChart3 size={18} />} label="Course outcomes" value={formatCount(total('outcomes'))} />
+            <MetricCard icon={<Layers size={18} />} label="Blueprints" value={formatCount(total('blueprints'))} />
+            <MetricCard icon={<Clock size={18} />} label="Waiting for approval" value={formatCount(pending.length)} badgeText={pending.length > 0 ? 'Needs review' : undefined} badgeVariant="warning" />
           </div>
 
-          {pendingApprovals.length > 0 && (
-            <div>
-              <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>Pending Approvals</h3>
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {pendingApprovals.map((bp) => (
-                  <Card key={bp.id} style={{ padding: 16, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          {pending.length > 0 && (
+            <Card padding="24px">
+              <h2 className="text-base font-bold text-gray-900">Waiting for approval</h2>
+              <ul className="mt-2 divide-y divide-gray-100">
+                {pending.map((bp) => (
+                  <li key={bp.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
                     <div>
-                      <h4 style={{ fontSize: 14, fontWeight: 600 }}>{bp.title}</h4>
-                      <p style={{ fontSize: 12, color: '#94a3b8' }}>{bp.course?.name ?? 'Unknown Course'} — {bp.totalMarks} marks — {bp._count?.items ?? 0} items</p>
+                      <h3 className="text-sm font-semibold text-gray-900">{bp.title}</h3>
+                      <p className="text-sm text-gray-600">
+                        {bp.course?.name ?? 'Unknown course'}, {plural(bp.totalMarks, 'mark')}, {plural(bp._count?.items ?? 0, 'item')}
+                      </p>
                     </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      <Button onClick={() => handleApprove(bp.id)} style={{ background: '#22c55e', color: '#fff', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <CheckCircle size={14} /> Approve
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="primary" loading={busyId === bp.id && !rejecting} disabled={busyId !== null} onClick={() => void decide(bp, 'approve')}>
+                        Approve
                       </Button>
-                      <Button onClick={() => handleReject(bp.id)} style={{ background: '#ef4444', color: '#fff', padding: '6px 14px', display: 'flex', alignItems: 'center', gap: 4 }}>
-                        <AlertTriangle size={14} /> Reject
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        disabled={busyId !== null}
+                        onClick={() => {
+                          setReason('');
+                          setRejecting(bp);
+                        }}
+                      >
+                        Reject
                       </Button>
                     </div>
-                  </Card>
+                  </li>
                 ))}
-              </div>
-            </div>
+              </ul>
+            </Card>
           )}
 
-          <div>
-            <h3 style={{ fontSize: 16, fontWeight: 600, marginBottom: 12 }}>Department Overview</h3>
+          <Card padding="24px">
+            <h2 className="text-base font-bold text-gray-900">Departments</h2>
             {departments.length === 0 ? (
-              <Card style={{ padding: 48, textAlign: 'center' }}>
-                <Building2 size={40} color="#cbd5e1" style={{ marginBottom: 12 }} />
-                <p style={{ color: '#94a3b8' }}>No departments with OBE data yet.</p>
-              </Card>
+              <EmptyState icon={<Building2 size={24} />} title="No courses yet" description="Departments are listed here once a course has been created." />
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: 16 }}>
-                {departments.map((dept) => (
-                  <Card key={dept.departmentId} style={{ padding: 20 }}>
-                    <h4 style={{ fontSize: 15, fontWeight: 600, marginBottom: 8 }}>{dept.departmentName}</h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                        <span style={{ color: '#64748b' }}>Course Outcomes</span>
-                        <span style={{ fontWeight: 600 }}>{dept.totalCOs}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                        <span style={{ color: '#64748b' }}>Blueprints</span>
-                        <span style={{ fontWeight: 600 }}>{dept.blueprints}</span>
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13 }}>
-                        <span style={{ color: '#64748b' }}>Approved</span>
-                        <span style={{ fontWeight: 600, color: '#22c55e' }}>{dept.approvedBlueprints}</span>
-                      </div>
-                    </div>
-                  </Card>
-                ))}
+              <div className="mt-2 overflow-x-auto">
+                <table className="w-full min-w-[480px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-gray-100 text-gray-500">
+                      <th scope="col" className="py-3 pr-4 font-semibold">Department</th>
+                      <th scope="col" className="px-4 py-3 text-right font-semibold">Courses</th>
+                      <th scope="col" className="px-4 py-3 text-right font-semibold">Outcomes</th>
+                      <th scope="col" className="py-3 pl-4 text-right font-semibold">Blueprints</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {departments.map((d) => (
+                      <tr key={d.id} className="border-b border-gray-50 last:border-0">
+                        <th scope="row" className="py-3 pr-4 font-semibold text-gray-900">{d.name}</th>
+                        <td className="px-4 py-3 text-right tabular-nums">{formatCount(d.courses)}</td>
+                        <td className="px-4 py-3 text-right tabular-nums">{formatCount(d.outcomes)}</td>
+                        <td className="py-3 pl-4 text-right tabular-nums">{formatCount(d.blueprints)}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
             )}
-          </div>
+          </Card>
         </div>
       )}
 
-      {rejectTarget && (
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.4)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 50 }}
-          onClick={() => setRejectTarget(null)}>
-          <div style={{ background: '#fff', borderRadius: 12, padding: 24, width: 400 }} onClick={(e) => e.stopPropagation()}>
-            <h4 style={{ fontSize: 16, fontWeight: 600, marginBottom: 8 }}>Rejection Reason</h4>
-            <textarea value={rejectReason} onChange={(e) => setRejectReason(e.target.value)} placeholder="Why is this blueprint being rejected?"
-              style={{ width: '100%', padding: 8, border: '1px solid #e2e8f0', borderRadius: 6, fontSize: 13, minHeight: 80, resize: 'vertical' }} />
-            <div style={{ display: 'flex', gap: 8, marginTop: 12, justifyContent: 'flex-end' }}>
-              <Button onClick={() => setRejectTarget(null)} style={{ background: '#f1f5f9', color: '#475569' }}>Cancel</Button>
-              <Button onClick={submitReject} style={{ background: '#ef4444', color: '#fff' }}>Reject</Button>
-            </div>
-          </div>
-        </div>
-      )}
+      <Dialog
+        open={rejecting !== null}
+        onClose={() => setRejecting(null)}
+        title="Reject this blueprint?"
+        size="sm"
+        footer={
+          <>
+            <Button variant="secondary" onClick={() => setRejecting(null)}>
+              Cancel
+            </Button>
+            <Button variant="danger" loading={busyId !== null} disabled={!reason.trim()} onClick={() => rejecting && void decide(rejecting, 'reject')}>
+              Reject
+            </Button>
+          </>
+        }
+      >
+        <label htmlFor="reject-reason" className="text-sm font-semibold text-gray-900">
+          What needs to change?
+        </label>
+        <textarea id="reject-reason" rows={4} value={reason} onChange={(e) => setReason(e.target.value)} className="ds-focus mt-2 w-full rounded-lg border border-gray-200 p-3 text-sm" />
+      </Dialog>
     </div>
   );
 }

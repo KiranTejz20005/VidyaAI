@@ -1,293 +1,242 @@
 'use client';
-import { NativeSelect } from '@/components/ui/native-select';
 
-
-import { FormEvent, useEffect, useMemo, useState } from 'react';
-import { Brain, Code2, Compass, Filter, Leaf, Loader2, Plus, Sparkles, Users, X, Settings } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Plus, Search, Users } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { LinkButton } from '@/app/student/_components/LinkButton';
+import { Badge, Button, Dialog, EmptyState, ErrorState, Input, LoadingState, PageHeader, Select } from '@/design-system';
 import { api } from '@/lib/api';
-import { useAuthStore } from '@/store/auth.store';
-import { useRouter } from 'next/navigation';
+import { apiErrorMessage } from '@/lib/api-error';
+import { fullName } from '@/lib/chat';
 
-type CommunityGroup = {
+interface CommunityGroup {
   id: string;
   name: string;
   description?: string | null;
-  type: 'PUBLIC' | 'PRIVATE' | 'INVITE_ONLY' | string;
+  type: string;
   memberCount: number;
   isMember: boolean;
-  owner?: { id: string; firstName: string; lastName: string };
-};
-
-const ICONS = [Code2, Brain, Sparkles, Compass, Leaf, Users];
-const CATS  = ['TECHNOLOGY', 'ACADEMIC', 'ARTS', 'SOCIAL', 'SCIENCE', 'SPORTS'];
-function groupIcon(i: number) { return ICONS[i % ICONS.length]; }
-function groupCat(i: number)  { return CATS[i % CATS.length]; }
-function memberLabel(n: number) {
-  if (n >= 1000) return `${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k Members`;
-  return `${n} ${n === 1 ? 'Member' : 'Members'}`;
+  owner?: { id: string; firstName: string; lastName: string } | null;
 }
 
-function CreateGroupModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
-  const [name, setName] = useState('');
-  const [description, setDesc] = useState('');
-  const [type, setType] = useState<'PUBLIC' | 'PRIVATE' | 'INVITE_ONLY'>('PUBLIC');
-  const [creating, setCreating] = useState(false);
-
-  const inp: React.CSSProperties = { height: 44, borderRadius: 12, border: '1px solid #e2e8f0', padding: '0 14px', fontSize: 13, fontWeight: 500, color: '#0f172a', outline: 'none', width: '100%', boxSizing: 'border-box' as const, background: '#fff', fontFamily: 'inherit' };
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    setCreating(true);
-    try {
-      await api.post('/community/groups', { name: name.trim(), description: description.trim(), type });
-      toast.success('Group created');
-      onCreated();
-      onClose();
-    } catch (err: any) {
-      toast.error(err?.message ?? 'Could not create group');
-    } finally { setCreating(false); }
-  };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)', padding: 16 }}>
-      <form onSubmit={submit} style={{ background: '#fff', borderRadius: 24, width: '100%', maxWidth: 540, boxShadow: '0 24px 48px rgba(0,0,0,0.15)', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 24px', borderBottom: '1px solid #e2e8f0' }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0f172a' }}>Create Group</h2>
-            <p style={{ margin: '2px 0 0', fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.06em', color: '#94a3b8' }}>Stored for your organization</p>
-          </div>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', borderRadius: 8, padding: 6, color: '#64748b' }}><X size={18} /></button>
-        </div>
-        <div style={{ padding: 24, display: 'flex', flexDirection: 'column', gap: 16 }}>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: '#64748b' }}>Name</span>
-            <input value={name} onChange={e => setName(e.target.value)} style={inp} placeholder="Web Dev Club" required />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: '#64748b' }}>Description</span>
-            <textarea value={description} onChange={e => setDesc(e.target.value)} rows={3} style={{ ...inp, height: 'auto', padding: '10px 14px', resize: 'vertical' as const }} placeholder="What will members do together?" />
-          </label>
-          <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-            <span style={{ fontSize: 11, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: '#64748b' }}>Visibility</span>
-            <NativeSelect value={type} onChange={e => setType(e.target.value as any)} style={inp}><option value="PUBLIC">Public</option><option value="PRIVATE">Private</option><option value="INVITE_ONLY">Invite Only</option></NativeSelect>
-          </label>
-        </div>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 24px', borderTop: '1px solid #e2e8f0' }}>
-          <button type="button" onClick={onClose} style={{ height: 40, borderRadius: 10, border: 'none', background: 'transparent', color: '#64748b', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 20px' }}>Cancel</button>
-          <button type="submit" disabled={creating || !name.trim()} style={{ height: 40, borderRadius: 10, border: 'none', background: '#2563eb', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 20px', opacity: (creating || !name.trim()) ? 0.5 : 1 }}>{creating ? 'Creating…' : 'Create Group'}</button>
-        </div>
-      </form>
-    </div>
-  );
-}
-
-function ManageGroupModal({ groupId, onClose }: { groupId: string; onClose: () => void }) {
-  const [members, setMembers] = useState<any[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [invitee, setInvitee] = useState('');
-  const [inviting, setInviting] = useState(false);
-
-  const fetchMembers = async () => {
-    try {
-      setLoading(true);
-      const res = await api.get(`/community/groups/${groupId}/members`);
-      if (res.data?.status === 'success') setMembers(res.data.data || []);
-    } catch {
-      toast.error('Could not load members');
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchMembers();
-  }, [groupId]);
-
-  const handleInvite = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!invitee.trim()) return;
-    setInviting(true);
-    try {
-      await api.post(`/community/groups/${groupId}/invite`, { inviteeIdentifier: invitee.trim() });
-      toast.success('User added to group');
-      setInvitee('');
-      fetchMembers();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.message || err?.message || 'Could not invite user');
-    } finally {
-      setInviting(false);
-    }
-  };
-
-  const inp: React.CSSProperties = { height: 44, borderRadius: 12, border: '1px solid #e2e8f0', padding: '0 14px', fontSize: 13, fontWeight: 500, color: '#0f172a', outline: 'none', width: '100%', boxSizing: 'border-box' as const, background: '#fff', fontFamily: 'inherit' };
-
-  return (
-    <div style={{ position: 'fixed', inset: 0, zIndex: 60, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(15,23,42,0.45)', backdropFilter: 'blur(4px)', padding: 16 }}>
-      <div style={{ background: '#fff', borderRadius: 24, width: '100%', maxWidth: 540, boxShadow: '0 24px 48px rgba(0,0,0,0.15)', overflow: 'hidden', display: 'flex', flexDirection: 'column', maxHeight: '80vh' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '20px 24px', borderBottom: '1px solid #e2e8f0' }}>
-          <div>
-            <h2 style={{ margin: 0, fontSize: 17, fontWeight: 800, color: '#0f172a' }}>Manage Group Members</h2>
-          </div>
-          <button type="button" onClick={onClose} style={{ background: 'none', border: 'none', cursor: 'pointer', borderRadius: 8, padding: 6, color: '#64748b' }}><X size={18} /></button>
-        </div>
-        
-        <div style={{ padding: 24, flex: 1, overflowY: 'auto' }}>
-          <form onSubmit={handleInvite} style={{ display: 'flex', gap: 8, marginBottom: 24 }}>
-            <input value={invitee} onChange={e => setInvitee(e.target.value)} style={inp} placeholder="Email address or User ID" required />
-            <button type="submit" disabled={inviting || !invitee.trim()} style={{ height: 44, borderRadius: 12, border: 'none', background: '#2563eb', color: '#fff', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 20px', whiteSpace: 'nowrap' as const, opacity: (inviting || !invitee.trim()) ? 0.5 : 1 }}>{inviting ? 'Adding…' : 'Add User'}</button>
-          </form>
-
-          <div>
-            <h3 style={{ margin: '0 0 12px', fontSize: 12, fontWeight: 700, textTransform: 'uppercase' as const, letterSpacing: '0.08em', color: '#64748b' }}>Current Members</h3>
-            {loading ? (
-              <div style={{ display: 'flex', justifyContent: 'center', padding: '32px 0' }}><Loader2 size={24} className="animate-spin" style={{ color: '#94a3b8' }} /></div>
-            ) : members.length === 0 ? (
-              <p style={{ fontSize: 13, color: '#64748b' }}>No members yet.</p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                {members.map(m => (
-                  <div key={m.id} style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '12px 16px', background: '#f8fafc', borderRadius: 12, border: '1px solid #e2e8f0' }}>
-                    <div>
-                      <div style={{ fontSize: 13, fontWeight: 700, color: '#0f172a' }}>{m.user.firstName} {m.user.lastName}</div>
-                      <div style={{ fontSize: 11, color: '#64748b' }}>{m.user.email}</div>
-                    </div>
-                    <div style={{ fontSize: 11, fontWeight: 700, padding: '4px 8px', background: m.role === 'OWNER' ? '#eff6ff' : '#f1f5f9', color: m.role === 'OWNER' ? '#2563eb' : '#64748b', borderRadius: 8 }}>{m.role}</div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-}
+const TYPE_LABELS: Record<string, string> = { PUBLIC: 'Public', PRIVATE: 'Private', INVITE_ONLY: 'Invite only' };
+const REFRESH_MS = 30_000;
 
 export default function GroupsPage() {
-  const router = useRouter();
-  const { user } = useAuthStore();
-  const [groups, setGroups] = useState<CommunityGroup[]>([]);
+  const [groups, setGroups] = useState<CommunityGroup[] | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState('');
-  const [loading, setLoading] = useState(true);
+  const [show, setShow] = useState('all');
   const [joiningId, setJoiningId] = useState<string | null>(null);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [managingGroupId, setManagingGroupId] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const loadedRef = useRef(false);
 
-  const fetchGroups = async (silent = false) => {
+  const load = useCallback(async () => {
     try {
-      if (!silent) setLoading(true);
-      const res = await api.get('/community/groups');
-      if (res.data?.status === 'success') setGroups(res.data.data || []);
-    } catch { if (!silent) toast.error('Could not load groups'); }
-    finally { if (!silent) setLoading(false); }
-  };
-
-  useEffect(() => {
-    const t = window.setTimeout(() => fetchGroups(), 0);
-    const i = window.setInterval(() => fetchGroups(true), 5000);
-    return () => { window.clearTimeout(t); window.clearInterval(i); };
+      const res = await api.get<{ data: CommunityGroup[] | null }>('/community/groups');
+      setGroups(res.data.data ?? []);
+      setError(null);
+      loadedRef.current = true;
+    } catch (err) {
+      // A failed refresh keeps the list that is already on screen.
+      if (!loadedRef.current) setError(apiErrorMessage(err, 'Groups could not be loaded.'));
+    }
   }, []);
 
-  const filtered = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return groups;
-    return groups.filter(g => `${g.name} ${g.description ?? ''} ${g.type}`.toLowerCase().includes(q));
-  }, [groups, query]);
+  useEffect(() => {
+    void load();
+    const timer = setInterval(() => void load(), REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [load]);
 
-  const joinGroup = async (id: string) => {
-    setJoiningId(id);
+  const shown = useMemo(() => {
+    const wanted = query.trim().toLowerCase();
+    return (groups ?? []).filter(
+      (group) =>
+        (show === 'all' || (show === 'mine') === group.isMember) &&
+        (!wanted || `${group.name} ${group.description ?? ''}`.toLowerCase().includes(wanted)),
+    );
+  }, [groups, query, show]);
+
+  const join = async (group: CommunityGroup) => {
+    setJoiningId(group.id);
     try {
-      await api.post(`/community/groups/${id}/join`);
-      toast.success('Joined group');
-      fetchGroups(true);
-    } catch (err: any) {
-      toast.error(err?.message ?? 'Could not join group');
-    } finally { setJoiningId(null); }
+      await api.post(`/community/groups/${group.id}/join`);
+      toast.success(`You joined ${group.name}`);
+      await load();
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'You could not be added to this group.'));
+    } finally {
+      setJoiningId(null);
+    }
+  };
+
+  if (error) return <ErrorState message={error} onRetry={() => void load()} />;
+  if (!groups) return <LoadingState lines={8} />;
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Groups"
+        subtitle="Study together with people in your school"
+        actions={
+          <Button onClick={() => setCreating(true)} icon={<Plus size={16} aria-hidden />}>
+            Create a group
+          </Button>
+        }
+      />
+      <div className="flex flex-col gap-3 sm:flex-row">
+        <div className="sm:w-72">
+          <Input
+            type="search"
+            aria-label="Search groups"
+            placeholder="Search groups"
+            icon={<Search size={16} aria-hidden />}
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+          />
+        </div>
+        <div className="sm:w-52">
+          <Select
+            aria-label="Which groups to show"
+            value={show}
+            onChange={(event) => setShow(event.target.value)}
+            options={[
+              { value: 'all', label: 'All groups' },
+              { value: 'mine', label: 'My groups' },
+              { value: 'other', label: 'Groups I can join' },
+            ]}
+          />
+        </div>
+      </div>
+
+      {shown.length === 0 ? (
+        <EmptyState
+          icon={<Users size={36} aria-hidden />}
+          title={groups.length === 0 ? 'No groups yet' : 'No groups match'}
+          description={groups.length === 0 ? 'Create the first one for your class or club.' : 'Try another search or filter.'}
+        />
+      ) : (
+        <ul className="grid grid-cols-1 gap-5 md:grid-cols-2 xl:grid-cols-3">
+          {shown.map((group) => (
+            <li key={group.id} className="flex flex-col rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs">
+              <div className="flex items-start justify-between gap-3">
+                <h2 className="min-w-0 text-base font-bold break-words text-neutral-900">{group.name}</h2>
+                <Badge variant="draft">{TYPE_LABELS[group.type] ?? 'Class'}</Badge>
+              </div>
+              <p className="mt-2 line-clamp-3 flex-1 text-sm leading-relaxed text-neutral-600">{group.description || 'No description yet.'}</p>
+              <div className="mt-4 flex items-center justify-between gap-3 border-t border-neutral-100 pt-4">
+                <p className="min-w-0 text-xs text-neutral-600">
+                  <span className="block font-semibold">
+                    {group.memberCount} {group.memberCount === 1 ? 'member' : 'members'}
+                  </span>
+                  {group.owner && <span className="block truncate">Started by {fullName(group.owner)}</span>}
+                </p>
+                {group.isMember ? (
+                  <LinkButton href={`/student/community/groups/${group.id}`}>
+                    Open<span className="sr-only"> {group.name}</span>
+                  </LinkButton>
+                ) : group.type === 'PUBLIC' ? (
+                  <Button size="sm" variant="secondary" loading={joiningId === group.id} onClick={() => void join(group)} aria-label={`Join ${group.name}`}>
+                    Join
+                  </Button>
+                ) : (
+                  <span className="shrink-0 text-xs font-medium text-neutral-500">Ask the owner to invite you</span>
+                )}
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <CreateGroupDialog
+        open={creating}
+        onClose={() => setCreating(false)}
+        onCreated={() => {
+          setCreating(false);
+          void load();
+        }}
+      />
+    </div>
+  );
+}
+
+const EMPTY_GROUP = { name: '', description: '', type: 'PUBLIC' };
+
+function CreateGroupDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
+  const [form, setForm] = useState(EMPTY_GROUP);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  // The API refuses names shorter than three characters.
+  const valid = form.name.trim().length >= 3;
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!valid || saving) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.post('/community/groups', { name: form.name.trim(), description: form.description.trim(), type: form.type });
+      toast.success('Group created');
+      setForm(EMPTY_GROUP);
+      onCreated();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'The group could not be created.'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc', fontFamily: 'inherit', overflowY: 'auto', width: '100%' }}>
-      <div style={{ width: '100%', padding: '40px 32px 80px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 28, flexWrap: 'wrap' as const, gap: 16 }}>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: '#0f172a' }}>Groups Directory</h1>
-            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#64748b', fontWeight: 500 }}>Find your community and learn together.</p>
-          </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <button style={{ display: 'flex', alignItems: 'center', gap: 7, height: 40, borderRadius: 10, border: '1.5px solid #e2e8f0', background: '#fff', color: '#0f172a', fontSize: 13, fontWeight: 700, cursor: 'pointer', padding: '0 16px' }}>
-              <Filter size={14} style={{ color: '#64748b' }} /> Filter
-            </button>
-            <button onClick={() => setModalOpen(true)} className="btn btn-dark" style={{ display: 'flex', alignItems: 'center', gap: 8, height: 40, padding: '0 20px' }}>
-              <Plus size={15} /> Create Group
-            </button>
-          </div>
-        </div>
-
-        {loading ? (
-          <div style={{ display: 'flex', justifyContent: 'center', padding: '64px 0' }}>
-            <Loader2 size={32} style={{ color: '#0f172a' }} className="animate-spin" />
-          </div>
-        ) : filtered.length === 0 ? (
-          <div style={{ border: '2px dashed #e2e8f0', borderRadius: 20, padding: 64, textAlign: 'center', background: '#fff' }}>
-            <p style={{ fontSize: 16, fontWeight: 800, color: '#0f172a', margin: 0 }}>No groups found</p>
-            <p style={{ fontSize: 13, color: '#64748b', margin: '8px 0 0' }}>Create the first group for your community.</p>
-          </div>
-        ) : (
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(420px, 1fr))', gap: 20 }}>
-            {filtered.map((group, idx) => {
-              const Icon = groupIcon(idx);
-              const cat  = groupCat(idx);
-              return (
-                <article key={group.id} style={{ background: '#fff', border: '1px solid #e2e8f0', borderRadius: 20, padding: 24, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', minHeight: 260, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12 }}>
-                    <div style={{ width: 48, height: 48, borderRadius: 14, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                      <Icon size={22} style={{ color: '#0f172a' }} />
-                    </div>
-                    <span style={{ background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 100, padding: '3px 10px', fontSize: 10, fontWeight: 700, color: '#64748b', letterSpacing: '0.06em', textTransform: 'uppercase' as const, whiteSpace: 'nowrap' as const }}>{cat}</span>
-                  </div>
-                  <div style={{ marginTop: 16, flex: 1 }}>
-                    <h2 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 800, color: '#0f172a', lineHeight: 1.2 }}>{group.name}</h2>
-                    <p style={{ margin: 0, fontSize: 13, color: '#64748b', fontWeight: 500, lineHeight: 1.6, display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical' as const, overflow: 'hidden', minHeight: 62 }}>
-                      {group.description || 'No description added yet.'}
-                    </p>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginTop: 20, paddingTop: 16, borderTop: '1px solid #f1f5f9' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, fontWeight: 700, color: '#64748b' }}>
-                      <Users size={14} style={{ color: '#94a3b8' }} /><span>{memberLabel(group.memberCount)}</span>
-                    </div>
-                    <div style={{ display: 'flex', gap: 8 }}>
-                      {group.owner?.id === user?.id && (
-                        <button onClick={() => setManagingGroupId(group.id)} style={{ height: 36, borderRadius: 10, border: '1px solid #e2e8f0', background: '#fff', color: '#0f172a', fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: '0 12px', display: 'flex', alignItems: 'center', gap: 6, transition: 'all .15s' }}>
-                          <Settings size={14} /> Manage
-                        </button>
-                      )}
-                      {(group.type === 'INVITE_ONLY' || group.type === 'PRIVATE') && !group.isMember && cat !== 'Academic' ? (
-                        <button disabled style={{ height: 36, borderRadius: 10, border: 'none', background: '#f1f5f9', color: '#94a3b8', fontSize: 12, fontWeight: 700, padding: '0 18px' }}>
-                          Invite Only
-                        </button>
-                      ) : (group.isMember || cat === 'Academic') ? (
-                        <button onClick={() => router.push(`/student/community/groups/${group.id}`)} style={{ height: 36, borderRadius: 10, border: 'none', background: '#2563eb', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: '0 18px', transition: 'all .15s' }}>
-                          Open Chat
-                        </button>
-                      ) : (
-                        <button onClick={() => joinGroup(group.id)} disabled={joiningId === group.id} style={{ height: 36, borderRadius: 10, border: 'none', background: '#0f172a', color: '#fff', fontSize: 12, fontWeight: 700, cursor: 'pointer', padding: '0 18px', transition: 'all .15s', opacity: joiningId === group.id ? 0.6 : 1 }}>
-                          {joiningId === group.id ? 'Joining…' : 'Join'}
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </article>
-              );
-            })}
-          </div>
+    <Dialog
+      open={open}
+      onClose={onClose}
+      title="Create a group"
+      footer={
+        <>
+          <Button variant="ghost" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" form="new-group" loading={saving} disabled={!valid}>
+            Create group
+          </Button>
+        </>
+      }
+    >
+      <form id="new-group" onSubmit={submit} className="flex flex-col gap-4">
+        {error && (
+          <p role="alert" className="text-sm text-red-700">
+            {error}
+          </p>
         )}
-
-      </div>
-
-      {modalOpen && <CreateGroupModal onClose={() => setModalOpen(false)} onCreated={() => fetchGroups(true)} />}
-      {managingGroupId && <ManageGroupModal groupId={managingGroupId} onClose={() => { setManagingGroupId(null); fetchGroups(true); }} />}
-    </div>
+        <Input
+          label="Name (at least 3 characters)"
+          required
+          minLength={3}
+          maxLength={100}
+          value={form.name}
+          onChange={(event) => setForm({ ...form, name: event.target.value })}
+        />
+        <label className="flex flex-col gap-1.5 text-sm font-semibold text-neutral-700">
+          What is it for? (optional)
+          <textarea
+            rows={3}
+            maxLength={2000}
+            value={form.description}
+            onChange={(event) => setForm({ ...form, description: event.target.value })}
+            className="ds-focus w-full resize-y rounded-xl border border-neutral-200 bg-white px-3.5 py-2.5 font-normal text-neutral-900"
+          />
+        </label>
+        <Select
+          label="Who can join"
+          value={form.type}
+          onChange={(event) => setForm({ ...form, type: event.target.value })}
+          options={[
+            { value: 'PUBLIC', label: 'Anyone in my school' },
+            { value: 'INVITE_ONLY', label: 'Listed, but only people I invite' },
+            { value: 'PRIVATE', label: 'Hidden, only people I invite' },
+          ]}
+        />
+      </form>
+    </Dialog>
   );
 }

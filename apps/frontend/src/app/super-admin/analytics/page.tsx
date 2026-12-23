@@ -11,12 +11,13 @@ import {
   RefreshCw,
   ExternalLink,
   Award,
-  PieChart as PieIcon,
   ArrowUpRight,
   Download,
 } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { Button } from '@/design-system';
+import { Button, ErrorState } from '@/design-system';
+import { serverMessage } from '@/lib/admin-accounts';
+import { humanize, toCsv } from '@/lib/admin-format';
 import { motion } from 'framer-motion';
 import {
   AreaChart,
@@ -45,10 +46,8 @@ interface PlatformAnalytics {
   };
   usageTrends: Array<{
     month: string;
-    papers: number;
     users: number;
     assessments: number;
-    aiTokensK?: number;
   }>;
   topOrganizations: Array<{
     id: string;
@@ -62,27 +61,24 @@ interface PlatformAnalytics {
     activityScore: number;
     createdAt?: string;
   }>;
-  subjectDistribution?: Array<{
-    name: string;
-    percentage: number;
-    count: number;
-  }>;
 }
 
 export default function SuperAdminAnalytics() {
   const [data, setData] = useState<PlatformAnalytics | null>(null);
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [activeMetric, setActiveMetric] = useState<'all' | 'papers' | 'users' | 'assessments'>('all');
+  const [activeMetric, setActiveMetric] = useState<'all' | 'users' | 'assessments'>('all');
+  const [error, setError] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     try {
       const res = await api.get('/super-admin/analytics');
       if (res.data?.success) {
         setData(res.data.data);
+        setError(null);
       }
-    } catch {
-      toast.error('Failed to load analytics');
+    } catch (err) {
+      setError(serverMessage(err, 'Analytics could not be loaded.'));
     } finally {
       setLoading(false);
       setIsRefreshing(false);
@@ -91,7 +87,7 @@ export default function SuperAdminAnalytics() {
 
   useEffect(() => {
     loadData();
-    const interval = setInterval(loadData, 15000);
+    const interval = setInterval(loadData, 60000);
     return () => clearInterval(interval);
   }, [loadData]);
 
@@ -102,7 +98,7 @@ export default function SuperAdminAnalytics() {
 
   const handleExport = () => {
     if (!data) return;
-    const csvRows = [
+    const csvRows: (string | number)[][] = [
       ['Metric', 'Value'],
       ['Total Organizations', data.totals.organizations],
       ['Active Organizations', data.totals.activeOrganizations],
@@ -125,15 +121,15 @@ export default function SuperAdminAnalytics() {
       ]),
     ];
 
-    const csvContent = 'data:text/csv;charset=utf-8,' + csvRows.map((e) => e.join(',')).join('\n');
-    const encodedUri = encodeURI(csvContent);
+    const url = URL.createObjectURL(new Blob([toCsv(csvRows)], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute('download', `vidyaai-platform-analytics-${new Date().toISOString().slice(0, 10)}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    toast.success('Analytics report exported successfully');
+    URL.revokeObjectURL(url);
+    toast.success('CSV downloaded');
   };
 
   if (loading && !data) {
@@ -156,12 +152,10 @@ export default function SuperAdminAnalytics() {
     );
   }
 
-  const d = data || {
-    totals: { organizations: 0, activeOrganizations: 0, users: 0, students: 0, teachers: 0, assessments: 0, papers: 0, questions: 0 },
-    usageTrends: [],
-    topOrganizations: [],
-    subjectDistribution: [],
-  };
+  if (!data) {
+    return <ErrorState message={error ?? 'Analytics could not be loaded.'} onRetry={handleRefresh} />;
+  }
+  const d = data;
 
   return (
     <div className="max-w-[1600px] mx-auto text-slate-900 font-sans flex flex-col gap-6 pb-16">
@@ -172,7 +166,7 @@ export default function SuperAdminAnalytics() {
             Platform Analytics & Usage
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1">
-            Global multi-tenant metrics, AI curriculum generation volume, and institutional engagement rankings
+            Totals across every organization on the platform
           </p>
         </div>
 
@@ -197,6 +191,12 @@ export default function SuperAdminAnalytics() {
         </div>
       </div>
 
+      {error && (
+        <p role="alert" className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-800">
+          The latest refresh failed: {error} These figures are from the last successful load.
+        </p>
+      )}
+
       {/* ── 2. Top Summary KPI Cards (Light Design) ── */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
         {[
@@ -207,20 +207,16 @@ export default function SuperAdminAnalytics() {
             color: 'text-blue-600',
             bg: 'bg-blue-50',
             border: 'border-blue-100',
-            sub: `${d.totals.activeOrganizations || d.totals.organizations} Active Institutions`,
-            badge: '+12% MoM',
-            badgeColor: 'text-blue-700 bg-blue-50',
+            sub: `${d.totals.activeOrganizations ?? 0} active`,
           },
           {
-            title: 'TOTAL IDENTITIES',
+            title: 'PEOPLE',
             value: d.totals.users,
             icon: Users,
             color: 'text-emerald-600',
             bg: 'bg-emerald-50',
             border: 'border-emerald-100',
             sub: `${d.totals.students || 0} Students • ${d.totals.teachers || 0} Faculty`,
-            badge: 'Multi-Tenant',
-            badgeColor: 'text-emerald-700 bg-emerald-50',
           },
           {
             title: 'ASSESSMENTS',
@@ -230,8 +226,6 @@ export default function SuperAdminAnalytics() {
             bg: 'bg-purple-50',
             border: 'border-purple-100',
             sub: `${d.totals.questions || 0} Question Bank Items`,
-            badge: 'Scored & Active',
-            badgeColor: 'text-purple-700 bg-purple-50',
           },
           {
             title: 'PAPERS GENERATED',
@@ -240,9 +234,7 @@ export default function SuperAdminAnalytics() {
             color: 'text-[#e05934]',
             bg: 'bg-orange-50',
             border: 'border-orange-100',
-            sub: 'AI Curriculum Blueprints & Exams',
-            badge: 'AI Powered',
-            badgeColor: 'text-orange-700 bg-orange-50',
+            sub: 'All time',
           },
         ].map((item, idx) => {
           const Icon = item.icon;
@@ -270,9 +262,6 @@ export default function SuperAdminAnalytics() {
                   <span className="text-[11px] text-neutral-500 font-medium truncate">
                     {item.sub}
                   </span>
-                  <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded-md shrink-0 border border-neutral-100 ${item.badgeColor}`}>
-                    {item.badge}
-                  </span>
                 </div>
               </div>
             </motion.div>
@@ -281,19 +270,19 @@ export default function SuperAdminAnalytics() {
       </div>
 
       {/* ── 3. Ecosystem Growth & Generation Trends Interactive Chart ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left 2 Cols: Main Usage Trends */}
-        <div className="lg:col-span-2 rounded-3xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between">
+      <div>
+        {/* The API's monthly paper series also counts unrelated audit events, so it is not charted. */}
+        <div className="rounded-3xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-4 pb-4 border-b border-neutral-100">
             <div>
               <div className="flex items-center gap-2">
                 <TrendingUp className="w-4 h-4 text-[#e05934]" />
                 <h2 className="text-base font-extrabold text-neutral-900">
-                  Ecosystem Growth & Generation Trends
+                  Last six months
                 </h2>
               </div>
               <p className="text-xs text-neutral-500 font-medium mt-0.5">
-                Monthly breakdown of AI papers, active learners, and examination volume
+                New accounts, and assignments plus student submissions, by month
               </p>
             </div>
 
@@ -307,17 +296,7 @@ export default function SuperAdminAnalytics() {
                     : 'text-neutral-500 hover:text-neutral-900'
                 }`}
               >
-                Combined View
-              </button>
-              <button
-                onClick={() => setActiveMetric('papers')}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition ${
-                  activeMetric === 'papers'
-                    ? 'bg-white text-neutral-900 shadow-xs'
-                    : 'text-neutral-500 hover:text-neutral-900'
-                }`}
-              >
-                AI Papers
+                Both
               </button>
               <button
                 onClick={() => setActiveMetric('users')}
@@ -327,7 +306,7 @@ export default function SuperAdminAnalytics() {
                     : 'text-neutral-500 hover:text-neutral-900'
                 }`}
               >
-                Users
+                New accounts
               </button>
               <button
                 onClick={() => setActiveMetric('assessments')}
@@ -337,7 +316,7 @@ export default function SuperAdminAnalytics() {
                     : 'text-neutral-500 hover:text-neutral-900'
                 }`}
               >
-                Exams
+                Assessments
               </button>
             </div>
           </div>
@@ -353,10 +332,6 @@ export default function SuperAdminAnalytics() {
                 {activeMetric === 'all' ? (
                   <AreaChart data={d.usageTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <defs>
-                      <linearGradient id="colorPapers" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="5%" stopColor="#e05934" stopOpacity={0.25} />
-                        <stop offset="95%" stopColor="#e05934" stopOpacity={0.0} />
-                      </linearGradient>
                       <linearGradient id="colorUsers" x1="0" y1="0" x2="0" y2="1">
                         <stop offset="5%" stopColor="#10b981" stopOpacity={0.25} />
                         <stop offset="95%" stopColor="#10b981" stopOpacity={0.0} />
@@ -383,25 +358,9 @@ export default function SuperAdminAnalytics() {
                       wrapperStyle={{ fontSize: '11px', paddingTop: '10px' }}
                       formatter={(val) => <span className="text-neutral-600 font-semibold">{val}</span>}
                     />
-                    <Area type="monotone" dataKey="papers" name="AI Generated Papers" stroke="#e05934" strokeWidth={2.5} fillOpacity={1} fill="url(#colorPapers)" />
-                    <Area type="monotone" dataKey="users" name="Active Users" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#colorUsers)" />
-                    <Area type="monotone" dataKey="assessments" name="Exams & Tests" stroke="#8b5cf6" strokeWidth={2.5} fillOpacity={1} fill="url(#colorAssessments)" />
+                    <Area type="monotone" dataKey="users" name="New accounts" stroke="#10b981" strokeWidth={2.5} fillOpacity={1} fill="url(#colorUsers)" />
+                    <Area type="monotone" dataKey="assessments" name="Assignments and submissions" stroke="#8b5cf6" strokeWidth={2.5} fillOpacity={1} fill="url(#colorAssessments)" />
                   </AreaChart>
-                ) : activeMetric === 'papers' ? (
-                  <BarChart data={d.usageTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                    <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
-                    <XAxis dataKey="month" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
-                    <YAxis stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} />
-                    <Tooltip
-                      contentStyle={{
-                        backgroundColor: '#ffffff',
-                        borderRadius: '12px',
-                        border: '1px solid #e2e8f0',
-                        fontSize: '12px',
-                      }}
-                    />
-                    <Bar dataKey="papers" name="AI Papers" fill="#e05934" radius={[6, 6, 0, 0]} />
-                  </BarChart>
                 ) : activeMetric === 'users' ? (
                   <BarChart data={d.usageTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#f1f5f9" vertical={false} />
@@ -415,7 +374,7 @@ export default function SuperAdminAnalytics() {
                         fontSize: '12px',
                       }}
                     />
-                    <Bar dataKey="users" name="Users" fill="#10b981" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="users" name="New accounts" fill="#10b981" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 ) : (
                   <BarChart data={d.usageTrends} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
@@ -430,7 +389,7 @@ export default function SuperAdminAnalytics() {
                         fontSize: '12px',
                       }}
                     />
-                    <Bar dataKey="assessments" name="Assessments" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
+                    <Bar dataKey="assessments" name="Assignments and submissions" fill="#8b5cf6" radius={[6, 6, 0, 0]} />
                   </BarChart>
                 )}
               </ResponsiveContainer>
@@ -438,44 +397,6 @@ export default function SuperAdminAnalytics() {
           </div>
         </div>
 
-        {/* Right 1 Col: Academic Domain & Subject Distribution */}
-        <div className="rounded-3xl border border-neutral-200/90 bg-white p-6 shadow-xs flex flex-col justify-between">
-          <div>
-            <div className="flex items-center justify-between pb-3 mb-4 border-b border-neutral-100">
-              <div>
-                <h3 className="text-base font-extrabold text-neutral-900">Subject Distribution</h3>
-                <p className="text-xs text-neutral-500 font-medium">Curriculum coverage by discipline</p>
-              </div>
-              <div className="p-2 rounded-xl bg-orange-50 text-[#e05934]">
-                <PieIcon className="w-4 h-4" />
-              </div>
-            </div>
-
-            <div className="flex flex-col gap-3.5">
-              {(d.subjectDistribution || []).map((sub) => (
-                <div key={sub.name} className="flex flex-col gap-1.5">
-                  <div className="flex items-center justify-between text-xs font-bold">
-                    <span className="text-neutral-800">{sub.name}</span>
-                    <span className="text-neutral-500 font-semibold">{sub.percentage}%</span>
-                  </div>
-                  <div className="w-full bg-neutral-100 h-2 rounded-full overflow-hidden">
-                    <div
-                      className="h-full rounded-full bg-linear-to-r from-[#e05934] to-amber-500"
-                      style={{ width: `${sub.percentage}%` }}
-                    />
-                  </div>
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="pt-4 mt-4 border-t border-neutral-100 flex items-center justify-between text-xs">
-            <span className="text-neutral-500 font-medium">Bloom's Taxonomy Compliant</span>
-            <span className="font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md border border-emerald-200">
-              100% Quality Pass
-            </span>
-          </div>
-        </div>
       </div>
 
       {/* ── 4. Top Institutional Tenants by Activity (Leaderboard Matrix) ── */}
@@ -486,11 +407,11 @@ export default function SuperAdminAnalytics() {
               <div className="flex items-center gap-2">
                 <Award className="w-4 h-4 text-amber-500" />
                 <h3 className="text-base font-extrabold text-neutral-900">
-                  Top Institutional Tenants by Activity
+                  Most active organizations
                 </h3>
               </div>
               <p className="text-xs text-neutral-500 font-medium mt-0.5">
-                Ranked by volume of active learners, curriculum generation throughput, and assessment frequency
+                Ranked by people, papers and assessments
               </p>
             </div>
 
@@ -541,7 +462,7 @@ export default function SuperAdminAnalytics() {
                       </td>
                       <td className="py-3.5 px-3">
                         <div className="font-bold text-neutral-900 text-xs">{org.name}</div>
-                        <div className="text-[11px] text-neutral-400">Activity Score: {org.activityScore}</div>
+                        <div className="text-[11px] text-neutral-400">Activity score {org.activityScore}</div>
                       </td>
                       <td className="py-3.5 px-3">
                         <span className="font-mono text-[11px] font-bold px-2 py-0.5 rounded-md bg-neutral-100 text-neutral-700">
@@ -550,7 +471,7 @@ export default function SuperAdminAnalytics() {
                       </td>
                       <td className="py-3.5 px-3">
                         <span className="font-bold text-[11px] px-2.5 py-0.5 rounded-full bg-purple-50 text-purple-700 border border-purple-200">
-                          {org.plan}
+                          {humanize(org.plan)}
                         </span>
                       </td>
                       <td className="py-3.5 px-3 font-semibold text-neutral-800">

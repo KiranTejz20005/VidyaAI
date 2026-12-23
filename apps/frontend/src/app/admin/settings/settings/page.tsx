@@ -1,241 +1,150 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import {
-  getGlobalSettings,
-  getOrganizationSettings,
-  updateGlobalSettings,
-  updateOrganizationSettings,
-} from '@/services/settings.service';
-import { 
-  Building2, 
-  Users, 
-  Mail, 
-  Shield, 
-  Loader2
-} from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { Building2, Upload } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { Button, Card, EmptyState, ErrorState, Input, LoadingState, PageHeader } from '@/design-system';
+import { api } from '@/lib/api';
+import { isValidEmail, orgQuery, serverMessage } from '@/lib/admin-accounts';
+import { useAdminAuthStore } from '@/store/admin-auth.store';
 import { useAuthStore } from '@/store/auth.store';
 import { useSystemStore } from '@/store/system.store';
 
-export default function SettingsPage() {
-  const { user } = useAuthStore();
-  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+/** The API takes the logo inline in a request of at most 1 MB. */
+const MAX_LOGO_BYTES = 500 * 1024;
+
+export default function OrganizationSettingsPage() {
+  const isSuperAdmin = useAuthStore((s) => s.user?.role === 'SUPER_ADMIN');
+  const organizationId = useAdminAuthStore((s) => s.activeOrganizationId);
+  const updateLocalSettings = useSystemStore((s) => s.updateLocalSettings);
+  const fileInput = useRef<HTMLInputElement>(null);
 
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  const [activeTab, setActiveTab] = useState('organization');
-
-  // Form State
-  const [institutionName, setInstitutionName] = useState('');
-  const [adminEmail, setAdminEmail] = useState('');
+  const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [logoUrl, setLogoUrl] = useState<string | null>(null);
 
-  const { updateLocalSettings } = useSystemStore();
-
-  const load = async () => {
+  const load = useCallback(async () => {
+    if (!organizationId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-      if (isSuperAdmin) {
-        const global = await getGlobalSettings();
-        setInstitutionName(global.platformName || '');
-        // Global settings have no contact email; show the signed-in admin's own address (read-only).
-        setAdminEmail(user?.email || '');
-      } else {
-        const org = await getOrganizationSettings();
-        setInstitutionName(org.platformName || org.name || '');
-        setLogoUrl(org.logoUrl || null);
-        setAdminEmail(org.email || user?.email || '');
-      }
-    } catch {
-      toast.error('Failed to load settings');
-    } finally { setLoading(false); }
-  };
+      const org = (await api.get(`/admin/organization/settings${orgQuery(organizationId)}`)).data.data;
+      setName(org.platformName || org.name || '');
+      setEmail(org.email || '');
+      setLogoUrl(org.logoUrl || null);
+    } catch (err) {
+      setError(serverMessage(err, 'Settings could not be loaded.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [organizationId]);
 
-  useEffect(() => { load(); }, [isSuperAdmin, user]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  const handleLogo = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    if (!/^image\/(png|jpeg|svg\+xml|webp)$/.test(file.type)) {
+      toast.error('Choose a PNG, JPG, SVG or WebP image.');
+      return;
+    }
+    if (file.size > MAX_LOGO_BYTES) {
+      toast.error('Choose an image smaller than 500 KB.');
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setLogoUrl(reader.result as string);
+    reader.onerror = () => toast.error('That image could not be read.');
+    reader.readAsDataURL(file);
+  };
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!name.trim()) return void toast.error('Enter the name of your institution.');
+    if (email.trim() && !isValidEmail(email)) return void toast.error('Enter a valid contact email.');
+    setSaving(true);
     try {
-      setSaving(true);
-      
-      if (isSuperAdmin) {
-        const payload = { platformName: institutionName };
-        await updateGlobalSettings(payload);
-        toast.success('Global settings saved successfully!');
-        updateLocalSettings(payload);
-      } else {
-        const payload = {
-          platformName: institutionName,
-          email: adminEmail || undefined,
-          logoUrl: logoUrl || undefined,
-        };
-        await updateOrganizationSettings(payload);
-        toast.success('Organization profile saved successfully!');
-        updateLocalSettings({ platformName: payload.platformName, logoUrl: payload.logoUrl });
-      }
-    } catch (err: any) { 
-      toast.error(err?.response?.data?.error || 'Failed to save settings'); 
+      // null clears a stored value; leaving a field out would keep it.
+      await api.put(`/admin/organization/settings${orgQuery(organizationId)}`, {
+        platformName: name.trim(),
+        email: email.trim() || null,
+        logoUrl,
+      });
+      if (!isSuperAdmin) updateLocalSettings({ platformName: name.trim(), logoUrl: logoUrl ?? undefined });
+      toast.success('Settings saved');
+    } catch (err) {
+      toast.error(serverMessage(err, 'Settings could not be saved.'));
+    } finally {
+      setSaving(false);
     }
-    finally { setSaving(false); }
   };
 
-  const tabs = [
-    { id: 'organization', label: 'Organization', icon: Building2 },
-    { id: 'roles', label: 'Roles & Permissions', icon: Users },
-    { id: 'notifications', label: 'Notifications', icon: Mail },
-    { id: 'security', label: 'Security & Privacy', icon: Shield },
-  ];
-
-  if (loading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <div className="flex flex-col items-center gap-2">
-          <Loader2 size={40} className="animate-spin text-[#F97316]" />
-          <span className="text-gray-500 font-medium">Loading settings...</span>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-[#F9FAFB] pb-12 flex flex-col">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900 tracking-tight">System Settings</h1>
-        <p className="text-gray-500 text-sm mt-1">Manage your institution's global configuration and workspace controls.</p>
-      </div>
+    <div className="mx-auto w-full max-w-[800px] p-4 md:p-8">
+      <PageHeader title="Organization settings" subtitle="Your institution's name, contact email and logo." />
 
-      <div className="flex flex-col md:flex-row gap-8 flex-1">
-        {/* Left Sidebar Menu */}
-        <div className="w-full md:w-64 shrink-0">
-          <div className="bg-white rounded-[24px] p-3 shadow-sm border border-gray-100 flex flex-col gap-1">
-            {tabs.map((tab) => (
-              <button
-                key={tab.id}
-                onClick={() => setActiveTab(tab.id)}
-                className={`flex items-center gap-3 px-4 py-3.5 rounded-xl text-sm font-bold transition ${
-                  activeTab === tab.id
-                    ? 'bg-gray-100/80 text-gray-900'
-                    : 'text-gray-600 hover:bg-gray-50 hover:text-gray-900'
-                }`}
-              >
-                <tab.icon size={18} className={activeTab === tab.id ? 'text-gray-900' : 'text-gray-500'} />
-                {tab.label}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Main Content */}
-        <div className="flex-1">
-          {activeTab === 'organization' && (
-            <div className="bg-white rounded-[24px] shadow-sm border border-gray-100 p-8">
-              <form onSubmit={handleSave}>
-                {/* Section Header */}
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-                  <div>
-                    <h2 className="text-lg font-bold text-gray-900 tracking-tight">Organization Profile</h2>
-                    <p className="text-sm text-gray-500 mt-1">Global branding and institutional identity settings.</p>
-                  </div>
-                  <button 
-                    type="submit" 
-                    disabled={saving}
-                    className="px-6 py-2 bg-black text-white text-sm font-bold rounded-3xl hover:bg-gray-800 transition-colors disabled:opacity-70 flex items-center gap-2"
-                  >
-                    {saving && <Loader2 size={16} className="animate-spin" />}
-                    Save Changes
-                  </button>
-                </div>
-
-                {/* Form Fields */}
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-6 mb-8">
-                  <div>
-                    <label className="block text-xs font-bold text-gray-900 mb-2">Institution Name</label>
-                    <input 
-                      type="text" 
-                      value={institutionName} 
-                      onChange={e => setInstitutionName(e.target.value)}
-                      className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:outline-none focus:border-gray-400 focus:ring-1 focus:ring-gray-400 transition-shadow text-gray-800" 
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold text-gray-900 mb-2">Administrative Email</label>
-                    <input 
-                      type="email" 
-                      value={adminEmail} 
-                      readOnly={isSuperAdmin}
-                      onChange={e => setAdminEmail(e.target.value)}
-                      className="w-full bg-white border border-gray-200 rounded-xl px-4 py-2.5 text-sm font-medium focus:outline-none focus:border-gray-400 focus:ring-1 focus:ring-gray-400 transition-shadow text-gray-800" 
-                    />
-                  </div>
-                </div>
-
-                {/* Brand Identity */}
-                <div>
-                  <h3 className="text-xs font-bold text-gray-900 mb-4">Brand Identity</h3>
-                  <div className="border-2 border-dashed border-gray-200 rounded-[20px] p-6 flex flex-col sm:flex-row items-center gap-6">
-                    {/* Logo Preview */}
-                    <div className="w-[120px] h-[120px] bg-gray-50 rounded-2xl border border-gray-100 flex items-center justify-center shrink-0 p-4">
-                      {logoUrl ? (
-                        <img src={logoUrl} alt="Logo" className="max-w-full max-h-full object-contain" />
-                      ) : (
-                        <div className="w-full h-full bg-white border border-gray-100 shadow-sm rounded-xl flex items-center justify-center flex-col relative overflow-hidden">
-                          {/* Placeholder visual resembling the mockup's book/logo */}
-                          <div className="w-full h-2 bg-gray-50 absolute top-0 left-0"></div>
-                          <div className="text-center mt-2">
-                             <div className="flex justify-center mb-1">
-                               <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="text-gray-800"><path d="M4 19.5v-15A2.5 2.5 0 0 1 6.5 2H20v20H6.5a2.5 2.5 0 0 1 0-5H20"></path></svg>
-                             </div>
-                             <div className="w-10 h-1 bg-gray-200 mx-auto mt-2 rounded"></div>
-                             <div className="w-6 h-0.5 bg-gray-200 mx-auto mt-1 rounded"></div>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                    
-                    {/* Upload Controls */}
-                    <div>
-                      <h4 className="text-sm font-bold text-gray-900 mb-1">Institutional Logo</h4>
-                      <p className="text-[13px] text-gray-500 mb-4">SVG, PNG, or JPG (max 2MB). Recommended 512×512px.</p>
-                      <div className="flex items-center gap-4">
-                        <button type="button" className="px-4 py-1.5 border border-gray-300 rounded-xl text-sm font-bold text-gray-700 hover:bg-gray-50 transition-colors">
-                          Upload New
-                        </button>
-                        <button type="button" onClick={() => setLogoUrl(null)} className="text-sm font-bold text-red-600 hover:text-red-700 transition-colors">
-                          Remove
-                        </button>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-              </form>
-            </div>
+      {loading ? (
+        <LoadingState lines={5} />
+      ) : !organizationId ? (
+        <Card>
+          <EmptyState icon={<Building2 size={24} />} title="Choose an organization" description="These settings belong to one organization. Open one first to change them." />
+          {isSuperAdmin && (
+            <p className="pb-6 text-center">
+              <Link href="/super-admin/settings" className="ds-focus rounded text-sm font-semibold underline underline-offset-4">
+                Open platform settings
+              </Link>
+            </p>
           )}
+        </Card>
+      ) : error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : (
+        <Card padding="24px">
+          <form onSubmit={handleSave} noValidate className="flex flex-col gap-5">
+            <Input label="Institution name" value={name} onChange={(e) => setName(e.target.value)} />
+            <Input label="Contact email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
 
-          {activeTab !== 'organization' && (
-            <div className="bg-white rounded-[24px] shadow-sm border border-gray-100 p-8 flex items-center justify-center min-h-[300px]">
-              <div className="text-center">
-                <div className="w-12 h-12 bg-gray-50 rounded-full flex items-center justify-center mx-auto mb-3">
-                  <Shield size={20} className="text-gray-400" />
+            <div>
+              <h2 className="text-sm font-semibold text-gray-900">Logo</h2>
+              <div className="mt-2 flex flex-wrap items-center gap-5">
+                <div className="flex h-24 w-24 shrink-0 items-center justify-center rounded-xl border border-gray-200 bg-gray-50 p-2 text-gray-400">
+                  {logoUrl ? <img src={logoUrl} alt="Current logo" className="max-h-full max-w-full object-contain" /> : <Building2 size={28} aria-label="No logo" />}
                 </div>
-                <h3 className="text-lg font-bold text-gray-900">Module Upcoming</h3>
-                <p className="text-sm text-gray-500 mt-1 max-w-sm">The {tabs.find(t => t.id === activeTab)?.label} configuration module is currently being redesigned.</p>
+                <div>
+                  <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/svg+xml,image/webp" className="hidden" tabIndex={-1} aria-hidden="true" onChange={handleLogo} />
+                  <div className="flex flex-wrap gap-3">
+                    <Button variant="outline" size="sm" icon={<Upload size={16} />} onClick={() => fileInput.current?.click()}>
+                      {logoUrl ? 'Replace logo' : 'Upload logo'}
+                    </Button>
+                    {logoUrl && (
+                      <Button variant="ghost" size="sm" onClick={() => setLogoUrl(null)}>
+                        Remove
+                      </Button>
+                    )}
+                  </div>
+                  <p className="mt-2 text-sm text-gray-500">PNG, JPG, SVG or WebP, up to 500 KB.</p>
+                </div>
               </div>
             </div>
-          )}
-        </div>
-      </div>
 
-      {/* Global Footer */}
-      <div className="mt-auto pt-16 pb-4 flex flex-col md:flex-row items-center justify-between gap-4 text-[11px] font-semibold text-gray-500">
-        <div>© 2024 Vidya AI Ecosystem. All rights reserved.</div>
-        <div className="flex items-center gap-6">
-          <a href="/privacy" className="hover:text-gray-800 transition-colors">Privacy Policy</a>
-          <a href="/terms" className="hover:text-gray-800 transition-colors">Terms of Service</a>
-          <a href="/acceptable-use" className="hover:text-gray-800 transition-colors">Security Overview</a>
-        </div>
-      </div>
+            <div>
+              <Button type="submit" variant="primary" loading={saving}>
+                Save changes
+              </Button>
+            </div>
+          </form>
+        </Card>
+      )}
     </div>
   );
 }

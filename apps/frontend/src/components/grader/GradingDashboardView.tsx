@@ -1,5 +1,7 @@
+'use client';
+
 import React, { useState, useEffect, useRef } from 'react';
-import { createPortal } from 'react-dom';
+import Link from 'next/link';
 import {
   ChevronDown,
   ChevronUp,
@@ -15,33 +17,31 @@ import {
   Edit3,
   Search,
   BookOpen,
-  Check,
-  ScanText,
-  X,
-  Copy,
 } from 'lucide-react';
-import { AssessmentData } from './graderTypes';
-import { HandwrittenSheetRenderer } from './HandwrittenSheetRenderer';
+import { Dialog } from '@/design-system';
+import type { AssessmentData, QuestionItem } from './graderTypes';
+import { HandwrittenSheetRenderer, marksLabel } from './HandwrittenSheetRenderer';
+import { MarkEditor } from './MarkEditor';
 
 interface DashboardViewProps {
   assessment: AssessmentData;
-  onUpdateAssessment?: (updated: AssessmentData) => void;
-  onOpenSummary?: () => void;
-  onReset?: () => void;
-  onBack?: () => void;
+  /** Saves one question's mark on the server and then updates `assessment`. */
+  onSaveMark: (question: QuestionItem, marks: number) => Promise<void>;
+  onBack: () => void;
 }
 
-export const DashboardView: React.FC<DashboardViewProps> = ({
-  assessment,
-  onUpdateAssessment,
-  onOpenSummary,
-  onReset,
-  onBack,
-}) => {
-  const [mounted, setMounted] = useState(false);
-  useEffect(() => {
-    setMounted(true);
-  }, []);
+export const DashboardView: React.FC<DashboardViewProps> = ({ assessment, onSaveMark, onBack }) => {
+  const [saving, setSaving] = useState(false);
+  const canEdit = !assessment.isPublished && assessment.questions.some((q) => q.criterionId);
+
+  const saveMark = async (question: QuestionItem, marks: number) => {
+    setSaving(true);
+    try {
+      await onSaveMark(question, marks);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   // Currently selected / expanded question ID
   const [selectedQuestionId, setSelectedQuestionId] = useState<string>(assessment.questions[0]?.id || 'q1');
@@ -51,10 +51,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [highlightEnabled, setHighlightEnabled] = useState<boolean>(true);
   const [filterMode, setFilterMode] = useState<'all' | 'answered' | 'partial' | 'incorrect' | 'unanswered'>('all');
   const [searchQuery, setSearchQuery] = useState<string>('');
-  const [showOcrModal, setShowOcrModal] = useState<boolean>(false);
   const [showReportModal, setShowReportModal] = useState<boolean>(false);
-  const [copiedOcr, setCopiedOcr] = useState<boolean>(false);
-
   const leftPaneRef = useRef<HTMLDivElement>(null);
   const selectedCardRef = useRef<HTMLDivElement>(null);
 
@@ -70,13 +67,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         setCurrentPage(1);
       }
     }
-  }, [assessment.id]);
+  }, [assessment.submissionId]);
 
   // Auto-scroll question list into view on the left whenever selectedQuestionId changes
   useEffect(() => {
     if (selectedQuestionId && selectedCardRef.current) {
       selectedCardRef.current.scrollIntoView({
-        behavior: 'smooth',
         block: 'nearest',
       });
     }
@@ -146,55 +142,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const handleOpenReport = () => {
     setShowReportModal(true);
-    onOpenSummary?.();
   };
 
-  // Calculate score summary
-  const totalAwarded = assessment.questions.reduce((acc, q) => acc + (q.marksAwarded || 0), 0);
-  const totalMax = assessment.questions.reduce((acc, q) => acc + (q.maxMarks || 0), 0);
-  const scorePercentage = totalMax ? Math.round((totalAwarded / totalMax) * 100) : 0;
+  const scorePercentage = assessment.totalMarks > 0 ? Math.round((assessment.score / assessment.totalMarks) * 100) : 0;
   const answeredCount = assessment.questions.filter((q) => q.status === 'answered').length;
   const partialCount = assessment.questions.filter((q) => q.status === 'partial').length;
   const incorrectCount = assessment.questions.filter((q) => q.status === 'incorrect').length;
   const unansweredCount = assessment.questions.filter((q) => q.status === 'unanswered').length;
-
-  // Handle manual teacher mark update
-  const handleUpdateMarks = (qId: string, newMarks: number) => {
-    const clamped = Math.max(0, Math.min(newMarks, 100));
-    const updatedQuestions = assessment.questions.map((q) => {
-      if (q.id === qId) {
-        return {
-          ...q,
-          marksAwarded: clamped,
-          status: clamped === 0
-            ? (q.studentAnswerText ? ('incorrect' as const) : ('unanswered' as const))
-            : clamped >= q.maxMarks
-            ? ('answered' as const)
-            : ('partial' as const),
-        };
-      }
-      return q;
-    });
-
-    onUpdateAssessment?.({
-      ...assessment,
-      questions: updatedQuestions,
-      totalMarksAwarded: updatedQuestions.reduce((acc, q) => acc + q.marksAwarded, 0),
-    });
-  };
-
-  const handleCopyOcrJson = () => {
-    if (assessment.ocrResult) {
-      navigator.clipboard.writeText(JSON.stringify(assessment.ocrResult, null, 2));
-      setCopiedOcr(true);
-      setTimeout(() => setCopiedOcr(false), 2000);
-    }
-  };
+  const unmarkedCount = assessment.questions.filter((q) => q.status === 'unmatched').length;
 
   return (
     <div
       id="assessment-dashboard-view"
-      className="flex-1 flex flex-col min-h-[calc(100vh-7rem)] h-[calc(100vh-5rem)] overflow-hidden bg-neutral-100 select-none rounded-xl border border-neutral-200 shadow-sm"
+      className="flex-1 flex flex-col xl:h-[calc(100dvh-5rem)] xl:overflow-hidden bg-neutral-100 rounded-xl border border-neutral-200 shadow-sm"
     >
       {/* Quick Summary Top Header */}
       <div className="bg-white border-b border-neutral-200/80 px-4 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3 shrink-0 shadow-2xs">
@@ -212,35 +172,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="min-w-0">
             <h2 className="text-sm sm:text-base font-extrabold text-neutral-900 tracking-tight flex items-center gap-2 truncate">
               <span className="truncate">{assessment.title}</span>
-              <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-orange-100 text-orange-700 shrink-0">
-                {assessment.grade}
-              </span>
+              {assessment.isPublished && (
+                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 shrink-0">Published</span>
+              )}
             </h2>
             <p className="text-xs text-neutral-500 truncate">
-              Student: <span className="font-semibold text-neutral-800">{assessment.studentName}</span> ({assessment.rollNumber}) • {assessment.school}
+              Student: <span className="font-semibold text-neutral-800">{assessment.studentName}</span> {assessment.subject ? ` • ${assessment.subject}` : ''}
             </p>
           </div>
         </div>
 
         {/* Score & Action pills */}
         <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
-          {/* OCR Question Paper Inspector Button */}
-          <button
-            id="btn-open-ocr-inspector"
-            onClick={() => setShowOcrModal(true)}
-            className="px-3 py-1.5 bg-orange-50 hover:bg-orange-100 text-orange-800 border border-orange-200 rounded-xl text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer shrink-0 whitespace-nowrap"
-            title="Inspect Optical Character Recognition (OCR) details and question hierarchy"
-          >
-            <ScanText className="w-3.5 h-3.5 text-orange-600 shrink-0" />
-            <span className="hidden sm:inline">OCR Paper Details</span>
-            <span className="sm:hidden">OCR</span>
-            {assessment.ocrResult && (
-              <span className="px-1.5 py-0.2 bg-orange-200/80 text-orange-900 rounded text-[11px] font-mono shrink-0">
-                {assessment.ocrResult.extractedQuestions.length} Qs
-              </span>
-            )}
-          </button>
-
           <button
             id="btn-view-score-summary"
             type="button"
@@ -249,8 +192,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             title="View score breakdown"
           >
             <span className="hidden sm:inline">Score:</span>
-            <span className="text-emerald-600 font-extrabold text-sm">{totalAwarded}/{totalMax}</span>
-            <span className="text-neutral-400 text-[11px]">({scorePercentage}%)</span>
+            <span className="text-emerald-600 font-extrabold text-sm">{assessment.score}/{assessment.totalMarks}</span>
+            <span className="text-neutral-600 text-xs">({scorePercentage}%)</span>
           </button>
 
           <button
@@ -267,21 +210,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Main Split Body */}
-      <div className="flex-1 flex flex-col xl:flex-row overflow-hidden min-h-0">
+      <div className="flex-1 flex flex-col xl:flex-row xl:overflow-hidden min-h-0">
         {/* ================= LEFT COLUMN: EXTRACTED QUESTIONS ================= */}
         <div
           id="left-questions-pane"
           ref={leftPaneRef}
-          className="w-full xl:w-[46%] bg-white xl:border-r border-b xl:border-b-0 border-neutral-200/90 flex flex-col overflow-hidden h-[52%] xl:h-full shrink-0 min-w-[340px]"
+          className="w-full xl:w-[46%] bg-white xl:border-r border-b xl:border-b-0 border-neutral-200/90 flex flex-col xl:overflow-hidden xl:h-full shrink-0 min-w-0"
         >
           {/* Header Bar matching Figma */}
           <div className="px-5 py-3 border-b border-neutral-100 flex items-center justify-between shrink-0 bg-white">
             <div>
               <h3 className="text-sm font-extrabold text-neutral-900 tracking-tight">
-                Extracted Questions (from question paper)
+                Questions and marks
               </h3>
               <p className="text-[11px] text-neutral-500">
-                Click any question to highlight student answer on sheet
+                Select a question to see its answer on the sheet
               </p>
             </div>
 
@@ -374,11 +317,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Vertically Scrollable Questions List */}
           <div
             id="questions-scroll-list"
-            className="flex-1 overflow-y-auto p-4 space-y-3"
+            className="flex-1 xl:overflow-y-auto p-4 space-y-3"
           >
+            {!canEdit && (
+              <p className="rounded-xl border border-sky-200 bg-sky-50 p-3 text-sm text-sky-900">
+                {assessment.isPublished ? (
+                  'This result is published, so its marks can no longer be changed.'
+                ) : (
+                  <>
+                    {assessment.usesRubric
+                      ? 'This work was graded with a rubric, so marks are changed per criterion.'
+                      : 'The grader stored no separate mark per question.'}{' '}
+                    <Link href={`/grader/${assessment.submissionId}`} className="font-bold underline">
+                      Open the full review
+                    </Link>
+                  </>
+                )}
+              </p>
+            )}
             {filteredQuestions.length === 0 ? (
-              <div className="text-center py-12 text-neutral-400 text-xs">
-                No questions found matching your filter.
+              <div className="text-center py-12 text-neutral-600 text-sm">
+                {assessment.questions.length === 0
+                  ? 'The grader returned no per-question breakdown for this submission.'
+                  : 'No questions match your filter.'}
               </div>
             ) : (
               filteredQuestions.map((q) => {
@@ -404,30 +365,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     <div className="p-4 flex items-start gap-3.5">
                       {/* Left: Question Number Circle / Sub-part Pill */}
                       <div className="shrink-0 pt-0.5">
-                        {q.subPart ? (
-                          /* Sub-part split pill (e.g. 11 a.) */
-                          <div
-                            className={`flex flex-col items-center justify-center rounded-xl px-2 py-1 text-xs font-bold ${
-                              isSelected
-                                ? 'bg-orange-500 text-white shadow-xs'
-                                : 'bg-neutral-800 text-white'
-                            }`}
-                          >
-                            <span className="text-[11px] leading-tight opacity-90">{q.mainNumber}</span>
-                            <span className="text-xs leading-tight font-extrabold">{q.subPart}.</span>
-                          </div>
-                        ) : (
-                          /* Standard single circle number */
-                          <div
-                            className={`w-8 h-8 rounded-full flex items-center justify-center text-xs font-extrabold shadow-2xs transition-colors ${
-                              isSelected
-                                ? 'bg-orange-500 text-white ring-2 ring-orange-400/40'
-                                : 'bg-neutral-800 text-white'
-                            }`}
-                          >
-                            {q.number}
-                          </div>
-                        )}
+                        <div
+                          className={`min-w-8 h-8 px-1.5 rounded-full flex items-center justify-center text-xs font-extrabold ${
+                            isSelected ? 'bg-orange-700 text-white' : 'bg-neutral-800 text-white'
+                          }`}
+                        >
+                          {q.number}
+                        </div>
                       </div>
 
                       {/* Middle: Question text & metadata tags */}
@@ -449,13 +393,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                           )}
 
-                          {/* Out of order tag */}
-                          {q.isOutOfOrder && (
-                            <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2 py-0.5 rounded bg-amber-100 text-amber-800">
-                              Attempted Out of Order
-                            </span>
-                          )}
-
                           {/* Section tag */}
                           {q.section && (
                             <span className="text-[11px] text-neutral-500 bg-neutral-100 px-1.5 py-0.5 rounded">
@@ -474,16 +411,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                               ? 'bg-rose-50 text-rose-700 border border-rose-200'
                               : q.status === 'unanswered'
                               ? 'bg-neutral-100 text-neutral-600 border border-neutral-300'
-                              : q.marksAwarded === q.maxMarks
+                              : q.status === 'unmatched'
+                              ? 'bg-sky-50 text-sky-800 border border-sky-200'
+                              : q.status === 'answered'
                               ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
                               : 'bg-amber-50 text-amber-700 border border-amber-200'
                           }`}
                         >
-                          {q.marksAwarded !== undefined ? `${q.marksAwarded}/${q.maxMarks}` : `${q.maxMarks} Marks`}
+                          {marksLabel(q)}
                         </div>
 
                         {/* Chevron */}
                         <button
+                          type="button"
+                          aria-expanded={isExpanded}
+                          aria-label={`Details of question ${q.number}`}
                           onClick={(e) => handleToggleExpand(q.id, e)}
                           className="p-1 text-neutral-400 hover:text-neutral-700 rounded transition-colors"
                         >
@@ -592,22 +534,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </div>
                           )}
 
-                          {/* Key concepts */}
-                          {q.keyConcepts && q.keyConcepts.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 mt-1 pt-2 border-t border-neutral-100">
-                              <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
-                                Key Terms:
-                              </span>
-                              {q.keyConcepts.map((kc, idx) => (
-                                <span
-                                  key={idx}
-                                  className="px-2 py-0.5 bg-neutral-100 text-neutral-700 rounded-md text-[11px] font-medium"
-                                >
-                                  {kc}
-                                </span>
-                              ))}
-                            </div>
-                          )}
                         </div>
 
                         {/* Suggested Master Solution */}
@@ -623,56 +549,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </div>
                         )}
 
-                        {/* Criteria Breakdown if available */}
-                        {q.criteriaBreakdown && q.criteriaBreakdown.length > 0 && (
-                          <div className="p-3 bg-white border border-neutral-200/70 rounded-xl shadow-2xs">
-                            <span className="text-[11px] font-bold text-neutral-700 block mb-1.5">
-                              Grading Criteria:
+                        {q.criterionId && q.maxMarks !== null && !assessment.isPublished && (
+                          <div
+                            className="flex flex-wrap items-center justify-between gap-2 bg-white px-3 py-2 rounded-xl border border-neutral-200/80 text-xs"
+                            onClick={(e) => e.stopPropagation()}
+                          >
+                            <span className="font-medium text-neutral-700 flex items-center gap-1.5">
+                              <Edit3 className="w-3.5 h-3.5 text-neutral-500 shrink-0" aria-hidden />
+                              Change mark
                             </span>
-                            <div className="space-y-1">
-                              {q.criteriaBreakdown.map((cb, cIdx) => (
-                                <div
-                                  key={cIdx}
-                                  className="flex items-center justify-between text-xs text-neutral-600"
-                                >
-                                  <span>{cb.criterion}</span>
-                                  <span className="font-semibold text-neutral-800">
-                                    {cb.marks}/{cb.maxMarks}
-                                  </span>
-                                </div>
-                              ))}
-                            </div>
+                            <MarkEditor
+                              questionNumber={q.number}
+                              value={q.marksAwarded ?? 0}
+                              max={q.maxMarks}
+                              disabled={saving}
+                              onSave={(marks) => void saveMark(q, marks)}
+                            />
                           </div>
                         )}
-
-                        {/* Teacher Manual Score Adjuster */}
-                        <div className="flex items-center justify-between bg-white px-3 py-2 rounded-xl border border-neutral-200/80 text-xs shrink-0">
-                          <span className="font-medium text-neutral-700 flex items-center gap-1.5 shrink-0">
-                            <Edit3 className="w-3.5 h-3.5 text-neutral-500 shrink-0" />
-                            <span>Teacher Score Override:</span>
-                          </span>
-
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              onClick={() => handleUpdateMarks(q.id, (q.marksAwarded || 0) - 1)}
-                              disabled={(q.marksAwarded || 0) <= 0}
-                              className="w-7 h-7 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-bold flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 transition-colors"
-                            >
-                              -
-                            </button>
-                            <span className="font-bold text-sm text-neutral-900 w-7 text-center font-mono shrink-0">
-                              {q.marksAwarded}
-                            </span>
-                            <button
-                              onClick={() => handleUpdateMarks(q.id, (q.marksAwarded || 0) + 1)}
-                              disabled={(q.marksAwarded || 0) >= q.maxMarks}
-                              className="w-7 h-7 rounded-lg bg-neutral-100 hover:bg-neutral-200 text-neutral-700 font-bold flex items-center justify-center disabled:opacity-30 cursor-pointer shrink-0 transition-colors"
-                            >
-                              +
-                            </button>
-                            <span className="text-neutral-400 font-medium ml-1 shrink-0">/ {q.maxMarks}</span>
-                          </div>
-                        </div>
                       </div>
                     )}
                   </div>
@@ -685,19 +579,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {/* ================= RIGHT COLUMN: ANSWER SHEET VIEWER ================= */}
         <div
           id="right-sheet-pane"
-          className="flex-1 bg-neutral-200/70 flex flex-col overflow-hidden h-full relative"
+          className="flex-1 min-w-0 bg-neutral-200/70 flex flex-col xl:overflow-hidden xl:h-full relative"
         >
           {/* Answer Sheet Top Toolbar */}
-          <div className="h-14 px-4 sm:px-6 bg-white border-b border-neutral-200/80 flex items-center justify-between shrink-0 shadow-2xs">
+          <div className="min-h-14 px-4 sm:px-6 py-2 bg-white border-b border-neutral-200/80 flex flex-wrap items-center justify-between gap-2 shrink-0 shadow-2xs">
             {/* Title */}
             <div className="flex items-center gap-2 min-w-0">
               <FileText className="w-4 h-4 text-orange-600 shrink-0" />
               <h3 className="text-xs sm:text-sm font-extrabold text-neutral-900 truncate">
                 Answer Sheet
               </h3>
-              <span className="text-xs text-neutral-500 hidden md:inline truncate">
-                ({assessment.answerSheetFile.name})
-              </span>
             </div>
 
             {/* Middle: Page Controls */}
@@ -706,21 +597,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 id="btn-page-prev"
                 onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
                 disabled={currentPage <= 1}
-                title="Previous Page"
+                aria-label="Previous page"
                 className="w-7 h-7 rounded-lg flex items-center justify-center text-neutral-700 hover:bg-white disabled:opacity-30 transition-colors cursor-pointer shrink-0"
               >
                 <ChevronLeft className="w-4 h-4" />
               </button>
 
               <span className="text-xs font-bold text-neutral-800 px-1 sm:px-2 shrink-0 whitespace-nowrap">
-                Page {currentPage} of {assessment.pages.length}
+                Page {currentPage} of {Math.max(assessment.pages.length, 1)}
               </span>
 
               <button
                 id="btn-page-next"
                 onClick={() => setCurrentPage((p) => Math.min(assessment.pages.length, p + 1))}
                 disabled={currentPage >= assessment.pages.length}
-                title="Next Page"
+                aria-label="Next page"
                 className="w-7 h-7 rounded-lg flex items-center justify-center text-neutral-700 hover:bg-white disabled:opacity-30 transition-colors cursor-pointer shrink-0"
               >
                 <ChevronRight className="w-4 h-4" />
@@ -738,7 +629,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
                     : 'bg-neutral-100 text-neutral-600 border border-neutral-200'
                 }`}
-                title="Toggle Answer Region Highlights"
+                aria-pressed={highlightEnabled}
+                aria-label="Show answer highlights"
               >
                 <Layers className="w-3.5 h-3.5 shrink-0" />
                 <span className="hidden sm:inline">Highlights</span>
@@ -750,7 +642,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   id="btn-zoom-out"
                   onClick={() => setZoomLevel((z) => Math.max(60, z - 15))}
                   className="p-1 text-neutral-600 hover:text-neutral-900 rounded hover:bg-white transition-colors cursor-pointer shrink-0"
-                  title="Zoom Out"
+                  aria-label="Zoom out"
                 >
                   <ZoomOut className="w-3.5 h-3.5" />
                 </button>
@@ -761,7 +653,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   id="btn-zoom-in"
                   onClick={() => setZoomLevel((z) => Math.min(160, z + 15))}
                   className="p-1 text-neutral-600 hover:text-neutral-900 rounded hover:bg-white transition-colors cursor-pointer shrink-0"
-                  title="Zoom In"
+                  aria-label="Zoom in"
                 >
                   <ZoomIn className="w-3.5 h-3.5" />
                 </button>
@@ -772,7 +664,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           {/* Document Canvas Scrollport */}
           <div
             id="sheet-canvas-scrollport"
-            className="flex-1 overflow-auto p-6 flex justify-center items-start"
+            className="flex-1 overflow-auto p-3 sm:p-6 flex justify-center items-start"
           >
             <HandwrittenSheetRenderer
               assessment={assessment}
@@ -787,185 +679,46 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* ================= GRADING REPORT MODAL ================= */}
-      {showReportModal && mounted && createPortal(
-        <div
-          className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="grading-report-title"
-          onMouseDown={(event) => {
-            if (event.target === event.currentTarget) setShowReportModal(false);
-          }}
-        >
-          <div className="bg-white rounded-2xl w-full max-w-2xl max-h-[90vh] flex flex-col shadow-2xl border border-neutral-200 overflow-hidden">
-            <div className="px-5 sm:px-6 py-4 border-b border-neutral-200 flex items-center justify-between bg-neutral-50">
-              <div>
-                <h3 id="grading-report-title" className="text-base font-extrabold text-neutral-900">Grading Report</h3>
-                <p className="text-xs text-neutral-500 mt-0.5">{assessment.studentName} · {assessment.title}</p>
-              </div>
-              <button type="button" onClick={() => setShowReportModal(false)} className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg hover:bg-neutral-100 transition-colors" aria-label="Close grading report">
-                <X className="w-5 h-5" />
-              </button>
+      <Dialog open={showReportModal} onClose={() => setShowReportModal(false)} title="Grading report" size="lg">
+        <p className="mb-4 text-sm text-neutral-600">
+          {assessment.studentName} · {assessment.title}
+        </p>
+        <dl className="mb-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
+          {[
+            ['Score', `${assessment.score}/${assessment.totalMarks} (${scorePercentage}%)`],
+            ['Full marks', answeredCount],
+            ['Left blank', unansweredCount],
+            ['No mark returned', unmarkedCount],
+          ].map(([label, value]) => (
+            <div key={label} className="rounded-xl border border-neutral-200 p-3">
+              <dt className="text-xs font-semibold text-neutral-600">{label}</dt>
+              <dd className="mt-1 text-lg font-bold tabular-nums text-neutral-900">{value}</dd>
             </div>
-
-            <div className="p-5 sm:p-6 overflow-y-auto space-y-5">
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-emerald-700">Final score</p>
-                  <p className="text-2xl font-extrabold text-emerald-800 mt-1">{totalAwarded}/{totalMax}</p>
-                  <p className="text-xs text-emerald-700 mt-1">{scorePercentage}% achieved</p>
-                </div>
-                <div className="rounded-xl bg-blue-50 border border-blue-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-blue-700">Attempted</p>
-                  <p className="text-2xl font-extrabold text-blue-800 mt-1">{answeredCount}</p>
-                  <p className="text-xs text-blue-700 mt-1">of {assessment.questions.length} questions</p>
-                </div>
-                <div className="rounded-xl bg-rose-50 border border-rose-200 p-4">
-                  <p className="text-[11px] font-bold uppercase tracking-wide text-rose-700">Unanswered</p>
-                  <p className="text-2xl font-extrabold text-rose-800 mt-1">{unansweredCount}</p>
-                  <p className="text-xs text-rose-700 mt-1">needs attention</p>
-                </div>
-              </div>
-
-              <div className="border border-neutral-200 rounded-xl overflow-hidden">
-                <div className="px-4 py-3 bg-neutral-50 border-b border-neutral-200 text-xs font-bold text-neutral-700">Question-by-question scoring</div>
-                <div className="divide-y divide-neutral-100">
-                  {assessment.questions.map((question) => (
-                    <button
-                      key={question.id}
-                      type="button"
-                      onClick={() => {
-                        setShowReportModal(false);
-                        handleSelectQuestion(question.id);
-                      }}
-                      className="w-full px-4 py-3 text-left flex items-start gap-3 hover:bg-neutral-50 transition-colors"
-                    >
-                      <span className="w-7 h-7 rounded-full bg-neutral-800 text-white text-xs font-bold flex items-center justify-center shrink-0">{question.number}</span>
-                      <span className="flex-1 min-w-0">
-                        <span className="block text-xs font-medium text-neutral-700 truncate">{question.text}</span>
-                        <span className="block text-[11px] text-neutral-500 mt-1 line-clamp-2">{question.aiFeedback}</span>
-                      </span>
-                      <span className="text-xs font-extrabold text-neutral-900 shrink-0">{question.marksAwarded}/{question.maxMarks}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
-
-      {/* ================= OCR QUESTION PAPER INSPECTION MODAL ================= */}
-      {showOcrModal && mounted && createPortal(
-        <div className="fixed inset-0 z-[9999] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-neutral-200 overflow-hidden animate-fadeIn">
-            {/* Modal Header */}
-            <div className="px-6 py-4 border-b border-neutral-200 flex items-center justify-between bg-neutral-50/80">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-orange-100 text-orange-700 flex items-center justify-center">
-                  <ScanText className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="text-base font-extrabold text-neutral-900 flex items-center gap-2">
-                    <span>Question Paper OCR & Structural Analysis</span>
-                    <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-bold">
-                      {assessment.ocrResult?.confidenceScore || 99.4}% Confidence
-                    </span>
-                  </h3>
-                  <p className="text-xs text-neutral-500">
-                    Engine: {assessment.ocrResult?.ocrEngine || 'Vision OCR + Layout Analyzer'} • Sub-parts parsed separately
-                  </p>
-                </div>
-              </div>
-
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={handleCopyOcrJson}
-                  className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:bg-neutral-100 text-xs font-semibold text-neutral-700 flex items-center gap-1.5 transition-colors cursor-pointer"
-                  title="Copy Structured OCR JSON"
-                >
-                  {copiedOcr ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
-                  <span>{copiedOcr ? 'Copied!' : 'Copy JSON'}</span>
-                </button>
-                <button
-                  onClick={() => setShowOcrModal(false)}
-                  className="p-1.5 text-neutral-400 hover:text-neutral-700 rounded-lg hover:bg-neutral-100 transition-colors cursor-pointer"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Modal Content with Tabs or Sections */}
-            <div className="flex-1 overflow-y-auto p-6 space-y-6">
-              {/* Structured Extracted Questions List */}
-              <div>
-                <div className="flex items-center justify-between mb-3">
-                  <h4 className="text-xs font-bold text-neutral-500 uppercase tracking-wider">
-                    Identified Questions with Original Numbering & Sub-Parts ({assessment.ocrResult?.extractedQuestions.length || assessment.questions.length})
-                  </h4>
-                  <span className="text-xs text-neutral-400">
-                    Sub-parts (e.g. 11 (a), 11 (b)) treated as distinct entries
-                  </span>
-                </div>
-
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                  {(assessment.ocrResult?.extractedQuestions || []).map((ocrQ) => (
-                    <div
-                      key={ocrQ.id}
-                      className="p-3.5 bg-neutral-50/70 border border-neutral-200 rounded-xl flex flex-col justify-between gap-2 hover:border-neutral-300 transition-colors"
-                    >
-                      <div className="flex items-start gap-2.5">
-                        <span className="px-2 py-0.5 bg-neutral-800 text-white rounded-md text-xs font-extrabold shrink-0 font-mono">
-                          {ocrQ.number}
-                        </span>
-                        <p className="text-xs text-neutral-800 font-medium leading-relaxed">
-                          {ocrQ.text}
-                        </p>
-                      </div>
-
-                      <div className="flex items-center justify-between pt-2 border-t border-neutral-200/60 text-[11px]">
-                        <span className="text-neutral-500 font-semibold">{ocrQ.section || 'General'}</span>
-                        <div className="flex items-center gap-2">
-                          <span className="px-2 py-0.5 rounded bg-orange-100 text-orange-800 font-bold">
-                            {ocrQ.maxMarks} Marks
-                          </span>
-                          <span className="text-emerald-700 font-mono font-bold">
-                            {ocrQ.confidence || 99.5}%
-                          </span>
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Verbatim Raw OCR Text Stream */}
-              <div>
-                <h4 className="text-xs font-bold text-neutral-500 uppercase tracking-wider mb-2">
-                  Verbatim Question Paper OCR Raw Text Stream
-                </h4>
-                <pre className="p-4 bg-neutral-900 text-neutral-100 rounded-xl text-xs font-mono whitespace-pre-wrap leading-relaxed overflow-x-auto border border-neutral-800">
-                  {assessment.ocrResult?.rawOcrText || 'No raw OCR text available.'}
-                </pre>
-              </div>
-            </div>
-
-            {/* Modal Footer */}
-            <div className="px-6 py-3 border-t border-neutral-200 bg-neutral-50 flex items-center justify-end">
+          ))}
+        </dl>
+        {assessment.generalFeedback && <p className="mb-5 text-sm leading-relaxed text-neutral-800">{assessment.generalFeedback}</p>}
+        <ul className="divide-y divide-neutral-200 rounded-xl border border-neutral-200">
+          {assessment.questions.map((question) => (
+            <li key={question.id}>
               <button
-                onClick={() => setShowOcrModal(false)}
-                className="px-4 py-2 bg-neutral-900 text-white text-xs font-semibold rounded-xl hover:bg-neutral-800 transition-colors cursor-pointer"
+                type="button"
+                onClick={() => {
+                  setShowReportModal(false);
+                  handleSelectQuestion(question.id);
+                }}
+                className="flex w-full items-start gap-3 px-4 py-3 text-left hover:bg-neutral-50"
               >
-                Close Inspector
+                <span className="min-w-6 text-sm font-bold text-neutral-900">{question.number}</span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-sm font-medium text-neutral-800">{question.text}</span>
+                  <span className="mt-1 block text-xs text-neutral-600">{question.aiFeedback}</span>
+                </span>
+                <span className="shrink-0 text-sm font-bold tabular-nums text-neutral-900">{marksLabel(question)}</span>
               </button>
-            </div>
-          </div>
-        </div>,
-        document.body
-      )}
+            </li>
+          ))}
+        </ul>
+      </Dialog>
     </div>
   );
 };

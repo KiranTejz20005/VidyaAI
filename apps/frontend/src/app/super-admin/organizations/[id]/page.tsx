@@ -10,7 +10,10 @@ import {
 import Link from 'next/link';
 import toast from 'react-hot-toast';
 import { useConfirm } from '@/design-system/ConfirmDialog';
-import { Button, Dialog, EmptyState, Input, LoadingState } from '@/design-system';
+import { Button, Dialog, EmptyState, ErrorState, Input, LoadingState } from '@/design-system';
+import { CredentialsDialog, type CredentialsReport } from '@/components/admin/CredentialsDialog';
+import { readCredential, serverMessage } from '@/lib/admin-accounts';
+import { formatCount } from '@/lib/admin-format';
 
 interface OrgDetail {
   id: string;
@@ -36,11 +39,10 @@ interface OrgUser {
   status: string;
 }
 
-interface OrgStats {
-  facultyCount: number;
-  studentCount: number;
-  classCount: number;
-  assessmentCount: number;
+interface OrgSubscription {
+  plan: string;
+  status: string;
+  expiresAt?: string | null;
 }
 
 type Tab = 'overview' | 'users' | 'departments' | 'classes' | 'subscriptions';
@@ -52,8 +54,12 @@ export default function OrganizationDetail() {
   const id = params.id as string;
 
   const [org, setOrg] = useState<OrgDetail | null>(null);
-  const [stats, setStats] = useState<OrgStats | null>(null);
-  const [users, setUsers] = useState<OrgUser[]>([]);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // null while loading, or when the request failed; never shown as zero.
+  const [users, setUsers] = useState<OrgUser[] | null>(null);
+  const [counts, setCounts] = useState<OrgDetail['_count'] | null>(null);
+  // undefined: could not be loaded. null: the organization has no subscription record.
+  const [subscription, setSubscription] = useState<OrgSubscription | null | undefined>(undefined);
   const [activeTab, setActiveTab] = useState<Tab>('overview');
   const [departments, setDepartments] = useState<Array<{ id: string; name: string; code: string | null; status: string; userCount: number; courseCount: number }> | null>(null);
   const [classes, setClasses] = useState<Array<{ id: string; name: string; sectionCount: number; createdAt: string }> | null>(null);
@@ -70,28 +76,38 @@ export default function OrganizationDetail() {
   // Assign admin modal
   const [showAssign, setShowAssign] = useState(false);
   const [assignEmail, setAssignEmail] = useState('');
+  const [assigning, setAssigning] = useState(false);
+  // New temporary passwords, held only while the one-time dialog is open.
+  const [credentials, setCredentials] = useState<CredentialsReport | null>(null);
 
   const loadOrg = async () => {
-    try {
-      setLoading(true);
-      const [orgRes, statsRes, usersRes] = await Promise.all([
-        api.get(`/super-admin/organizations/${id}`),
-        api.get(`/super-admin/organizations/${id}/stats`),
-        api.get(`/super-admin/organizations/${id}/users`),
-      ]);
-      if (orgRes.data?.success) {
-        const o = orgRes.data.data;
-        setOrg(o);
+    setLoading(true);
+    setLoadError(null);
+    const [orgRes, usersRes, listRes, subRes] = await Promise.allSettled([
+      api.get(`/super-admin/organizations/${id}`),
+      api.get(`/super-admin/organizations/${id}/users`),
+      api.get('/super-admin/organizations'),
+      api.get(`/super-admin/organizations/${id}/subscription`),
+    ]);
+    if (orgRes.status === 'fulfilled') {
+      const o = orgRes.value.data?.data ?? null;
+      setOrg(o);
+      if (o) {
         setEditName(o.name); setEditCode(o.code);
         setEditEmail(o.email || ''); setEditPhone(o.phone || ''); setEditAddress(o.address || '');
       }
-      if (statsRes.data?.success) setStats(statsRes.data.data);
-      if (usersRes.data?.success) setUsers(usersRes.data.data);
-    } catch { toast.error('Failed to load organization'); }
-    finally { setLoading(false); }
+    } else if (orgRes.reason?.response?.status !== 404) {
+      setLoadError(serverMessage(orgRes.reason, 'Failed to load the organization.'));
+    }
+    setUsers(usersRes.status === 'fulfilled' ? usersRes.value.data?.data ?? [] : null);
+    // Only the list endpoint returns class and assessment counts.
+    const rows: OrgDetail[] = listRes.status === 'fulfilled' ? listRes.value.data?.data ?? [] : [];
+    setCounts(rows.find((row) => row.id === id)?._count ?? null);
+    if (subRes.status === 'fulfilled') setSubscription(subRes.value.data?.data ?? null);
+    else setSubscription(subRes.reason?.response?.status === 404 ? null : undefined);
+    setLoading(false);
   };
 
-   
   useEffect(() => { if (id) loadOrg(); }, [id]);
 
   useEffect(() => {
@@ -138,19 +154,33 @@ export default function OrganizationDetail() {
 
   const handleAssignAdmin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!assignEmail) { toast.error('Enter an email'); return; }
+    if (!assignEmail.trim()) { toast.error('Enter an email'); return; }
+    setAssigning(true);
     try {
-      const res = await api.post(`/super-admin/organizations/${id}/assign-admin`, { email: assignEmail });
-      if (res.data?.success) { toast.success('Admin assigned'); setShowAssign(false); setAssignEmail(''); loadOrg(); }
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'Failed to assign admin'); }
+      const res = await api.post(`/super-admin/organizations/${id}/assign-admin`, { email: assignEmail.trim() });
+      const credential = readCredential(res.data, { name: `${org?.name ?? 'Organization'} admin`, email: assignEmail });
+      if (credential) setCredentials({ title: 'Admin account created', accounts: [credential] });
+      else toast.success('Admin assigned');
+      setShowAssign(false);
+      setAssignEmail('');
+      void loadOrg();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The admin could not be assigned.'));
+    } finally {
+      setAssigning(false);
+    }
   };
 
   const handleChangePlan = async (plan: string) => {
     if (!(await askConfirm({ message: `Change plan to ${plan}?`, danger: false }))) return;
     try {
-      const res = await api.put(`/super-admin/organizations/${id}/plan`, { plan });
-      if (res.data?.success) { toast.success(`Plan changed to ${plan}`); loadOrg(); }
-    } catch (err) { toast.error(err instanceof Error ? err.message : 'Plan change failed'); }
+      const res = await api.put(`/super-admin/organizations/${id}/subscription`, { plan });
+      setSubscription(res.data?.data ?? null);
+      toast.success(`Plan changed to ${plan}`);
+      void loadOrg();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The plan could not be changed.'));
+    }
   };
 
   if (loading) {
@@ -159,6 +189,10 @@ export default function OrganizationDetail() {
         <LoadingState lines={6} />
       </div>
     );
+  }
+
+  if (loadError && !org) {
+    return <ErrorState message={loadError} onRetry={() => void loadOrg()} />;
   }
 
   if (!org) {
@@ -180,6 +214,10 @@ export default function OrganizationDetail() {
     { key: 'classes', label: 'Classes' },
     { key: 'subscriptions', label: 'Subscriptions' },
   ];
+
+  // The subscription record is what the billing pages read, so it decides the plan shown here.
+  const plan = subscription === undefined ? null : subscription?.plan ?? org.subscriptionPlan ?? 'FREE';
+  const countRole = (role: string) => (users === null ? null : users.filter((u) => u.role === role).length);
 
   const planColorMap: Record<string, string> = {
     FREE: 'bg-gray-100 text-gray-700', STARTER: 'bg-blue-50 text-blue-700',
@@ -206,14 +244,14 @@ export default function OrganizationDetail() {
               <Building2 size={28} />
             </div>
             <div>
-              <h2 className="text-xl font-bold text-gray-900">{org.name}</h2>
+              <h1 className="text-xl font-bold text-gray-900">{org.name}</h1>
               <div className="flex items-center gap-3 mt-1 text-xs text-gray-500">
                 <span className="font-semibold">Code: {org.code}</span>
                 <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${org.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>
                   {org.status}
                 </span>
-                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${planColorMap[org.subscriptionPlan] || 'bg-gray-100 text-gray-700'}`}>
-                  {org.subscriptionPlan}
+                <span className={`px-2 py-0.5 rounded-full text-[10px] font-extrabold ${planColorMap[plan ?? ''] || 'bg-gray-100 text-gray-700'}`}>
+                  {plan ?? 'Plan unknown'}
                 </span>
               </div>
             </div>
@@ -247,16 +285,16 @@ export default function OrganizationDetail() {
       {activeTab === 'overview' && (
         <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
           {[
-            { label: 'Faculty', value: stats?.facultyCount || 0, icon: <GraduationCap size={20} />, color: 'bg-blue-50 text-blue-600' },
-            { label: 'Students', value: stats?.studentCount || 0, icon: <Users size={20} />, color: 'bg-emerald-50 text-emerald-600' },
-            { label: 'Classes', value: stats?.classCount || 0, icon: <BookOpen size={20} />, color: 'bg-purple-50 text-purple-600' },
-            { label: 'Assessments', value: stats?.assessmentCount || 0, icon: <FileText size={20} />, color: 'bg-orange-50 text-orange-600' },
+            { label: 'Faculty', value: countRole('TEACHER'), icon: <GraduationCap size={20} />, color: 'bg-blue-50 text-blue-600' },
+            { label: 'Students', value: countRole('STUDENT'), icon: <Users size={20} />, color: 'bg-emerald-50 text-emerald-600' },
+            { label: 'Classes', value: counts?.classrooms, icon: <BookOpen size={20} />, color: 'bg-purple-50 text-purple-600' },
+            { label: 'Assessments', value: counts?.assignments, icon: <FileText size={20} />, color: 'bg-orange-50 text-orange-600' },
           ].map(s => (
             <div key={s.label} className="bg-white p-5 rounded-2xl border border-gray-100 shadow-sm">
               <div className="flex items-center justify-between">
                 <div>
                   <span className="text-gray-400 text-xs font-semibold uppercase tracking-wider">{s.label}</span>
-                  <h3 className="text-2xl font-bold text-gray-900 mt-1">{s.value}</h3>
+                  <h3 className="text-2xl font-bold text-gray-900 mt-1">{formatCount(s.value)}</h3>
                 </div>
                 <div className={`w-12 h-12 rounded-xl flex items-center justify-center ${s.color}`}>{s.icon}</div>
               </div>
@@ -278,7 +316,7 @@ export default function OrganizationDetail() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-50">
-                {users.map(u => (
+                {(users ?? []).map(u => (
                   <tr key={u.id} className="hover:bg-gray-50/50">
                     <td className="py-3 font-semibold text-gray-800">{u.firstName} {u.lastName}</td>
                     <td className="py-3 text-gray-500">{u.email}</td>
@@ -288,7 +326,8 @@ export default function OrganizationDetail() {
                     </td>
                   </tr>
                 ))}
-                {users.length === 0 && <tr><td colSpan={4}><EmptyState icon={<Users size={28} />} title="No users found" description="This organization has no users yet." /></td></tr>}
+                {users === null && <tr><td colSpan={4}><ErrorState message="The user list could not be loaded." onRetry={() => void loadOrg()} /></td></tr>}
+                {users?.length === 0 && <tr><td colSpan={4}><EmptyState icon={<Users size={28} />} title="No users found" description="This organization has no users yet." /></td></tr>}
               </tbody>
             </table>
           </div>
@@ -348,16 +387,22 @@ export default function OrganizationDetail() {
             <div className="flex items-center gap-3">
               <CreditCard size={20} className="text-blue-600" />
               <div>
-                <span className="text-lg font-bold text-gray-900">{org.subscriptionPlan}</span>
-                <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${org.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{org.status}</span>
+                <span className="text-lg font-bold text-gray-900">{plan ?? 'Could not be loaded'}</span>
+                {subscription && (
+                  <span className={`ml-2 px-2 py-0.5 rounded-full text-[10px] font-extrabold border ${subscription.status === 'ACTIVE' ? 'bg-green-50 text-green-700 border-green-200' : 'bg-red-50 text-red-700 border-red-200'}`}>{subscription.status}</span>
+                )}
+                {subscription?.expiresAt && (
+                  <p className="mt-1 text-xs text-gray-500">Runs until {new Date(subscription.expiresAt).toLocaleDateString()}</p>
+                )}
+                {subscription === null && <p className="mt-1 text-xs text-gray-500">No subscription has been set up. Choosing a plan creates one.</p>}
               </div>
             </div>
           </div>
           <div className="bg-white rounded-2xl border border-gray-100 shadow-sm p-6 space-y-3">
             <h3 className="text-xs font-bold text-gray-900 uppercase tracking-wider mb-3">Change Plan</h3>
-            {['FREE', 'STARTER', 'PRO', 'ENTERPRISE'].filter(p => p !== org.subscriptionPlan).map(plan => (
-              <Button key={plan} variant="secondary" size="sm" className="w-full" onClick={() => handleChangePlan(plan)}>
-                Switch to {plan}
+            {['FREE', 'STARTER', 'PRO', 'ENTERPRISE'].filter(p => subscription === null || p !== plan).map(p => (
+              <Button key={p} variant="secondary" size="sm" className="w-full" onClick={() => handleChangePlan(p)}>
+                Switch to {p}
               </Button>
             ))}
           </div>
@@ -382,9 +427,12 @@ export default function OrganizationDetail() {
       <Dialog open={showAssign} onClose={() => setShowAssign(false)} title="Assign Organization Admin">
         <form onSubmit={handleAssignAdmin} className="space-y-4">
           <Input label="User Email *" type="email" required value={assignEmail} onChange={e => setAssignEmail(e.target.value)} placeholder="admin@example.com" />
-          <Button type="submit" variant="primary" className="w-full">Assign Admin</Button>
+          <p className="text-xs text-gray-500">A new account gets a temporary password, shown once.</p>
+          <Button type="submit" variant="primary" className="w-full" loading={assigning}>Assign Admin</Button>
         </form>
       </Dialog>
+
+      <CredentialsDialog report={credentials} onClose={() => setCredentials(null)} />
 
     </div>
   );

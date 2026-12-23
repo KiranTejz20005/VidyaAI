@@ -19,10 +19,11 @@ import {
 import toast from 'react-hot-toast';
 import {
   bulkEvaluate,
-  getBulkEvaluateJobStatus,
   listSubmissionsForGrading,
 } from '@/services/grading.service';
-import type { BulkEvaluateJob, BulkReviewBucket, BulkReviewStatusCounts } from '@/types/grading.types';
+import type { BulkEvaluateJob, BulkReviewBucket, Submission } from '@/types/grading.types';
+import { bulkReviewCounts, isJobActive, requestErrorMessage } from '@/lib/grading-review';
+import { isGraded, studentLabel } from '@/lib/grading-assessment';
 import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
@@ -35,7 +36,11 @@ import { LoadingState } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
 import { EmptyState } from '@/design-system/EmptyState';
 import { BulkJobPanel } from './review/BulkJobPanel';
-import { cancelBulkJob, retryBulkJob } from '@/services/grading-review.service';
+import { cancelBulkJob, getBulkJob, getLatestBulkJob, retryBulkJob } from '@/services/grading-review.service';
+
+const POLL_MS = 2500;
+/** A run goes on in the background, so a few missed status checks do not mean that it stopped. */
+const MAX_MISSED_POLLS = 5;
 
 export interface BulkReviewRow {
   id: string;
@@ -48,7 +53,6 @@ export interface BulkReviewRow {
   bucket: BulkReviewBucket;
   needsReview: boolean;
   confidence: number | null;
-  hasEvaluation: boolean;
   isOverridden: boolean;
 }
 
@@ -56,98 +60,34 @@ interface BulkReviewDashboardProps {
   assignmentId: string;
 }
 
-function normalizeStatus(s: string): string {
-  return String(s || '').toUpperCase();
-}
+const BUCKETS: Record<Submission['status'], BulkReviewBucket> = {
+  SUBMITTED: 'pending_processing',
+  UNDER_REVIEW: 'awaiting_review',
+  GRADED: 'evaluated',
+  RESULT_PUBLISHED: 'finalized',
+};
 
-function averageConfidence(evaluations: unknown[]): number | null {
-  const latest = evaluations?.[0] as Record<string, unknown> | undefined;
-  if (!latest) return null;
-  const grades = (latest.criteriaGrades ?? latest.criterionAwards ?? []) as Record<string, unknown>[];
-  const confs = grades
-    .map((g) => g.confidence)
-    .filter((c): c is number => typeof c === 'number' && Number.isFinite(c));
-  if (confs.length === 0) return null;
-  return confs.reduce((a, b) => a + b, 0) / confs.length;
-}
-
-function classifyBucket(
-  status: string,
-  hasEvaluation: boolean,
-  jobProcessing: boolean,
-): BulkReviewBucket {
-  if (jobProcessing) return 'processing';
-  const s = normalizeStatus(status);
-  if (s === 'RESULT_PUBLISHED') return 'finalized';
-  if (s === 'UNDER_REVIEW') return 'awaiting_review';
-  if (s === 'GRADED' || hasEvaluation) return 'evaluated';
-  if (s === 'FAILED') return 'failed';
-  return 'pending_processing';
-}
-
-function mapGatewaySubmission(raw: Record<string, unknown>): BulkReviewRow {
-  const status = String(raw.status ?? 'SUBMITTED');
-  const hasEvaluation =
-    raw.evaluatedAt != null ||
-    (typeof raw.score === 'number' && typeof raw.totalMarks === 'number');
-  const needsReview = normalizeStatus(status) === 'UNDER_REVIEW';
-
+function toRow(s: Submission): BulkReviewRow {
+  const evaluation = isGraded(s) ? s.evaluations?.[0] : undefined;
   return {
-    id: String(raw.id),
-    studentId: String(raw.studentId),
-    studentName: String(raw.studentName ?? 'Student'),
-    status,
-    submittedAt: String(raw.submittedAt ?? new Date().toISOString()),
-    score: typeof raw.score === 'number' ? raw.score : undefined,
-    totalMarks: typeof raw.totalMarks === 'number' ? raw.totalMarks : undefined,
-    bucket: classifyBucket(status, hasEvaluation, false),
-    needsReview,
-    confidence: null,
-    hasEvaluation,
-    isOverridden: false,
-  };
-}
-
-function computeCounts(rows: BulkReviewRow[], job: BulkEvaluateJob | null): BulkReviewStatusCounts {
-  const processingFromJob =
-    job && (job.status === 'queued' || job.status === 'processing')
-      ? Math.max(0, job.total - job.completed - job.failed)
-      : 0;
-
-  const base = rows.reduce(
-    (acc, row) => {
-      acc[row.bucket] += 1;
-      return acc;
-    },
-    {
-      pending_processing: 0,
-      processing: 0,
-      evaluated: 0,
-      failed: 0,
-      awaiting_review: 0,
-      finalized: 0,
-    } as Record<BulkReviewBucket, number>,
-  );
-
-  base.processing += processingFromJob;
-
-  return {
-    total: rows.length,
-    pendingProcessing: base.pending_processing,
-    processing: base.processing,
-    evaluated: base.evaluated,
-    failed: base.failed + (job?.failed ?? 0),
-    awaitingReview: base.awaiting_review,
-    finalized: base.finalized,
+    id: s.id,
+    studentId: s.studentId,
+    studentName: studentLabel(s),
+    status: s.status,
+    submittedAt: s.submittedAt,
+    score: evaluation?.score,
+    totalMarks: evaluation?.totalMarks,
+    bucket: BUCKETS[s.status] ?? 'pending_processing',
+    needsReview: s.status === 'UNDER_REVIEW',
+    confidence: evaluation?.aiConfidence ?? null,
+    isOverridden: evaluation?.isOverridden === true,
   };
 }
 
 const STATUS_FILTER_OPTIONS = [
   { value: 'all', label: 'All statuses' },
-  { value: 'pending_processing', label: 'Pending processing' },
-  { value: 'processing', label: 'Processing' },
+  { value: 'pending_processing', label: 'Not graded' },
   { value: 'evaluated', label: 'Evaluated' },
-  { value: 'failed', label: 'Failed' },
   { value: 'awaiting_review', label: 'Awaiting review' },
   { value: 'finalized', label: 'Finalized' },
 ];
@@ -178,7 +118,7 @@ function bucketBadgeVariant(bucket: BulkReviewBucket): 'pending' | 'success' | '
 
 function bucketLabel(bucket: BulkReviewBucket): string {
   const labels: Record<BulkReviewBucket, string> = {
-    pending_processing: 'Pending',
+    pending_processing: 'Not graded',
     processing: 'Processing',
     evaluated: 'Evaluated',
     failed: 'Failed',
@@ -200,24 +140,24 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
   const [bulkRunning, setBulkRunning] = useState(false);
   const [bulkGradeError, setBulkGradeError] = useState<string | null>(null);
   const [jobActionBusy, setJobActionBusy] = useState(false);
-  const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Raised whenever polling stops or restarts, so that a late answer from an earlier run is ignored.
+  const pollRun = useRef(0);
 
   const clearPoll = useCallback(() => {
-    if (pollRef.current) {
-      clearInterval(pollRef.current);
-      pollRef.current = null;
-    }
+    pollRun.current += 1;
+    if (pollRef.current) clearTimeout(pollRef.current);
+    pollRef.current = null;
   }, []);
 
-  const fetchSubmissions = useCallback(async () => {
+  const fetchSubmissions = useCallback(async (quiet = false) => {
     try {
-      setLoading(true);
+      if (!quiet) setLoading(true);
       setError(null);
       const data = await listSubmissionsForGrading(assignmentId);
-      const mapped = (data as unknown as Record<string, unknown>[]).map(mapGatewaySubmission);
-      setRows(mapped);
+      setRows(data.map(toRow));
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to load submissions');
+      if (!quiet) setError(requestErrorMessage(err, 'Failed to load submissions'));
     } finally {
       setLoading(false);
     }
@@ -226,44 +166,43 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
   const startJobPolling = useCallback(
     (jobId: string) => {
       clearPoll();
+      const run = pollRun.current;
+      let missed = 0;
+      let finished = -1;
       const poll = async () => {
         try {
-          const status = await getBulkEvaluateJobStatus(jobId);
-          setBulkJob(status);
-          const terminal =
-            status.status === 'completed' || status.status === 'failed' || status.status === 'cancelled';
-          if (terminal) {
-            clearPoll();
+          const job = await getBulkJob(jobId);
+          if (run !== pollRun.current) return;
+          missed = 0;
+          setBulkJob(job);
+          if (!isJobActive(job.status)) {
             setBulkRunning(false);
-            setBulkGradeError(null);
-            await fetchSubmissions();
-            if (status.status === 'completed') {
-              toast.success(`Bulk grading complete (${status.completed}/${status.total})`);
-            } else if (status.status === 'cancelled') {
-              toast('Bulk grading cancelled');
-            } else {
-              setBulkGradeError('Bulk grading finished with errors.');
-              toast.error('Bulk grading finished with errors. Use Retry if needed.');
-            }
+            await fetchSubmissions(true);
+            if (job.status === 'cancelled') toast('Bulk grading cancelled');
+            else if (job.failed > 0 || job.status === 'failed') toast.error(`Bulk grading finished: ${job.completed} graded, ${job.failed} failed`);
+            else toast.success(`Bulk grading finished: ${job.completed} graded`);
+            return;
           }
+          if (finished !== -1 && finished !== job.completed) void fetchSubmissions(true);
+          finished = job.completed;
         } catch {
-          clearPoll();
-          setBulkRunning(false);
-          setBulkGradeError('Could not track bulk grading job status.');
-          toast.error('Bulk grading job status unavailable. Use Retry to try again.', {
-            id: 'bulk-review-grade',
-          });
+          if (run !== pollRun.current) return;
+          missed += 1;
+          if (missed >= MAX_MISSED_POLLS) {
+            setBulkRunning(false);
+            setBulkGradeError('The progress of this run could not be read. Grading may still be going on; reload the page to check.');
+            return;
+          }
         }
+        if (run === pollRun.current) pollRef.current = setTimeout(() => void poll(), POLL_MS);
       };
       void poll();
-      pollRef.current = setInterval(poll, 2500);
     },
     [clearPoll, fetchSubmissions],
   );
 
   const handleBulkGrade = async () => {
-    const pending = rows.filter((r) => r.bucket === 'pending_processing').length;
-    if (pending === 0) {
+    if (ungraded === 0) {
       toast.error('No pending submissions to grade');
       return;
     }
@@ -272,17 +211,13 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
     setBulkGradeError(null);
     try {
       const { jobId } = await bulkEvaluate(assignmentId);
-      toast.success(`Bulk job queued (${jobId.slice(0, 8)}…)`, { id: 'bulk-review-grade' });
+      toast.success('Bulk grading started', { id: 'bulk-review-grade' });
       startJobPolling(jobId);
     } catch (err: unknown) {
       setBulkRunning(false);
-      const message =
-        err && typeof err === 'object' && 'response' in err
-          ? (err as { response?: { data?: { error?: string } } }).response?.data?.error
-          : undefined;
-      const errorText = message || 'Bulk grading failed';
+      const errorText = requestErrorMessage(err, 'Bulk grading could not be started.');
       setBulkGradeError(errorText);
-      toast.error(`${errorText}. Use Retry to try again.`, { id: 'bulk-review-grade' });
+      toast.error(errorText, { id: 'bulk-review-grade' });
     }
   };
 
@@ -292,8 +227,8 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
     try {
       setBulkJob(await cancelBulkJob(bulkJob.jobId));
       toast.success('Cancellation requested');
-    } catch {
-      toast.error('Could not cancel the job');
+    } catch (err) {
+      toast.error(requestErrorMessage(err, 'Could not cancel the job'));
     } finally {
       setJobActionBusy(false);
     }
@@ -303,23 +238,45 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
     if (!bulkJob) return;
     setJobActionBusy(true);
     try {
-      const { jobId } = await retryBulkJob(bulkJob.jobId);
+      const { retried, failed } = await retryBulkJob(bulkJob.jobId);
+      if (retried === 0) {
+        toast('There is nothing left to retry in this run');
+        return;
+      }
+      if (failed > 0) toast.error(`${failed} could not be queued again`);
       setBulkRunning(true);
       setBulkGradeError(null);
-      startJobPolling(jobId);
-    } catch {
-      toast.error('Could not retry the job');
+      startJobPolling(bulkJob.jobId);
+    } catch (err) {
+      toast.error(requestErrorMessage(err, 'Could not retry the job'));
     } finally {
       setJobActionBusy(false);
     }
   };
 
   useEffect(() => {
-    if (assignmentId) void fetchSubmissions();
-    return clearPoll;
-  }, [assignmentId, fetchSubmissions, clearPoll]);
+    if (!assignmentId) return;
+    void fetchSubmissions();
+    // Pick up a run that was started from another page or before a reload.
+    let current = true;
+    getLatestBulkJob(assignmentId)
+      .then((job) => {
+        if (!current || !job || !isJobActive(job.status)) return;
+        setBulkJob(job);
+        setBulkRunning(true);
+        startJobPolling(job.jobId);
+      })
+      .catch(() => {
+        if (current) toast.error('Could not check whether bulk grading is already running.');
+      });
+    return () => {
+      current = false;
+      clearPoll();
+    };
+  }, [assignmentId, fetchSubmissions, clearPoll, startJobPolling]);
 
-  const counts = useMemo(() => computeCounts(rows, bulkJob), [rows, bulkJob]);
+  const counts = useMemo(() => bulkReviewCounts(rows.map((r) => r.bucket), bulkJob), [rows, bulkJob]);
+  const ungraded = rows.filter((r) => r.bucket === 'pending_processing').length;
 
   const filteredRows = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -366,7 +323,6 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
           </div>
           <div style={{ minWidth: 0 }}>
             <div style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{row.studentName}</div>
-            <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>{row.studentId}</div>
           </div>
         </div>
       ),
@@ -475,23 +431,12 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
           >
             Submissions list
           </Button>
-          {bulkGradeError && !bulkRunning && (
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => void handleBulkGrade()}
-              aria-label="Retry bulk AI grading"
-            >
-              <RefreshCw size={14} style={{ marginRight: 6 }} aria-hidden />
-              Retry bulk grade
-            </Button>
-          )}
           <Button
             data-testid="bulk-evaluate-btn"
             variant="primary"
             size="sm"
             onClick={() => void handleBulkGrade()}
-            disabled={bulkRunning || counts.pendingProcessing === 0}
+            disabled={bulkRunning || ungraded === 0}
             aria-busy={bulkRunning}
           >
             {bulkRunning ? (
@@ -499,10 +444,14 @@ export function BulkReviewDashboard({ assignmentId }: BulkReviewDashboardProps) 
             ) : (
               <Sparkles size={16} style={{ marginRight: 8 }} aria-hidden />
             )}
-            Bulk AI Grade ({counts.pendingProcessing})
+            Bulk AI Grade ({ungraded})
           </Button>
         </div>
       </div>
+
+      {bulkGradeError && !bulkRunning && (
+        <p role="alert" style={{ margin: 0, fontSize: 'var(--text-sm)', color: '#B91C1C' }}>{bulkGradeError}</p>
+      )}
 
       {bulkJob && (
         <BulkJobPanel job={bulkJob} busy={jobActionBusy} onCancel={() => void handleCancelJob()} onRetry={() => void handleRetryJob()} />

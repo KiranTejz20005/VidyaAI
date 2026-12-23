@@ -20,6 +20,7 @@ import { EmptyState } from '@/design-system/EmptyState';
 import { Skeleton } from '@/design-system/LoadingState';
 import { Input } from '@/design-system/Input';
 import { useAuthStore } from '@/store/auth.store';
+import { assignmentStatusLabel } from '@/lib/exam';
 import type { Assignment } from '@/types/assignment.types';
 
 const STATUS_BADGES: Record<string, string> = {
@@ -132,7 +133,7 @@ export default function AssignmentsPage() {
           <Input
             type="search"
             aria-label="Search assignments"
-            placeholder="Search by title, subject, or class..."
+            placeholder="Search by title or subject"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             icon={<Search className="w-4 h-4" aria-hidden />}
@@ -140,7 +141,7 @@ export default function AssignmentsPage() {
         </div>
 
         <div className="flex items-center gap-1.5 overflow-x-auto w-full sm:w-auto pb-1 sm:pb-0">
-          {['ALL', 'PUBLISHED', 'PENDING_APPROVAL', 'APPROVED', 'DRAFT'].map((status) => (
+          {['ALL', 'PUBLISHED', 'COMPLETED', 'PENDING_APPROVAL', 'APPROVED', 'DRAFT'].map((status) => (
             <button
               key={status}
               type="button"
@@ -152,7 +153,7 @@ export default function AssignmentsPage() {
                   : 'bg-white border border-neutral-200/90 text-neutral-600 hover:bg-neutral-50'
               }`}
             >
-              {status.replace('_', ' ')}
+              {status === 'ALL' ? 'All' : assignmentStatusLabel(status)}
             </button>
           ))}
         </div>
@@ -191,7 +192,7 @@ export default function AssignmentsPage() {
                       {assignment.subject}
                     </span>
                     <span className={`text-[11px] font-extrabold uppercase px-2.5 py-0.5 rounded-full border ${badgeCls}`}>
-                      {assignment.status.replace('_', ' ')}
+                      {assignmentStatusLabel(assignment.status)}
                     </span>
                   </div>
 
@@ -199,7 +200,7 @@ export default function AssignmentsPage() {
                     {assignment.title}
                   </h3>
                   <p className="text-xs text-neutral-500 line-clamp-2 mt-1.5 font-medium">
-                    {assignment.description || `Assessment paper covering key curriculum topics in ${assignment.subject}.`}
+                    {assignment.description || 'No description'}
                   </p>
                 </div>
 

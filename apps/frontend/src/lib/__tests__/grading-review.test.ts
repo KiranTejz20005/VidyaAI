@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
+  bulkReviewCounts,
   sortReviewQueue,
   validateCriterionScore,
   scoreDelta,
@@ -13,6 +14,10 @@ import {
   isAlreadyPublished,
   publishSummaryText,
   formatDelta,
+  isJobActive,
+  requestErrorMessage,
+  retryableSubmissionIds,
+  toBulkEvaluateJob,
 } from '../grading-review';
 import type { ReviewQueueItem } from '@/types/grading-review.types';
 
@@ -133,4 +138,54 @@ describe('misc', () => {
   it('summarises publish', () => {
     expect(publishSummaryText({ published: [1, 2], alreadyPublished: [], blocked: [1] })).toBe('2 published, 1 blocked');
   });
+});
+
+describe('bulk jobs', () => {
+  const job = {
+    id: 'j',
+    assignmentId: 'a',
+    status: 'CANCELLED',
+    progress: 60,
+    counts: { total: 5, succeeded: 2, failed: 1, awaitingReview: 1 },
+    createdAt: '',
+    submissions: [
+      { submissionId: 's1', status: 'SUCCEEDED', reasonCodes: [] },
+      { submissionId: 's2', status: 'NEEDS_REVIEW', reasonCodes: ['LOW_CONFIDENCE'] },
+      { submissionId: 's3', status: 'FAILED', reasonCodes: ['PARSE_FAILURE'], error: 'Bad output' },
+      { submissionId: 's4', status: 'CANCELLED', reasonCodes: null },
+    ],
+  };
+
+  it('keeps a cancelled job cancelled instead of calling it failed', () => {
+    expect(toBulkEvaluateJob(job)).toMatchObject({
+      jobId: 'j',
+      status: 'cancelled',
+      total: 5,
+      completed: 2,
+      failed: 1,
+      errors: ['Bad output'],
+      reasonCounts: { LOW_CONFIDENCE: 1, PARSE_FAILURE: 1 },
+    });
+    expect(isJobActive('cancelling')).toBe(true);
+    expect(isJobActive('cancelled')).toBe(false);
+  });
+
+  it('retries failed and cancelled submissions only', () => {
+    expect(retryableSubmissionIds(job)).toEqual(['s3', 's4']);
+    expect(retryableSubmissionIds({})).toEqual([]);
+  });
+
+  it('prefers the message the server sent', () => {
+    expect(requestErrorMessage({ response: { data: { error: 'File missing' } } }, 'x')).toBe('File missing');
+    expect(requestErrorMessage(new Error('Offline'), 'x')).toBe('Offline');
+    expect(requestErrorMessage({}, 'x')).toBe('x');
+  });
+});
+
+it('counts a submission that is being graded or has failed once, not also as pending', () => {
+  const buckets = ['pending_processing', 'pending_processing', 'pending_processing', 'pending_processing', 'evaluated'] as const;
+  const job = { jobId: 'j', assignmentId: 'a', status: 'processing', progress: 0, total: 5, completed: 1, failed: 1, createdAt: '' } as const;
+  expect(bulkReviewCounts(buckets, job)).toMatchObject({ total: 5, processing: 3, failed: 1, pendingProcessing: 0, evaluated: 1 });
+  expect(bulkReviewCounts(buckets, { ...job, status: 'cancelled' })).toMatchObject({ processing: 0, failed: 1, pendingProcessing: 3 });
+  expect(bulkReviewCounts(buckets, null)).toMatchObject({ pendingProcessing: 4, failed: 0 });
 });

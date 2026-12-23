@@ -1,277 +1,254 @@
 'use client';
 
-import { FormEvent, useEffect, useState } from 'react';
-import { CalendarDays, ChevronLeft, ChevronRight, Clock, List, Mic, MicOff, MonitorUp, PhoneOff, PlayCircle, Plus, Settings, Users, Video, VideoOff } from 'lucide-react';
+import { FormEvent, useCallback, useEffect, useState } from 'react';
+import { CalendarDays, ChevronLeft, ChevronRight, ExternalLink, Plus } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { api } from '@/lib/api';
+import { apiErrorMessage } from '@/lib/api-error';
+import { isStaff } from '@/lib/community';
+import { meetingsOnDay, meetingStatus, monthGrid, splitMeetings } from '@/lib/meetings';
+import { openInNewTab, safeHref } from '@/utils/safe-href';
 import { useAuthStore } from '@/store/auth.store';
-import { Button, Input, Dialog, EmptyState, ErrorState, LoadingState } from '@/design-system';
+import { Badge, Button, Card, Dialog, EmptyState, ErrorState, Input, LoadingState, PageHeader } from '@/design-system';
 
-type Meeting = {
+interface Meeting {
   id: string;
   title: string;
   scheduledAt: string;
   meetingLink?: string | null;
-  host?: { id: string; firstName: string; lastName: string; role: string };
-};
-
-function initials(name: string) {
-  return name.split(' ').filter(Boolean).slice(0, 2).map(p => p[0]?.toUpperCase()).join('') || 'AC';
+  host?: { id: string; firstName: string; lastName: string };
 }
-function isLive(v: string) { const s = new Date(v).getTime(), n = Date.now(); return s <= n && n - s < 90 * 60 * 1000; }
-function isTomorrow(v: string) { const d = new Date(v), tm = new Date(); tm.setDate(tm.getDate() + 1); return d.toDateString() === tm.toDateString(); }
-function meetingDate(v: string) {
-  const d = new Date(v);
-  return { day: d.toLocaleDateString([], { day: '2-digit' }), month: d.toLocaleDateString([], { month: 'short' }).toUpperCase(), time: d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) };
-}
-const MEETING_TYPES = ['SEMINAR', 'WORKSHOP', 'LAB'];
-function meetingType(idx: number) { return MEETING_TYPES[idx % MEETING_TYPES.length]; }
 
-function InMeetingView({ meeting, user, onLeave }: { meeting: Meeting; user: any; onLeave: () => void }) {
-  const [micMuted, setMicMuted] = useState(true);
-  const [videoOff, setVideoOff] = useState(false);
-  const hostName = meeting.host ? `${meeting.host.firstName} ${meeting.host.lastName}` : user ? `${user.firstName} ${user.lastName}` : 'Host';
-  const selfName = user ? `${user.firstName} ${user.lastName}` : 'You';
-  const camBtn = (active: boolean): React.CSSProperties => ({ width: 48, height: 48, borderRadius: 14, border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', background: active ? '#fee2e2' : '#fff', color: active ? '#dc2626' : '#0f172a', transition: 'background-color .15s, color .15s' });
+const REFRESH_MS = 30_000;
+
+export default function MeetingsPage() {
+  const canSchedule = isStaff(useAuthStore((s) => s.user?.role));
+  const [meetings, setMeetings] = useState<Meeting[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [scheduling, setScheduling] = useState(false);
+  const [view, setView] = useState<'list' | 'calendar'>('list');
+
+  const refresh = useCallback(async () => {
+    const res = await api.get<{ data: Meeting[] }>('/meetings');
+    setMeetings(res.data.data ?? []);
+    setError(null);
+  }, []);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    try {
+      await refresh();
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Could not load meetings.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [refresh]);
+
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => refresh().catch(() => undefined), REFRESH_MS);
+    return () => clearInterval(timer);
+  }, [load, refresh]);
+
+  const { current, past } = splitMeetings(meetings);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%', minHeight: '100vh', background: '#0b1020', color: '#fff', padding: 20 }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 20 }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: 22, fontWeight: 800 }}>{meeting.title}</h1>
-          <p style={{ margin: '4px 0 0', fontSize: 13, color: 'rgba(255,255,255,0.6)', fontWeight: 500 }}>Hosted by {hostName}</p>
-        </div>
-        <Button variant="danger" onClick={onLeave}>Leave</Button>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16, flex: 1, minHeight: 280 }}>
-        <div style={{ background: '#1e293b', borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', minHeight: 240 }}>
-          <div style={{ width: 80, height: 80, borderRadius: 20, background: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, fontWeight: 800 }}>{initials(selfName)}</div>
-          <div style={{ position: 'absolute', bottom: 16, left: 16, background: 'rgba(0,0,0,0.5)', borderRadius: 10, padding: '6px 12px', fontSize: 12, fontWeight: 700, display: 'flex', alignItems: 'center', gap: 6 }}>
-            {micMuted && <MicOff size={12} style={{ color: '#fca5a5' }} />}{selfName} (You)
-          </div>
-        </div>
-        <div style={{ background: '#1e293b', borderRadius: 20, display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', minHeight: 240 }}>
-          <div style={{ width: 80, height: 80, borderRadius: 20, background: '#fff', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24, fontWeight: 800, color: '#1d4ed8' }}>{initials(hostName)}</div>
-          <div style={{ position: 'absolute', bottom: 16, left: 16, background: 'rgba(0,0,0,0.5)', borderRadius: 10, padding: '6px 12px', fontSize: 12, fontWeight: 700 }}>{hostName}</div>
-        </div>
-      </div>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 12, marginTop: 20, background: 'rgba(255,255,255,0.08)', borderRadius: 20, padding: 16 }}>
-        <button type="button" aria-label={micMuted ? 'Unmute microphone' : 'Mute microphone'} aria-pressed={micMuted} onClick={() => setMicMuted(v => !v)} style={camBtn(micMuted)}>{micMuted ? <MicOff size={20} /> : <Mic size={20} />}</button>
-        <button type="button" aria-label={videoOff ? 'Turn camera on' : 'Turn camera off'} aria-pressed={videoOff} onClick={() => setVideoOff(v => !v)} style={camBtn(videoOff)}>{videoOff ? <VideoOff size={20} /> : <Video size={20} />}</button>
-        <button type="button" aria-label="Share screen" style={camBtn(false)}><MonitorUp size={20} /></button>
-        <button type="button" aria-label="Settings" style={camBtn(false)}><Settings size={20} /></button>
-        <button type="button" aria-label="Leave meeting" onClick={onLeave} style={{ ...camBtn(false), background: '#dc2626', color: '#fff' }}><PhoneOff size={20} /></button>
-      </div>
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Meetings"
+        subtitle="Online sessions scheduled by your school's staff."
+        actions={
+          <>
+            <div role="group" aria-label="View" className="flex gap-1">
+              {(['list', 'calendar'] as const).map((v) => (
+                <Button key={v} size="sm" variant={view === v ? 'primary' : 'secondary'} aria-pressed={view === v} onClick={() => setView(v)}>
+                  {v === 'list' ? 'List' : 'Calendar'}
+                </Button>
+              ))}
+            </div>
+            {canSchedule && <Button icon={<Plus size={16} />} onClick={() => setScheduling(true)}>Schedule meeting</Button>}
+          </>
+        }
+      />
+
+      {loading ? (
+        <LoadingState lines={5} />
+      ) : error ? (
+        <ErrorState message={error} onRetry={load} />
+      ) : view === 'calendar' ? (
+        <MonthCalendar meetings={meetings} />
+      ) : (
+        <>
+          {current.length === 0 ? (
+            <EmptyState
+              icon={<CalendarDays size={28} />}
+              title="No upcoming meetings"
+              description={canSchedule ? 'Schedule one and it appears here for everyone in your school.' : 'Meetings appear here when a teacher schedules one.'}
+              action={canSchedule ? () => setScheduling(true) : undefined}
+              actionLabel={canSchedule ? 'Schedule meeting' : undefined}
+            />
+          ) : (
+            <ul className="flex flex-col gap-3">{current.map((m) => <MeetingRow key={m.id} meeting={m} />)}</ul>
+          )}
+          {past.length > 0 && (
+            <section>
+              <h2 className="mb-3 text-base font-semibold text-[var(--text-primary)]">Past meetings</h2>
+              <ul className="flex flex-col gap-3">{past.slice(0, 10).map((m) => <MeetingRow key={m.id} meeting={m} />)}</ul>
+            </section>
+          )}
+        </>
+      )}
+
+      {canSchedule && <ScheduleDialog open={scheduling} onClose={() => setScheduling(false)} onCreated={load} />}
     </div>
   );
 }
 
-function ScheduleModal({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
+function MeetingRow({ meeting }: { meeting: Meeting }) {
+  const status = meetingStatus(meeting.scheduledAt);
+  const date = new Date(meeting.scheduledAt);
+  const link = safeHref(meeting.meetingLink);
+  return (
+    <li>
+      <Card>
+        <div className="flex flex-wrap items-center gap-4">
+          <div className="flex size-16 shrink-0 flex-col items-center justify-center rounded-xl bg-[var(--bg-hover)]">
+            <span className="text-xl font-bold leading-none text-[var(--text-primary)]">{date.getDate()}</span>
+            <span className="mt-1 text-xs text-[var(--text-secondary)]">{date.toLocaleDateString([], { month: 'short' })}</span>
+          </div>
+          <div className="min-w-[180px] flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="break-words text-base font-semibold text-[var(--text-primary)]">{meeting.title}</h3>
+              {status === 'started' && <Badge variant="success">Started</Badge>}
+            </div>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              <time dateTime={meeting.scheduledAt}>
+                {date.toLocaleString([], { weekday: 'long', hour: '2-digit', minute: '2-digit' })}
+              </time>
+              {meeting.host && ` · Hosted by ${meeting.host.firstName} ${meeting.host.lastName}`}
+            </p>
+          </div>
+          {status !== 'past' &&
+            (link ? (
+              <Button aria-label={`Join ${meeting.title} (opens in a new tab)`} icon={<ExternalLink size={15} />} onClick={() => openInNewTab(link)}>
+                Join
+              </Button>
+            ) : (
+              <span className="text-sm text-[var(--text-secondary)]">No link added</span>
+            ))}
+        </div>
+      </Card>
+    </li>
+  );
+}
+
+function MonthCalendar({ meetings }: { meetings: Meeting[] }) {
+  const today = new Date();
+  const [month, setMonth] = useState(() => new Date(today.getFullYear(), today.getMonth(), 1));
+  const [selected, setSelected] = useState<number | null>(null);
+  const year = month.getFullYear();
+  const index = month.getMonth();
+  const move = (delta: number) => {
+    setMonth(new Date(year, index + delta, 1));
+    setSelected(null);
+  };
+  const isToday = (day: number) => today.getFullYear() === year && today.getMonth() === index && today.getDate() === day;
+  const selectedMeetings = selected ? meetingsOnDay(meetings, year, index, selected) : [];
+
+  return (
+    <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+      <Card>
+        <div className="mb-4 flex items-center justify-between">
+          <h2 aria-live="polite" className="text-base font-semibold text-[var(--text-primary)]">
+            {month.toLocaleDateString([], { month: 'long', year: 'numeric' })}
+          </h2>
+          <div className="flex gap-1">
+            <Button size="sm" variant="ghost" aria-label="Previous month" icon={<ChevronLeft size={16} />} onClick={() => move(-1)} />
+            <Button size="sm" variant="ghost" aria-label="Next month" icon={<ChevronRight size={16} />} onClick={() => move(1)} />
+          </div>
+        </div>
+        <div className="grid grid-cols-7 gap-1 text-center">
+          {['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => (
+            <span key={d} className="pb-1 text-xs text-[var(--text-secondary)]">{d}</span>
+          ))}
+          {monthGrid(year, index).map((day, i) => {
+            if (day === null) return <span key={`empty-${i}`} />;
+            const count = meetingsOnDay(meetings, year, index, day).length;
+            return (
+              <button
+                key={day}
+                type="button"
+                disabled={count === 0}
+                aria-pressed={selected === day}
+                aria-label={`${day}, ${count} ${count === 1 ? 'meeting' : 'meetings'}`}
+                onClick={() => setSelected(day)}
+                className={`ds-focus flex min-h-11 flex-col items-center justify-center rounded-lg text-sm tabular-nums ${
+                  selected === day ? 'bg-neutral-900 text-white' : count ? 'bg-[var(--bg-hover)] font-semibold text-[var(--text-primary)]' : 'text-[var(--text-secondary)]'
+                } ${isToday(day) ? 'ring-1 ring-neutral-900' : ''}`}
+              >
+                {day}
+                {count > 0 && <span aria-hidden className="mt-0.5 size-1 rounded-full bg-current" />}
+              </button>
+            );
+          })}
+        </div>
+      </Card>
+      {selectedMeetings.length > 0 ? (
+        <ul className="flex flex-col gap-3">{selectedMeetings.map((m) => <MeetingRow key={m.id} meeting={m} />)}</ul>
+      ) : (
+        <p className="text-sm text-[var(--text-secondary)]">Choose a marked day to see its meetings.</p>
+      )}
+    </div>
+  );
+}
+
+function ScheduleDialog({ open, onClose, onCreated }: { open: boolean; onClose: () => void; onCreated: () => void }) {
   const [title, setTitle] = useState('');
-  const [scheduledAt, setAt] = useState('');
-  const [meetingLink, setLink] = useState('');
-  const [creating, setCreating] = useState(false);
+  const [scheduledAt, setScheduledAt] = useState('');
+  const [link, setLink] = useState('');
+  const [saving, setSaving] = useState(false);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !scheduledAt) return;
-    setCreating(true);
+    setSaving(true);
     try {
-      await api.post('/meetings', { title: title.trim(), scheduledAt: new Date(scheduledAt).toISOString(), meetingLink: meetingLink.trim() });
+      await api.post('/meetings', {
+        title: title.trim(),
+        scheduledAt: new Date(scheduledAt).toISOString(),
+        meetingLink: link.trim(),
+      });
       toast.success('Meeting scheduled');
+      setTitle('');
+      setScheduledAt('');
+      setLink('');
       onCreated();
       onClose();
-    } catch (err: any) {
-      toast.error(err?.message ?? 'Could not schedule meeting');
-    } finally { setCreating(false); }
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Could not schedule the meeting'));
+    } finally {
+      setSaving(false);
+    }
   };
 
   return (
     <Dialog
-      open
+      open={open}
       onClose={onClose}
-      title="Schedule Meeting"
+      title="Schedule meeting"
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>Cancel</Button>
-          <Button type="submit" form="schedule-meeting-form" loading={creating} disabled={!title.trim() || !scheduledAt}>{creating ? 'Scheduling…' : 'Schedule'}</Button>
+          <Button type="submit" form="schedule-meeting-form" loading={saving} disabled={title.trim().length < 3 || !scheduledAt}>Schedule</Button>
         </>
       }
     >
-      <form id="schedule-meeting-form" onSubmit={submit} style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <Input label="Title" value={title} onChange={e => setTitle(e.target.value)} placeholder="Advanced Algorithm Models" required />
-        <Input label="Date and Time" type="datetime-local" value={scheduledAt} onChange={e => setAt(e.target.value)} required />
-        <Input label="Meeting Link" value={meetingLink} onChange={e => setLink(e.target.value)} placeholder="https://meet.example.com/…" />
+      <form id="schedule-meeting-form" onSubmit={submit} className="flex flex-col gap-4">
+        <Input label="Title" value={title} minLength={3} maxLength={200} required onChange={(e) => setTitle(e.target.value)} />
+        <Input label="Date and time" type="datetime-local" value={scheduledAt} required onChange={(e) => setScheduledAt(e.target.value)} />
+        <Input label="Meeting link (optional)" type="url" value={link} placeholder="https://" onChange={(e) => setLink(e.target.value)} />
       </form>
     </Dialog>
-  );
-}
-
-function MiniCalendar({ highlightedDays }: { highlightedDays: number[] }) {
-  const [offset, setOffset] = useState(0);
-  const base = new Date(); base.setMonth(base.getMonth() + offset);
-  const month = base.toLocaleDateString([], { month: 'long', year: 'numeric' });
-  const today = new Date().getDate();
-  return (
-    <div style={{ background: '#fff', borderRadius: 20, border: '1px solid #e2e8f0', padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
-        <span style={{ fontSize: 14, fontWeight: 800, color: '#0f172a' }}>{month}</span>
-        <div style={{ display: 'flex', gap: 4 }}>
-          <button type="button" aria-label="Previous month" onClick={() => setOffset(o => o - 1)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}><ChevronLeft size={14} /></button>
-          <button type="button" aria-label="Next month" onClick={() => setOffset(o => o + 1)} style={{ background: 'none', border: '1px solid var(--border)', borderRadius: 8, width: 28, height: 28, cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#64748b' }}><ChevronRight size={14} /></button>
-        </div>
-      </div>
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 2, textAlign: 'center' as const }}>
-        {['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => <span key={i} style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', paddingBottom: 6 }}>{d}</span>)}
-        {Array.from({ length: 35 }, (_, i) => {
-          const day = i + 1;
-          const isToday = offset === 0 && day === today;
-          const hasEvent = highlightedDays.includes(day);
-          return (
-            <span key={day} style={{ width: 28, height: 28, borderRadius: '50%', margin: '0 auto', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 11, fontWeight: isToday || hasEvent ? 800 : 600, background: isToday ? '#2563eb' : hasEvent ? '#eff6ff' : 'transparent', color: isToday ? '#fff' : hasEvent ? '#2563eb' : '#475569' }}>{day}</span>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
-export default function MeetingsPage() {
-  const { user } = useAuthStore();
-  const [meetings, setMeetings] = useState<Meeting[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [loadError, setLoadError] = useState(false);
-  const [modalOpen, setModalOpen] = useState(false);
-  const [activeMeeting, setActiveMeeting] = useState<Meeting | null>(null);
-  const [view, setView] = useState<'list' | 'calendar'>('list');
-
-  const fetchMeetings = async (silent = false) => {
-    try {
-      if (!silent) setLoading(true);
-      const res = await api.get('/meetings');
-      if (res.data?.status === 'success') { setMeetings(res.data.data || []); setLoadError(false); }
-    } catch { if (!silent) { setLoadError(true); toast.error('Could not load meetings'); } }
-    finally { if (!silent) setLoading(false); }
-  };
-
-  useEffect(() => {
-    const t = window.setTimeout(() => fetchMeetings(), 0);
-    const i = window.setInterval(() => fetchMeetings(true), 5000);
-    return () => { window.clearTimeout(t); window.clearInterval(i); };
-  }, []);
-
-  if (activeMeeting) return <InMeetingView meeting={activeMeeting} user={user} onLeave={() => setActiveMeeting(null)} />;
-
-  const scheduledCount = meetings.length;
-  const totalHours = Math.max(0, Math.round(meetings.length * 1.25 * 10) / 10);
-  const calendarDays = meetings.map(m => new Date(m.scheduledAt).getDate());
-
-  return (
-    <div style={{ minHeight: '100vh', background: '#f8fafc', fontFamily: 'inherit', overflowY: 'auto', width: '100%' }}>
-      <div style={{ width: '100%', padding: '40px 32px 80px' }}>
-        <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', marginBottom: 32, flexWrap: 'wrap' as const, gap: 16 }}>
-          <div>
-            <h1 style={{ margin: 0, fontSize: 28, fontWeight: 800, color: '#0f172a' }}>Upcoming Meetings</h1>
-            <p style={{ margin: '6px 0 0', fontSize: 13, color: '#64748b', fontWeight: 500 }}>Manage your virtual learning schedule and collaborative sessions.</p>
-          </div>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-            <div style={{ display: 'flex', background: '#f1f5f9', border: '1px solid #e2e8f0', borderRadius: 10, padding: 3, gap: 2 }}>
-              {(['list', 'calendar'] as const).map((v) => (
-                <button type="button" key={v} aria-pressed={view === v} onClick={() => setView(v)} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 34, padding: '0 14px', borderRadius: 8, border: 'none', fontSize: 12, fontWeight: 700, cursor: 'pointer', transition: 'background-color .15s, color .15s', background: view === v ? '#fff' : 'transparent', color: view === v ? '#2563eb' : '#64748b', boxShadow: view === v ? '0 1px 4px rgba(0,0,0,0.08)' : 'none' }}>
-                  {v === 'list' ? <><List size={13} /> List View</> : <><CalendarDays size={13} /> Calendar</>}
-                </button>
-              ))}
-            </div>
-            <Button onClick={() => setModalOpen(true)} icon={<Plus size={15} />}>
-              Schedule Meeting
-            </Button>
-          </div>
-        </div>
-
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 300px', gap: 24, alignItems: 'start' }}>
-          <div>
-            {loading ? (
-              <LoadingState lines={5} />
-            ) : loadError && meetings.length === 0 ? (
-              <ErrorState message="Could not load meetings" onRetry={() => fetchMeetings()} />
-            ) : meetings.length === 0 ? (
-              <EmptyState icon={<CalendarDays size={28} />} title="No meetings scheduled" description="Schedule a meeting and it will appear here." action={() => setModalOpen(true)} actionLabel="Schedule Meeting" />
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                {meetings.map((meeting, idx) => {
-                  const date = meetingDate(meeting.scheduledAt);
-                  const live = isLive(meeting.scheduledAt);
-                  const tmrw = !live && isTomorrow(meeting.scheduledAt);
-                  const mtype = meetingType(idx);
-                  const host = meeting.host ? `${meeting.host.firstName} ${meeting.host.lastName}` : 'Academic Clarity';
-                  return (
-                    <article key={meeting.id} style={{ background: '#fff', borderRadius: 20, border: `1px solid ${live ? '#bfdbfe' : '#e2e8f0'}`, padding: '20px 24px', boxShadow: live ? '0 4px 16px rgba(37,99,235,0.10)' : '0 2px 8px rgba(0,0,0,0.04)', position: 'relative', overflow: 'hidden', display: 'grid', gridTemplateColumns: '72px 1fr auto', gap: 20, alignItems: 'center' }}>
-                      {live && <div style={{ position: 'absolute', top: 0, right: 0, background: '#2563eb', color: '#fff', fontSize: 10, fontWeight: 800, padding: '6px 14px', borderBottomLeftRadius: 12, letterSpacing: '0.06em' }}>LIVE NOW</div>}
-                      <div style={{ width: 64, height: 72, borderRadius: 16, background: '#f8fafc', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
-                        <span style={{ fontSize: 24, fontWeight: 800, color: '#2563eb', lineHeight: 1 }}>{date.day}</span>
-                        <span style={{ fontSize: 10, fontWeight: 700, color: '#94a3b8', marginTop: 4, textTransform: 'uppercase' as const, letterSpacing: '0.06em' }}>{date.month}</span>
-                      </div>
-                      <div style={{ minWidth: 0 }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 6 }}>
-                          <span style={{ background: '#eff6ff', color: '#1d4ed8', borderRadius: 6, padding: '2px 8px', fontSize: 10, fontWeight: 800, textTransform: 'uppercase' as const, letterSpacing: '0.06em' }}>{mtype}</span>
-                          <span style={{ fontSize: 12, color: '#64748b', fontWeight: 500 }}>{date.time}</span>
-                        </div>
-                        <h2 style={{ margin: '0 0 8px', fontSize: 17, fontWeight: 800, color: '#0f172a', lineHeight: 1.2, whiteSpace: 'nowrap' as const, overflow: 'hidden', textOverflow: 'ellipsis' }}>{meeting.title}</h2>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: 16, fontSize: 12, color: '#64748b', fontWeight: 500 }}>
-                          <span>{host}</span>
-                          <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}><Users size={13} style={{ color: '#94a3b8' }} /> Host and attendees</span>
-                        </div>
-                      </div>
-                      <button type="button" onClick={() => setActiveMeeting(meeting)} style={{ display: 'flex', alignItems: 'center', gap: 6, height: 40, borderRadius: 10, border: 'none', cursor: 'pointer', padding: '0 18px', fontSize: 12, fontWeight: 700, whiteSpace: 'nowrap' as const, background: live ? '#2563eb' : '#f1f5f9', color: live ? '#fff' : '#0f172a', boxShadow: live ? '0 2px 8px rgba(37,99,235,0.25)' : 'none', transition: 'background-color .15s, color .15s' }}>
-                        {live ? <PlayCircle size={15} /> : <Clock size={15} />}
-                        {live ? 'Join Meeting' : tmrw ? 'Tomorrow' : `Join at ${date.time}`}
-                      </button>
-                    </article>
-                  );
-                })}
-              </div>
-            )}
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
-            <div style={{ background: '#fff', borderRadius: 20, border: '1px solid #e2e8f0', padding: 20, boxShadow: '0 2px 8px rgba(0,0,0,0.04)' }}>
-              <p style={{ margin: '0 0 14px', fontSize: 10, fontWeight: 800, color: '#94a3b8', textTransform: 'uppercase' as const, letterSpacing: '0.1em' }}>Weekly Focus</p>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
-                <div style={{ background: '#f8fafc', borderRadius: 14, border: '1px solid #e2e8f0', padding: 16 }}>
-                  <p style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#2563eb', lineHeight: 1 }}>{scheduledCount}</p>
-                  <p style={{ margin: '6px 0 0', fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' as const, letterSpacing: '0.08em' }}>Scheduled</p>
-                </div>
-                <div style={{ background: '#f8fafc', borderRadius: 14, border: '1px solid #e2e8f0', padding: 16 }}>
-                  <p style={{ margin: 0, fontSize: 26, fontWeight: 800, color: '#0f172a', lineHeight: 1 }}>{totalHours}h</p>
-                  <p style={{ margin: '6px 0 0', fontSize: 10, fontWeight: 700, color: '#94a3b8', textTransform: 'uppercase' as const, letterSpacing: '0.08em' }}>Total Time</p>
-                </div>
-              </div>
-              <div style={{ marginTop: 16 }}>
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-                  <span style={{ fontSize: 12, fontWeight: 700, color: '#0f172a' }}>Attendance Goal</span>
-                  <span style={{ fontSize: 12, fontWeight: 800, color: '#2563eb' }}>85%</span>
-                </div>
-                <div style={{ height: 8, background: '#f1f5f9', borderRadius: 100, overflow: 'hidden' }}>
-                  <div style={{ width: '85%', height: '100%', background: '#2563eb', borderRadius: 100 }} />
-                </div>
-              </div>
-            </div>
-            <MiniCalendar highlightedDays={calendarDays} />
-            <div style={{ borderRadius: 20, overflow: 'hidden', position: 'relative', background: 'linear-gradient(135deg, #1e3a8a 0%, #1d4ed8 100%)', padding: 20, color: '#fff', minHeight: 100 }}>
-              <div style={{ position: 'absolute', top: -20, right: -20, width: 80, height: 80, background: 'rgba(255,255,255,0.1)', borderRadius: '50%' }} />
-              <p style={{ margin: '0 0 4px', fontSize: 9, fontWeight: 800, textTransform: 'uppercase' as const, letterSpacing: '0.1em', color: 'rgba(255,255,255,0.7)' }}>NEW FEATURE</p>
-              <p style={{ margin: 0, fontSize: 14, fontWeight: 800, lineHeight: 1.3 }}>Group Audio Lounges</p>
-              <p style={{ margin: '6px 0 0', fontSize: 11, color: 'rgba(255,255,255,0.7)', fontWeight: 500 }}>Drop into casual voice rooms with classmates.</p>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <button type="button" onClick={() => setModalOpen(true)} style={{ position: 'fixed', bottom: 24, right: 24, zIndex: 30, width: 56, height: 56, borderRadius: '50%', border: 'none', background: '#2563eb', color: '#fff', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center', boxShadow: '0 4px 16px rgba(37,99,235,0.4)' }} aria-label="Schedule meeting">
-        <Plus size={24} />
-      </button>
-
-      {modalOpen && <ScheduleModal onClose={() => setModalOpen(false)} onCreated={() => fetchMeetings(true)} />}
-    </div>
   );
 }

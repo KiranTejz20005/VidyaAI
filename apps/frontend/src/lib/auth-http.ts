@@ -45,6 +45,15 @@ export function shouldRefreshOn401(config: RetriableRequestConfig | undefined | 
   return !NON_REFRESHABLE_ENDPOINTS.some((endpoint) => url.includes(endpoint));
 }
 
+/**
+ * True only when the server refused the refresh cookie. A timeout, a dropped connection or a 5xx says
+ * nothing about the session, so it must not sign the user out (and lose what they were typing).
+ */
+export function isSessionRejected(error: unknown): boolean {
+  const status = (error as { response?: { status?: number } } | null)?.response?.status;
+  return status === 401 || status === 403;
+}
+
 export const PASSWORD_RESET_REQUIRED_CODE = 'PASSWORD_RESET_REQUIRED';
 
 export function isPasswordResetRequiredResponse(status: number | undefined, data: unknown): boolean {

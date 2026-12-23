@@ -1,18 +1,20 @@
 'use client';
 
 import { useState, useEffect, useMemo } from 'react';
-import { useRouter } from 'next/navigation';
 import { motion } from 'framer-motion';
 import {
   Users,
   Plus,
   Search,
   Trash2,
+  Pencil,
+  MessageSquare,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
 import Link from 'next/link';
-import { useConfirm } from '@/design-system/ConfirmDialog';
+import { ErrorState, useConfirm } from '@/design-system';
+import { apiErrorMessage } from '@/lib/api-error';
 
 interface Group {
   id: string;
@@ -26,18 +28,19 @@ interface Group {
 
 export default function GroupsListingPage() {
   const askConfirm = useConfirm();
-  const router = useRouter();
   const [groups, setGroups] = useState<Group[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
 
   const fetchGroups = async () => {
     setLoading(true);
+    setError(null);
     try {
       const res = await api.get<{ success: boolean; data: Group[] }>('/groups');
       setGroups(res.data.data || []);
-    } catch {
-      toast.error('Failed to load groups');
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Failed to load groups'));
     } finally {
       setLoading(false);
     }
@@ -47,14 +50,20 @@ export default function GroupsListingPage() {
     fetchGroups();
   }, []);
 
-  const handleDelete = async (id: string) => {
-    if (!(await askConfirm({ message: 'Are you sure you want to delete this group?', danger: true }))) return;
+  const handleDelete = async (group: Group) => {
+    const ok = await askConfirm({
+      title: 'Delete group',
+      message: `Delete "${group.name}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
     try {
-      await api.delete(`/groups/${id}`);
+      await api.delete(`/groups/${group.id}`);
       toast.success('Group deleted successfully');
       fetchGroups();
-    } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Failed to delete group');
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to delete group'));
     }
   };
 
@@ -108,7 +117,7 @@ export default function GroupsListingPage() {
         <div className="p-5 rounded-2xl border border-neutral-200/90 bg-white shadow-xs flex flex-col justify-between col-span-2 sm:col-span-1">
           <span className="text-[11px] font-bold tracking-wider text-neutral-400 uppercase">SUBJECT COVERAGE</span>
           <div className="text-2xl font-extrabold text-blue-600 mt-2">
-            {new Set(groups.map((g) => g.subject).filter(Boolean)).size || 1} Subjects
+            {new Set(groups.map((g) => g.subject).filter(Boolean)).size} Subjects
           </div>
         </div>
       </div>
@@ -117,7 +126,8 @@ export default function GroupsListingPage() {
       <div className="relative max-w-md w-full">
         <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
         <input
-          type="text"
+          type="search"
+          aria-label="Search groups"
           placeholder="Search groups by name, subject, or class..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
@@ -132,6 +142,8 @@ export default function GroupsListingPage() {
             <div key={i} className="skeleton h-44 rounded-2xl" />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState message={error} onRetry={fetchGroups} />
       ) : filteredGroups.length === 0 ? (
         <div className="p-12 text-center rounded-2xl bg-white border border-neutral-200/90 shadow-xs flex flex-col items-center">
           <Users className="w-10 h-10 text-neutral-300 mb-3" />
@@ -165,20 +177,28 @@ export default function GroupsListingPage() {
                     {group.subject || 'General'}
                   </span>
                   <div className="flex items-center gap-1">
-                    <button
-                      onClick={() => handleDelete(group.id)}
-                      className="p-1 rounded-lg hover:bg-rose-50 text-neutral-400 hover:text-rose-600 transition-colors"
-                      title="Delete Group"
+                    <Link
+                      href={`/teacher/groups/${group.id}/edit`}
+                      aria-label={`Edit ${group.name}`}
+                      className="ds-focus flex size-10 items-center justify-center rounded-lg text-neutral-500 hover:bg-neutral-100 hover:text-neutral-900 transition-colors"
                     >
-                      <Trash2 className="w-3.5 h-3.5" />
+                      <Pencil className="w-4 h-4" aria-hidden />
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => handleDelete(group)}
+                      aria-label={`Delete ${group.name}`}
+                      className="ds-focus flex size-10 items-center justify-center rounded-lg text-neutral-500 hover:bg-rose-50 hover:text-rose-600 transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" aria-hidden />
                     </button>
                   </div>
                 </div>
 
                 <h3 className="text-base font-bold text-neutral-900">{group.name}</h3>
-                <p className="text-xs text-neutral-500 line-clamp-2 mt-1 font-medium">
-                  {group.description || 'Targeted project group for active curriculum study and reviews.'}
-                </p>
+                {group.description && (
+                  <p className="text-xs text-neutral-500 line-clamp-2 mt-1 font-medium">{group.description}</p>
+                )}
               </div>
 
               <div className="pt-3 border-t border-neutral-100 flex items-center justify-between text-xs text-neutral-500 font-medium">
@@ -186,7 +206,14 @@ export default function GroupsListingPage() {
                   <Users className="w-3.5 h-3.5 text-neutral-400" />
                   <span className="font-bold text-neutral-800">{group.students || 0} Students</span>
                 </div>
-                <span className="text-xs font-semibold text-neutral-500">{group.className || 'All Sections'}</span>
+                {group.className && <span className="font-semibold">{group.className}</span>}
+                <Link
+                  href={`/teacher/groups/${group.id}/discussion`}
+                  className="ds-focus inline-flex min-h-10 items-center gap-1.5 rounded-lg px-2 font-bold text-[#c2410c] hover:underline"
+                >
+                  <MessageSquare className="w-3.5 h-3.5" aria-hidden />
+                  <span>Discussion</span>
+                </Link>
               </div>
             </motion.div>
           ))}

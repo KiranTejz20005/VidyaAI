@@ -2,24 +2,24 @@
 import { NativeSelect } from '@/components/ui/native-select';
 
 
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { motion, AnimatePresence } from 'framer-motion';
 import toast from 'react-hot-toast';
+import { format } from 'date-fns';
 import {
   Plus,
   ChevronLeft,
   ChevronRight,
   Loader2,
-  Calendar,
-  Mic,
 } from 'lucide-react';
 import { createAssignment } from '@/services/assignment.service';
 import { useAssignmentStore } from '@/store/assignment.store';
 import { useGenerationStore } from '@/store/generation.store';
+import { useAttendanceClasses } from '@/hooks/useAttendance';
 import type { QuestionType } from '@/types/assignment.types';
 import { FileUploadZone } from '@/components/assignments/FileUploadZone';
-import { Button, Input } from '@/design-system';
+import { Button, DatePicker, Input } from '@/design-system';
 import { QuestionTypeRow, QuestionRow } from '@/components/assignments/QuestionConfigTable';
 
 
@@ -27,6 +27,8 @@ interface FormData {
   title: string;
   subject: string;
   dueDate: string;
+  /** Empty means every class in the school. */
+  classId: string;
   additionalInfo: string;
 }
 
@@ -61,178 +63,6 @@ function extractGradeHint(input: string): string | null {
   return `Grade ${gradeNum}`;
 }
 
-
-
-
-
-function CustomDatePicker({ value, onChange }: { value: string, onChange: (val: string) => void }) {
-  const [isOpen, setIsOpen] = useState(false);
-  const [currentMonth, setCurrentMonth] = useState(() => {
-    if (value) return new Date(value);
-    return new Date();
-  });
-
-  const popupRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const handleClick = (e: MouseEvent) => {
-      if (popupRef.current && !popupRef.current.contains(e.target as Node)) setIsOpen(false);
-    };
-    if (isOpen) document.addEventListener('mousedown', handleClick);
-    return () => document.removeEventListener('mousedown', handleClick);
-  }, [isOpen]);
-
-  const daysInMonth = new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 0).getDate();
-  const firstDay = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), 1).getDay();
-
-  const days = [];
-  for (let i = 0; i < firstDay; i++) days.push(null);
-  for (let i = 1; i <= daysInMonth; i++) days.push(i);
-
-  const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-
-  const handleSelect = (day: number) => {
-    const d = new Date(currentMonth.getFullYear(), currentMonth.getMonth(), day);
-    const yyyy = d.getFullYear();
-    const mm = String(d.getMonth() + 1).padStart(2, '0');
-    const dd = String(d.getDate()).padStart(2, '0');
-    onChange(`${yyyy}-${mm}-${dd}`);
-    setIsOpen(false);
-  };
-
-  let displayValue = '';
-  if (value) {
-    const [y, m, d] = value.split('-');
-    if (y && m && d) displayValue = `${d}-${m}-${y}`;
-  }
-
-  return (
-    <div style={{ position: 'relative' }} ref={popupRef}>
-      <div 
-        className="input date-input"
-        style={{ 
-          cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'space-between',
-          background: 'white', border: '1px solid var(--border)', padding: '9px 14px', borderRadius: 'var(--radius-md)'
-        }}
-        onClick={() => setIsOpen(!isOpen)}
-      >
-        <span style={{ color: displayValue ? 'var(--text-primary)' : 'var(--text-muted)' }}>
-          {displayValue || 'DD-MM-YYYY'}
-        </span>
-        <Calendar size={18} color="var(--text-muted)" />
-      </div>
-
-      {isOpen && (
-        <div style={{
-          position: 'absolute', top: 'calc(100% + 8px)', left: 0, zIndex: 50,
-          background: 'white', border: '1px solid var(--border)', borderRadius: 'var(--radius-lg)',
-          boxShadow: 'var(--shadow-md)', padding: 16, width: 280
-        }}>
-          {/* Header */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-            <button
-              type="button"
-              aria-label="Previous month"
-              onClick={() => {
-                const today = new Date();
-                const nextPrevMonth= new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1);
-                if (nextPrevMonth.getFullYear() < today.getFullYear() || (nextPrevMonth.getFullYear() === today.getFullYear() && nextPrevMonth.getMonth() < today.getMonth())) {
-                  return;
-                }
-                setCurrentMonth(nextPrevMonth);
-              }}
-              style={{ 
-                background: 'var(--bg-input)', border: 'none', padding: 4, borderRadius: 'var(--radius-sm)',
-                cursor: (currentMonth.getFullYear() === new Date().getFullYear() && currentMonth.getMonth() === new Date().getMonth()) ? 'not-allowed' : 'pointer',
-                opacity: (currentMonth.getFullYear() === new Date().getFullYear() && currentMonth.getMonth() === new Date().getMonth()) ? 0.5 : 1
-              }}
-            >
-              <ChevronLeft size={16} />
-            </button>
-            <span style={{ fontWeight: 600, fontSize: 14, color: 'var(--text-primary)' }}>
-              {months[currentMonth.getMonth()]} {currentMonth.getFullYear()}
-            </span>
-            <button
-              type="button"
-              aria-label="Next month"
-              onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))}
-              style={{ background: 'var(--bg-input)', border: 'none', cursor: 'pointer', padding: 4, borderRadius: 'var(--radius-sm)' }}
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
-
-          {/* Days header */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4, marginBottom: 8 }}>
-            {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
-              <div key={d} style={{ textAlign: 'center', fontSize: 12, fontWeight: 500, color: 'var(--text-muted)' }}>{d}</div>
-            ))}
-          </div>
-
-          {/* Grid */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(7, 1fr)', gap: 4 }}>
-            {days.map((d, i) => {
-              if (d === null) return <div key={i} />;
-              
-              const dateStr = `${currentMonth.getFullYear()}-${String(currentMonth.getMonth() + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-              const isSelected = value === dateStr;
-              const today = new Date();
-              const todayStr = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-              const isToday = todayStr === dateStr;
-              const isPast = dateStr < todayStr;
-
-              return (
-                <button
-                  key={i}
-                  type="button"
-                  disabled={isPast}
-                  onClick={() => !isPast && handleSelect(d)}
-                  style={{
-                    width: 32, height: 32, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    background: isSelected ? '#E8531D' : 'transparent',
-                    color: isSelected ? '#000000' : (isPast ? 'var(--text-muted)' : 'var(--text-primary)'),
-                    borderRadius: 6, border: 'none', cursor: isPast ? 'not-allowed' : 'pointer', fontSize: 13, fontWeight: isSelected || isToday ? 700 : 400,
-                    margin: 'auto',
-                    opacity: isPast ? 0.4 : 1
-                  }}
-                  onMouseOver={(e) => { if (!isSelected && !isPast) e.currentTarget.style.background = 'var(--bg-hover)' }}
-                  onMouseOut={(e) => { if (!isSelected && !isPast) e.currentTarget.style.background = 'transparent' }}
-                >
-                  {d}
-                </button>
-              )
-            })}
-          </div>
-
-          {/* Footer actions */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: 16, borderTop: '1px solid var(--border)', paddingTop: 12 }}>
-            <button 
-              type="button"
-              onClick={() => { onChange(''); setIsOpen(false); }}
-              style={{ background: '#FFF0E8', border: 'none', color: '#E8531D', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: '6px 14px', borderRadius: 100 }}
-            >
-              Clear
-            </button>
-            <button 
-              type="button"
-              onClick={() => {
-                const today = new Date();
-                onChange(`${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`);
-                setIsOpen(false);
-              }}
-              style={{ background: '#FFF0E8', border: 'none', color: '#E8531D', fontSize: 12, fontWeight: 600, cursor: 'pointer', padding: '6px 14px', borderRadius: 100 }}
-            >
-              Today
-            </button>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-
 // ─── Main page ─────────────────────────────────────────────
 const TOTAL_STEPS = 2;
 
@@ -243,12 +73,14 @@ export default function CreateAssignmentPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const { addAssignment } = useAssignmentStore();
   const { setQueued } = useGenerationStore();
+  const { classes, loading: classesLoading, error: classesError } = useAttendanceClasses();
 
   // Basic form data
   const [formData, setFormData] = useState<FormData>({
     title: '',
     subject: '',
     dueDate: '',
+    classId: '',
     additionalInfo: '',
   });
 
@@ -341,6 +173,7 @@ export default function CreateAssignmentPage() {
         subject,
         description: (formData.additionalInfo || '').slice(0, 2000),
         dueDate: formData.dueDate,
+        ...(formData.classId ? { classId: formData.classId } : {}),
         duration: durationMinutes,
         totalMarks,
         questionConfig: {
@@ -545,28 +378,8 @@ export default function CreateAssignmentPage() {
                       rows={3}
                       placeholder="e.g. Generate a question paper for 3 hour exam duration..."
                       className="input"
-                      style={{ resize: 'none', paddingRight: 36 }}
+                      style={{ resize: 'none' }}
                     />
-                    <button
-                      type="button"
-                      style={{
-                        position: 'absolute',
-                        right: 10,
-                        bottom: 10,
-                        width: 28,
-                        height: 28,
-                        border: 'none',
-                        background: 'none',
-                        cursor: 'pointer',
-                        color: 'var(--text-muted)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                      }}
-                      aria-label="Voice input"
-                    >
-                      <Mic size={15} />
-                    </button>
                   </div>
                 </div>
               </motion.div>
@@ -611,10 +424,33 @@ export default function CreateAssignmentPage() {
                   </NativeSelect>
                 </div>
 
+                <div className="input-group" style={{ marginBottom: 16 }}>
+                  <label className="label" htmlFor="classId">Class</label>
+                  <NativeSelect
+                    id="classId"
+                    value={formData.classId}
+                    onChange={(e) => setFormData((d) => ({ ...d, classId: e.target.value }))}
+                    className="input"
+                    disabled={classesLoading}
+                  >
+                    <option value="">All classes in the school</option>
+                    {classes.map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}</option>
+                    ))}
+                  </NativeSelect>
+                  <p style={{ fontSize: 12, color: 'var(--text-muted)', marginTop: 6 }}>
+                    {classesError
+                      ? 'Your classes could not be loaded, so this would go to the whole school. Reload to choose a class.'
+                      : 'Only students of this class will see the assessment once it is published.'}
+                  </p>
+                </div>
+
                 {/* Due Date */}
                 <div className="input-group" style={{ marginBottom: 16 }}>
-                  <label className="label" htmlFor="dueDate">Due Date</label>
-                  <CustomDatePicker
+                  <DatePicker
+                    id="dueDate"
+                    label="Due Date"
+                    min={format(new Date(), 'yyyy-MM-dd')}
                     value={formData.dueDate}
                     onChange={(val) => setFormData((d) => ({ ...d, dueDate: val }))}
                   />

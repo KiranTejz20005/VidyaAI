@@ -19,7 +19,6 @@ import {
   Rocket,
   ShieldCheck,
   Check,
-  Compass,
   Lightbulb,
   Building2,
   User,
@@ -99,8 +98,7 @@ export default function OnboardingPage() {
   const [subject, setSubject] = useState('');
   const [studentId, setStudentId] = useState('');
   const [academicYear, setAcademicYear] = useState('2nd Year');
-  const [selectedInterests, setSelectedInterests] = useState<string[]>(['Data Structures & Algorithms', 'Artificial Intelligence']);
-  const [classCode, setClassCode] = useState('');
+  const [selectedInterests, setSelectedInterests] = useState<string[]>([]);
 
   // College search state
   const [collegeSearchQuery, setCollegeSearchQuery] = useState('');
@@ -175,13 +173,6 @@ export default function OnboardingPage() {
           title: 'Choose learning preferences',
           description: 'Select subject areas for personalized AI study materials and recommendations.',
           icon: Lightbulb,
-          actionLabel: 'Save Preferences'
-        },
-        {
-          id: 'class_code',
-          title: 'Enter class join code (Optional)',
-          description: 'Link directly to your teacher’s class or explore public subject groups.',
-          icon: Compass,
           actionLabel: 'Complete Setup'
         }
       ];
@@ -277,8 +268,16 @@ export default function OnboardingPage() {
       toast.error('Student name is required');
       return;
     }
-    const roll = newStudentRoll.trim() || `R-${Date.now().toString().slice(-4)}`;
-    const email = newStudentEmail.trim() || `${newStudentName.toLowerCase().replace(/\s+/g, '.')}@student.edu`;
+    const email = newStudentEmail.trim().toLowerCase();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      toast.error('Enter the student\'s real email address. It links them to their account.');
+      return;
+    }
+    if (students.some((s) => s.email === email)) {
+      toast.error('That email address is already on the list.');
+      return;
+    }
+    const roll = newStudentRoll.trim();
 
     setStudents((prev) => [...prev, { name: newStudentName.trim(), rollNo: roll, email }]);
     setNewStudentName('');
@@ -289,16 +288,6 @@ export default function OnboardingPage() {
 
   const removeStudent = (index: number) => {
     setStudents((prev) => prev.filter((_, i) => i !== index));
-  };
-
-  const addSampleRoster = () => {
-    const samples: StudentInput[] = [
-      { name: 'Alex Johnson', rollNo: 'CS-101', email: 'alex.j@student.edu' },
-      { name: 'Sophia Chen', rollNo: 'CS-102', email: 'sophia.c@student.edu' },
-      { name: 'Marcus Vance', rollNo: 'CS-103', email: 'marcus.v@student.edu' }
-    ];
-    setStudents(samples);
-    toast.success('Added sample student roster');
   };
 
   const validateStep = (stepId: string): boolean => {
@@ -358,8 +347,8 @@ export default function OnboardingPage() {
         lastName,
         organizationName: finalOrgName,
         department: department || 'General Studies',
-        className: className || (userRole === 'STUDENT' ? 'General Student Track' : 'Class 1A'),
-        subject: subject || (userRole === 'STUDENT' ? selectedInterests[0] || 'Core Track' : 'Core Syllabus'),
+        className: className.trim(),
+        subject: subject.trim(),
         students,
         profileExtras: {
           // Declared institution only — never assigns organizationId (Phase 3).
@@ -370,7 +359,6 @@ export default function OnboardingPage() {
             ? {
                 studentId: studentId.trim() || undefined,
                 interests: selectedInterests,
-                classCode: classCode.trim() || undefined,
               }
             : { title: title.trim() || undefined }),
         },
@@ -383,7 +371,8 @@ export default function OnboardingPage() {
           setCompletedStepIds(new Set(steps.map((s) => s.id)));
         }
         setIsFinished(true);
-        toast.success('Onboarding complete!');
+        if (result.warnings?.length) toast.error(`Setup finished, but ${result.warnings.join(' ')}`, { duration: 10000 });
+        else toast.success('Onboarding complete!');
         router.replace(getDashboardRoute(user?.role || userRole));
       } else {
         toast.error(`${result.error || 'Failed to complete onboarding.'} Please try again.`);
@@ -665,8 +654,9 @@ export default function OnboardingPage() {
                             <div className="space-y-3">
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">First Name *</label>
+                                  <label htmlFor="onboarding-firstName" className="text-xs font-semibold text-foreground">First Name *</label>
                                   <input
+                                    id="onboarding-firstName"
                                     type="text"
                                     value={firstName}
                                     onChange={(e) => setFirstName(e.target.value)}
@@ -675,8 +665,9 @@ export default function OnboardingPage() {
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">Last Name *</label>
+                                  <label htmlFor="onboarding-lastName" className="text-xs font-semibold text-foreground">Last Name *</label>
                                   <input
+                                    id="onboarding-lastName"
                                     type="text"
                                     value={lastName}
                                     onChange={(e) => setLastName(e.target.value)}
@@ -688,10 +679,11 @@ export default function OnboardingPage() {
 
                               {userRole === 'STUDENT' ? (
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">
+                                  <label htmlFor="onboarding-studentId" className="text-xs font-semibold text-foreground">
                                     Student ID / Roll Number (Optional)
                                   </label>
                                   <input
+                                    id="onboarding-studentId"
                                     type="text"
                                     value={studentId}
                                     onChange={(e) => setStudentId(e.target.value)}
@@ -701,10 +693,11 @@ export default function OnboardingPage() {
                                 </div>
                               ) : (
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">
+                                  <label htmlFor="onboarding-title" className="text-xs font-semibold text-foreground">
                                     Academic Designation / Title
                                   </label>
                                   <input
+                                    id="onboarding-title"
                                     type="text"
                                     value={title}
                                     onChange={(e) => setTitle(e.target.value)}
@@ -721,7 +714,7 @@ export default function OnboardingPage() {
                             <div className="space-y-3">
                               <div>
                                 <div className="flex items-center justify-between">
-                                  <label className="text-xs font-semibold text-foreground">
+                                  <label htmlFor="onboarding-college" className="text-xs font-semibold text-foreground">
                                     College / University Name *
                                   </label>
                                   {organizationName && (
@@ -734,6 +727,7 @@ export default function OnboardingPage() {
                                 <div className="relative mt-1">
                                   <Search className="absolute left-3 top-2.5 size-4 text-muted-foreground" />
                                   <input
+                                    id="onboarding-college"
                                     type="text"
                                     value={collegeSearchQuery}
                                     onChange={(e) => {
@@ -838,8 +832,9 @@ export default function OnboardingPage() {
                             <div className="space-y-3">
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">Department Name *</label>
+                                  <label htmlFor="onboarding-department" className="text-xs font-semibold text-foreground">Department Name *</label>
                                   <input
+                                    id="onboarding-department"
                                     type="text"
                                     value={department}
                                     onChange={(e) => setDepartment(e.target.value)}
@@ -850,8 +845,9 @@ export default function OnboardingPage() {
 
                                 {userRole === 'STUDENT' && (
                                   <div>
-                                    <label className="text-xs font-semibold text-foreground">Current Year / Grade</label>
+                                    <label htmlFor="onboarding-year" className="text-xs font-semibold text-foreground">Current Year / Grade</label>
                                     <select
+                                      id="onboarding-year"
                                       value={academicYear}
                                       onChange={(e) => setAcademicYear(e.target.value)}
                                       className="mt-1 w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
@@ -898,32 +894,14 @@ export default function OnboardingPage() {
                             </div>
                           )}
 
-                          {/* STEP 5: CLASS JOIN CODE (STUDENT) */}
-                          {stepItem.id === 'class_code' && (
-                            <div className="space-y-2">
-                              <label className="text-xs font-semibold text-foreground">
-                                Class Invitation Code (Optional)
-                              </label>
-                              <input
-                                type="text"
-                                value={classCode}
-                                onChange={(e) => setClassCode(e.target.value)}
-                                placeholder="e.g. CS-101-JOIN"
-                                className="w-full rounded-lg border border-input bg-background px-3 py-2 text-sm text-foreground focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
-                              />
-                              <p className="text-xs text-muted-foreground">
-                                Link to your teacher&apos;s class room or explore public study groups.
-                              </p>
-                            </div>
-                          )}
-
                           {/* TEACHER CLASS SETUP */}
                           {stepItem.id === 'class_setup' && (
                             <div className="space-y-3">
                               <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">Class / Section Name *</label>
+                                  <label htmlFor="onboarding-className" className="text-xs font-semibold text-foreground">Class / Section Name *</label>
                                   <input
+                                    id="onboarding-className"
                                     type="text"
                                     value={className}
                                     onChange={(e) => setClassName(e.target.value)}
@@ -932,8 +910,9 @@ export default function OnboardingPage() {
                                   />
                                 </div>
                                 <div>
-                                  <label className="text-xs font-semibold text-foreground">Subject *</label>
+                                  <label htmlFor="onboarding-subject" className="text-xs font-semibold text-foreground">Subject *</label>
                                   <input
+                                    id="onboarding-subject"
                                     type="text"
                                     value={subject}
                                     onChange={(e) => setSubject(e.target.value)}
@@ -950,19 +929,13 @@ export default function OnboardingPage() {
                             <div className="space-y-3">
                               <div className="flex items-center justify-between">
                                 <label className="text-xs font-semibold text-foreground">Add Student Roster</label>
-                                <button
-                                  type="button"
-                                  onClick={addSampleRoster}
-                                  className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
-                                >
-                                  + Insert Sample Roster
-                                </button>
                               </div>
 
                               <div className="rounded-xl border border-border bg-background p-3">
                                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
                                   <input
                                     type="text"
+                                    aria-label="Student Name"
                                     placeholder="Student Name"
                                     value={newStudentName}
                                     onChange={(e) => setNewStudentName(e.target.value)}
@@ -970,6 +943,7 @@ export default function OnboardingPage() {
                                   />
                                   <input
                                     type="text"
+                                    aria-label="Roll Number"
                                     placeholder="Roll Number"
                                     value={newStudentRoll}
                                     onChange={(e) => setNewStudentRoll(e.target.value)}
@@ -978,6 +952,7 @@ export default function OnboardingPage() {
                                   <div className="flex gap-1.5">
                                     <input
                                       type="email"
+                                      aria-label="Email"
                                       placeholder="Email"
                                       value={newStudentEmail}
                                       onChange={(e) => setNewStudentEmail(e.target.value)}
@@ -986,6 +961,7 @@ export default function OnboardingPage() {
                                     <button
                                       type="button"
                                       onClick={addStudent}
+                                      aria-label="Add student"
                                       className="inline-flex shrink-0 items-center justify-center rounded-md bg-emerald-500 px-3 py-1.5 text-xs font-bold text-white hover:bg-emerald-600"
                                     >
                                       <Plus className="size-3.5" />
@@ -1007,7 +983,7 @@ export default function OnboardingPage() {
                                       </div>
                                       <div>
                                         <span className="font-semibold text-foreground">{st.name}</span>
-                                        <span className="ml-2 text-muted-foreground">({st.rollNo})</span>
+                                        <span className="ml-2 text-muted-foreground">{st.rollNo || st.email}</span>
                                       </div>
                                     </div>
                                     <button

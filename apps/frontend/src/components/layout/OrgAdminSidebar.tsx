@@ -18,7 +18,6 @@ import {
   ShieldCheck,
   Settings,
   Target,
-  Building2,
   CreditCard,
   History,
   MessageSquareWarning,
@@ -67,10 +66,7 @@ export function OrgAdminSidebar() {
         .then((res: any) => {
           if (res.data?.success && Array.isArray(res.data.data)) {
             const pending = res.data.data.filter(
-              (item: any) =>
-                item.status === 'PENDING' ||
-                item.status === 'PENDING_APPROVAL' ||
-                item.status === 'COMPLETED'
+              (item: any) => item.status === 'PENDING' || item.status === 'PENDING_APPROVAL'
             ).length;
             setPendingApprovalsCount(pending);
           } else {
@@ -104,7 +100,6 @@ export function OrgAdminSidebar() {
         { href: ROUTES.ORG_ADMIN.USERS, label: 'Faculty & Students', icon: Users },
         { href: ROUTES.ORG_ADMIN.CLASSES, label: 'Classes & Sections', icon: BookOpen },
         { href: '/admin/obe', label: 'OBE & Curriculum', icon: Target },
-        { href: '/admin/departments', label: 'Departments', icon: Building2 },
       ],
     },
     {
@@ -122,7 +117,7 @@ export function OrgAdminSidebar() {
   const displayName = user?.firstName
     ? `${user.firstName} ${user.lastName || ''}`.trim()
     : 'Org Admin';
-  const displayEmail = user?.email || 'admin@vidyaai.com';
+  const displayEmail = user?.email || '';
   const initials = displayName
     .split(' ')
     .map((n) => n[0])
@@ -220,23 +215,24 @@ export function OrgAdminSidebar() {
                 <Search className="w-4 h-4" />
               </motion.button>
             ) : (
-              <motion.div
+              <motion.button
+                type="button"
                 key="search-expanded"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.15 }}
                 onClick={handleOpenSearch}
-                className="relative flex items-center w-full bg-neutral-50 border border-neutral-200/90 rounded-xl px-3 py-1.5 cursor-pointer hover:border-neutral-300 hover:bg-neutral-100/60 transition-colors group"
+                className="relative ds-focus flex items-center w-full bg-neutral-50 border border-neutral-200/90 rounded-xl px-3 py-1.5 cursor-pointer hover:border-neutral-300 hover:bg-neutral-100/60 transition-colors group"
               >
                 <Search className="w-3.5 h-3.5 text-neutral-400 group-hover:text-neutral-600 transition-colors shrink-0 mr-2" />
-                <span className="text-xs text-neutral-400 flex-1 truncate">
+                <span className="text-xs text-neutral-400 flex-1 truncate text-left">
                   Search
                 </span>
                 <kbd className="text-[11px] font-mono text-neutral-400 bg-white px-1.5 py-0.5 rounded border border-neutral-200 shadow-2xs shrink-0">
                   Ctrl+D
                 </kbd>
-              </motion.div>
+              </motion.button>
             )}
           </AnimatePresence>
         </div>
@@ -357,7 +353,6 @@ export function OrgAdminSidebar() {
                     initials || 'AD'
                   )}
                 </div>
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
               </div>
 
               <AnimatePresence initial={false}>

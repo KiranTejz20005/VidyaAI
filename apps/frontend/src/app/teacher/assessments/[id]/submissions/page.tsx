@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useRouter, useParams } from 'next/navigation';
 import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
@@ -8,82 +8,52 @@ import { DataTable } from '@/design-system/DataTable';
 import { ErrorState } from '@/design-system/ErrorState';
 import { EmptyState } from '@/design-system/EmptyState';
 import { Button } from '@/design-system/Button';
-import { FileText, CheckCircle2, AlertCircle, ChevronRight, Sparkles, LayoutDashboard } from 'lucide-react';
+import { Badge } from '@/design-system/Badge';
+import { ChevronRight, ClipboardCheck, FileText, LayoutDashboard, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { bulkEvaluate, getBulkEvaluateJobStatus, listSubmissionsForGrading } from '@/services/grading.service';
-
-interface Submission {
-  id: string;
-  studentId: string;
-  studentName: string;
-  status: string;
-  submittedAt: string;
-  evaluations: any[];
-}
+import { bulkEvaluate, listSubmissionsForGrading } from '@/services/grading.service';
+import { isGraded, studentLabel, submissionStatus } from '@/lib/grading-assessment';
+import { requestErrorMessage } from '@/lib/grading-review';
+import type { Submission } from '@/types/grading.types';
 
 export default function SubmissionsListPage() {
   const [submissions, setSubmissions] = useState<Submission[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [starting, setStarting] = useState(false);
   const router = useRouter();
   const params = useParams();
   const assignmentId = params.id as string;
 
-  const fetchSubmissions = async () => {
+  const fetchSubmissions = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
     try {
-      setLoading(true);
-      setLoadError(null);
-      const data = await listSubmissionsForGrading(assignmentId);
-      setSubmissions(
-        data.map((s: any) => ({
-          id: s.id,
-          studentId: s.studentId,
-          studentName: s.studentName || s.student?.name || 'Student',
-          status: s.status,
-          submittedAt: s.submittedAt || s.createdAt,
-          evaluations: s.evaluations || [],
-        })),
-      );
-    } catch {
-      setLoadError('Failed to load submissions');
-      toast.error('Failed to load submissions');
+      setSubmissions(await listSubmissionsForGrading(assignmentId));
+    } catch (err) {
+      setLoadError(requestErrorMessage(err, 'Failed to load submissions'));
     } finally {
       setLoading(false);
     }
-  };
-
-  useEffect(() => {
-    if (assignmentId) fetchSubmissions();
   }, [assignmentId]);
 
+  useEffect(() => {
+    if (assignmentId) void fetchSubmissions();
+  }, [assignmentId, fetchSubmissions]);
+
   const handleBulkGrade = async () => {
-    toast.loading('Queuing bulk AI grading...', { id: 'bulk-grade' });
+    setStarting(true);
     try {
-      const { jobId } = await bulkEvaluate(assignmentId);
-      toast.success(`Bulk job queued (${jobId.slice(0, 8)}…)`, { id: 'bulk-grade' });
-      // Poll briefly then refresh list — processing continues in the worker
-      for (let i = 0; i < 5; i++) {
-        await new Promise((r) => setTimeout(r, 2000));
-        try {
-          const status = await getBulkEvaluateJobStatus(jobId);
-          if (status && (status as any).status && ['completed', 'COMPLETED', 'failed', 'FAILED'].includes(String((status as any).status))) {
-            break;
-          }
-        } catch {
-          toast.error('Bulk grading job status unavailable', { id: 'bulk-grade' });
-          break;
-        }
-      }
-      fetchSubmissions();
-    } catch (err: any) {
-      toast.error(
-        `${err.response?.data?.error || 'Bulk grading failed'}. Use Bulk AI Grade to retry.`,
-        { id: 'bulk-grade' },
-      );
+      await bulkEvaluate(assignmentId);
+      // The dashboard picks up the run that was just started and follows it to the end.
+      router.push(`/teacher/assessments/${assignmentId}/bulk`);
+    } catch (err) {
+      toast.error(requestErrorMessage(err, 'Bulk grading could not be started.'));
+      setStarting(false);
     }
   };
 
-  const pendingCount = submissions.filter(s => s.status !== 'GRADED').length;
+  const pendingCount = submissions.filter((s) => s.status === 'SUBMITTED').length;
 
   const columns = [
     {
@@ -92,31 +62,25 @@ export default function SubmissionsListPage() {
       render: (_: unknown, sub: Submission) => (
         <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
           <div aria-hidden style={{ width: 32, height: 32, borderRadius: '50%', background: 'var(--brand)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 600, fontSize: 12, flexShrink: 0 }}>
-            {sub.studentName.charAt(0).toUpperCase()}
+            {studentLabel(sub).charAt(0).toUpperCase()}
           </div>
-          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{sub.studentName}</span>
+          <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{studentLabel(sub)}</span>
         </div>
       ),
     },
     {
       key: 'status',
       header: 'Status',
-      render: (_: unknown, sub: Submission) =>
-        sub.status === 'GRADED' ? (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600, background: '#D1FAE5', color: '#065F46' }}>
-            <CheckCircle2 size={12} aria-hidden /> Graded
-          </span>
-        ) : (
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '4px 10px', borderRadius: 12, fontSize: 12, fontWeight: 600, background: '#FEF3C7', color: '#92400E' }}>
-            <AlertCircle size={12} aria-hidden /> Pending
-          </span>
-        ),
+      render: (_: unknown, sub: Submission) => {
+        const status = submissionStatus(sub.status);
+        return <Badge variant={status.variant}>{status.label}</Badge>;
+      },
     },
     {
       key: 'score',
       header: 'Score',
       render: (_: unknown, sub: Submission) => {
-        const latestEval = sub.evaluations?.[0];
+        const latestEval = isGraded(sub) ? sub.evaluations?.[0] : undefined;
         return <span style={{ fontWeight: 600 }}>{latestEval ? `${latestEval.score} / ${latestEval.totalMarks}` : '-'}</span>;
       },
     },
@@ -150,8 +114,12 @@ export default function SubmissionsListPage() {
               <LayoutDashboard size={16} style={{ marginRight: 8 }} aria-hidden />
               Bulk review dashboard
             </Button>
+            <Button variant="outline" onClick={() => router.push(`/teacher/assessments/${assignmentId}/review`)}>
+              <ClipboardCheck size={16} style={{ marginRight: 8 }} aria-hidden />
+              Review and publish
+            </Button>
             {pendingCount > 0 && (
-              <Button variant="outline" onClick={handleBulkGrade}>
+              <Button variant="outline" onClick={() => void handleBulkGrade()} loading={starting}>
                 <Sparkles size={16} style={{ marginRight: 8, color: 'var(--brand)' }} aria-hidden />
                 Bulk AI Grade ({pendingCount})
               </Button>
@@ -163,7 +131,7 @@ export default function SubmissionsListPage() {
 
       <Card padding="0">
         {loadError ? (
-          <ErrorState message={loadError} onRetry={fetchSubmissions} />
+          <ErrorState message={loadError} onRetry={() => void fetchSubmissions()} />
         ) : !loading && submissions.length === 0 ? (
           <EmptyState
             icon={<FileText size={48} aria-hidden />}

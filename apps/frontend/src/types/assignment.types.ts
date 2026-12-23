@@ -59,6 +59,8 @@ export interface GenerationMeta {
   failureReason: string | null;
   completedAt: string | null;
   partialPaper: object | null;
+  /** Uploads that could not be read, missing answers: what the teacher should check. */
+  sourceWarnings?: string[];
 }
 
 export interface CanonicalPaperMetadata {

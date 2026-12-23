@@ -1,131 +1,161 @@
 'use client';
 
-import { PageHeader } from '@/design-system/PageHeader';
-import { Card } from '@/design-system/Card';
-import { Button } from '@/design-system/Button';
-import { CreditCard, Zap, Users, Download, ArrowUpRight, CheckCircle2, ShieldAlert } from 'lucide-react';
-import toast from 'react-hot-toast';
+import { useCallback, useEffect, useState } from 'react';
+import { CreditCard, Receipt } from 'lucide-react';
+import { Badge, Card, EmptyState, ErrorState, LoadingState, PageHeader } from '@/design-system';
+import { api } from '@/lib/api';
+import { orgQuery, serverMessage } from '@/lib/admin-accounts';
+import { formatCount, humanize, usedPercent } from '@/lib/admin-format';
+import { useAdminAuthStore } from '@/store/admin-auth.store';
 
-export default function BillingDashboard() {
-  const handleUpgrade = () => {
-    toast.success('Redirecting to Payment Gateway (Stripe/Paddle)...');
-  };
+interface Invoice {
+  id: string;
+  amount: number;
+  currency: string;
+  status: string;
+  pdfUrl?: string | null;
+  createdAt: string;
+}
+
+interface BillingData {
+  plan: string;
+  status: string;
+  expiresAt: string | null;
+  invoices: Invoice[];
+  usage: Record<string, number>;
+  limits: Record<string, number>;
+}
+
+const USAGE_ROWS = [
+  { key: 'generations', label: 'AI generations', unit: '' },
+  { key: 'tokens', label: 'AI tokens', unit: '' },
+  { key: 'storageMb', label: 'Storage', unit: ' MB' },
+];
+
+function formatMoney(amount: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat('en-US', { style: 'currency', currency }).format(amount);
+  } catch {
+    return `${amount} ${currency}`;
+  }
+}
+
+export default function BillingPage() {
+  const orgId = useAdminAuthStore((s) => s.activeOrganizationId);
+
+  const [data, setData] = useState<BillingData | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
+
+  const load = useCallback(async () => {
+    if (!orgId) {
+      setLoading(false);
+      return;
+    }
+    setLoading(true);
+    setError(null);
+    try {
+      const query = orgQuery(orgId);
+      // In order: the first call creates the free subscription the second one reads.
+      const subscription = (await api.get(`/admin/billing/subscriptions/${orgId}${query}`)).data.data;
+      const usage = (await api.get(`/admin/billing/usage/${orgId}${query}`)).data.data;
+      setData({
+        plan: subscription.plan,
+        status: subscription.status,
+        expiresAt: subscription.expiresAt ?? null,
+        invoices: subscription.invoices ?? [],
+        usage: usage?.usage ?? {},
+        limits: usage?.limits ?? {},
+      });
+    } catch (err) {
+      setError(serverMessage(err, 'Billing details could not be loaded.'));
+    } finally {
+      setLoading(false);
+    }
+  }, [orgId]);
+
+  useEffect(() => {
+    void load();
+  }, [load]);
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 24, padding: 24 }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
-        <PageHeader
-          title="Billing & Entitlements"
-          subtitle="Manage your SaaS subscription, AI compute quotas, and seat licenses."
-        />
-        <Button variant="primary" onClick={handleUpgrade}><ArrowUpRight size={16} style={{ marginRight: 8 }} /> Upgrade Plan</Button>
-      </div>
+    <div className="mx-auto w-full max-w-[1200px] p-4 md:p-8">
+      <PageHeader title="Billing" subtitle="Your plan, what you have used and your invoices." />
 
-      <div style={{ display: 'grid', gridTemplateColumns: '2fr 1fr', gap: 24 }}>
-        
-        {/* Active Plan & Seat Limits */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          <Card padding="24px" style={{ background: 'var(--brand-light)', border: '1px solid var(--brand)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div>
-                <span style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--brand)', textTransform: 'uppercase', letterSpacing: 1 }}>Current Plan</span>
-                <h3 style={{ fontSize: '24px', fontWeight: 800, margin: '4px 0', color: 'var(--text-primary)' }}>Starter Tier</h3>
-                <p style={{ margin: 0, fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>$299 / month • Renews on July 14, 2026</p>
-              </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 12px', background: 'white', borderRadius: 20, fontSize: 'var(--text-sm)', fontWeight: 600, color: '#059669', boxShadow: 'var(--shadow-sm)' }}>
-                <CheckCircle2 size={16} /> Active
-              </div>
+      {loading ? (
+        <LoadingState lines={6} />
+      ) : !orgId ? (
+        <Card>
+          <EmptyState icon={<CreditCard size={24} />} title="Choose an organization" description="Billing belongs to one organization. Open one first to see its plan." />
+        </Card>
+      ) : error || !data ? (
+        <ErrorState message={error ?? undefined} onRetry={load} />
+      ) : (
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <Card padding="24px">
+            <h2 className="text-base font-bold text-gray-900">Plan</h2>
+            <div className="mt-4 flex flex-wrap items-center gap-3">
+              <span className="text-2xl font-bold text-gray-900">{humanize(data.plan)}</span>
+              <Badge variant={data.status === 'ACTIVE' ? 'success' : 'warning'}>{humanize(data.status)}</Badge>
             </div>
+            <p className="mt-3 text-sm text-gray-600">
+              {data.expiresAt ? `Ends on ${new Date(data.expiresAt).toLocaleDateString()}.` : 'No end date is set.'} To change your plan, contact the platform administrator.
+            </p>
           </Card>
 
           <Card padding="24px">
-            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: '0 0 20px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Users size={20} color="var(--brand)" /> Seat Licensing
-            </h3>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                <span>Active Users (Teachers & Admins)</span>
-                <span>45 / 50 Seats</span>
-              </div>
-              <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 4, overflow: 'hidden' }}>
-                <div style={{ width: '90%', height: '100%', background: '#F59E0B' }} />
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)', marginTop: 4 }}>
-                <span style={{ color: '#D97706', display: 'flex', alignItems: 'center', gap: 4 }}><ShieldAlert size={12} /> Near seat limit</span>
-                <span style={{ color: 'var(--brand)', cursor: 'pointer', fontWeight: 600 }}>Buy more seats</span>
-              </div>
-            </div>
+            <h2 className="text-base font-bold text-gray-900">Usage</h2>
+            <dl className="mt-4 flex flex-col gap-5">
+              {USAGE_ROWS.map(({ key, label, unit }) => {
+                const used = data.usage[key];
+                const limit = data.limits[key];
+                const percent = usedPercent(used, limit);
+                return (
+                  <div key={key}>
+                    <div className="flex justify-between gap-4 text-sm">
+                      <dt className="font-semibold text-gray-700">{label}</dt>
+                      <dd className="tabular-nums text-gray-600">
+                        {formatCount(used)}
+                        {percent !== null ? ` of ${formatCount(limit)}` : ''}
+                        {unit}
+                      </dd>
+                    </div>
+                    {percent !== null && (
+                      <div role="progressbar" aria-label={label} aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100} className="mt-2 h-2 overflow-hidden rounded-full bg-gray-100">
+                        <div className={`h-full rounded-full ${percent >= 90 ? 'bg-red-500' : 'bg-gray-900'}`} style={{ width: `${percent}%` }} />
+                      </div>
+                    )}
+                  </div>
+                );
+              })}
+            </dl>
           </Card>
 
-          <Card padding="24px">
-            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: '0 0 20px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Zap size={20} color="#8B5CF6" /> AI Compute Credits (Metered)
-            </h3>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 'var(--text-sm)', fontWeight: 600 }}>
-                <span>Tokens Consumed (RAG & Generation)</span>
-                <span>1.2M / 2.0M Credits</span>
-              </div>
-              <div style={{ height: 8, background: 'var(--bg-muted)', borderRadius: 4, overflow: 'hidden' }}>
-                <div style={{ width: '60%', height: '100%', background: '#8B5CF6' }} />
-              </div>
-              <p style={{ margin: '8px 0 0 0', fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>
-                Your plan includes 2M AI Credits per month. Overage is billed at $0.02 per 1k credits.
-              </p>
-            </div>
+          <Card padding="24px" className="lg:col-span-2">
+            <h2 className="text-base font-bold text-gray-900">Invoices</h2>
+            {data.invoices.length === 0 ? (
+              <EmptyState icon={<Receipt size={24} />} title="No invoices" description="Invoices will be listed here once one is issued." />
+            ) : (
+              <ul className="mt-4 divide-y divide-gray-100">
+                {data.invoices.map((invoice) => (
+                  <li key={invoice.id} className="flex flex-wrap items-center justify-between gap-3 py-3 text-sm">
+                    <span className="text-gray-600">{new Date(invoice.createdAt).toLocaleDateString()}</span>
+                    <span className="font-semibold tabular-nums text-gray-900">{formatMoney(invoice.amount, invoice.currency)}</span>
+                    <Badge variant={invoice.status === 'PAID' ? 'success' : 'pending'}>{humanize(invoice.status)}</Badge>
+                    {invoice.pdfUrl ? (
+                      <a href={invoice.pdfUrl} target="_blank" rel="noopener noreferrer" className="font-semibold underline underline-offset-4">
+                        Open PDF
+                      </a>
+                    ) : (
+                      <span className="text-gray-500">No PDF</span>
+                    )}
+                  </li>
+                ))}
+              </ul>
+            )}
           </Card>
         </div>
-
-        {/* Payment History & Methods */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
-          
-          <Card padding="24px">
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 20 }}>
-              <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: 8 }}>
-                <CreditCard size={20} color="var(--text-secondary)" /> Payment Method
-              </h3>
-              <Button variant="outline" size="sm">Update</Button>
-            </div>
-            
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: 16, border: '1px solid var(--border)', borderRadius: 8 }}>
-              <div style={{ width: 48, height: 32, background: '#1A1F36', borderRadius: 4, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 700, fontSize: 12 }}>
-                VISA
-              </div>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>•••• •••• •••• 4242</div>
-                <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>Expires 12/28</div>
-              </div>
-            </div>
-          </Card>
-
-          <Card padding="24px">
-            <h3 style={{ fontSize: 'var(--text-lg)', fontWeight: 700, margin: '0 0 20px 0' }}>Invoice History</h3>
-            
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-              {[
-                { date: 'Jun 14, 2026', amount: '$299.00', status: 'Paid' },
-                { date: 'May 14, 2026', amount: '$299.00', status: 'Paid' },
-                { date: 'Apr 14, 2026', amount: '$314.50', status: 'Paid (Overage)' }
-              ].map((inv, i) => (
-                <div key={i} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 0', borderBottom: i !== 2 ? '1px solid var(--border-subtle)' : 'none' }}>
-                  <div>
-                    <div style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{inv.date}</div>
-                    <div style={{ fontSize: 'var(--text-xs)', color: 'var(--text-secondary)' }}>{inv.status}</div>
-                  </div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
-                    <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{inv.amount}</span>
-                    <Button variant="outline" size="sm"><Download size={14} /></Button>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </Card>
-          
-        </div>
-
-      </div>
+      )}
     </div>
   );
 }

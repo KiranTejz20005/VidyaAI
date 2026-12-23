@@ -19,16 +19,16 @@ export default function ProfilePage() {
   if (isLoading) return <LoadingState lines={6} />;
 
   const formattedRole = user?.role ? user.role.charAt(0).toUpperCase() + user.role.slice(1).toLowerCase().replace('_', ' ') : 'Student';
-  const userGender = (user?.preferences?.gender as 'male' | 'female' | 'other') || 'male';
+  const userGender = (user?.preferences?.gender as ProfileData['gender']) || 'other';
 
   const initialData: ProfileData = {
     fullName: user ? `${user.firstName || ''} ${user.lastName || ''}`.trim() : 'User',
     email: user?.email || '',
     gender: userGender,
-    timezone: user?.preferences?.timezone || 'GMT-8',
+    timezone: user?.preferences?.timezone || '',
     role: formattedRole,
     avatarUrl: user?.avatar || getDefaultAvatarByGender(userGender),
-    lastUpdated: user?.preferences?.lastUpdated || new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }),
+    lastUpdated: user?.preferences?.lastUpdated || '',
   };
 
   const handleSaveProfile = async (updated: ProfileData) => {
@@ -46,8 +46,9 @@ export default function ProfilePage() {
 
       await apiClient.put('/auth/me/profile', {
         firstName,
-        lastName,
-        email: updated.email,
+        ...(lastName ? { lastName } : {}),
+        // Changing the address needs the password, so it is only sent when it really changed.
+        ...(updated.email !== user?.email ? { email: updated.email, currentPassword: updated.currentPassword } : {}),
         avatar: updated.avatarUrl,
       });
 
@@ -132,7 +133,7 @@ export default function ProfilePage() {
             <Globe size={18} color="var(--text-muted)" />
             <div>
               <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Timezone</p>
-              <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.preferences?.timezone || 'GMT-8'}</p>
+              <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.preferences?.timezone || 'Not set'}</p>
             </div>
           </div>
 
@@ -140,7 +141,7 @@ export default function ProfilePage() {
             <Clock size={18} color="var(--text-muted)" />
             <div>
               <p style={{ fontSize: 12, color: 'var(--text-muted)', marginBottom: 2 }}>Working Hours</p>
-              <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.preferences?.workingHours || '9:00 AM - 5:00 PM'}</p>
+              <p style={{ fontSize: 14, fontWeight: 500 }}>{user?.preferences?.workingHours || 'Not set'}</p>
             </div>
           </div>
 

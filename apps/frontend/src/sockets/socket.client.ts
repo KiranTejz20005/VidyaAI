@@ -6,6 +6,7 @@ const isSocketDebugEnabled = process.env.NODE_ENV === 'development';
 
 let socket: Socket | null = null;
 let reconnectCount = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
 const subscriptions = new Set<string>();
 
 export function getSocket(): Socket {
@@ -21,9 +22,9 @@ export function getSocket(): Socket {
       auth: (cb) => cb({ token: getApiToken() }),
       transports: ['websocket', 'polling'],
       reconnection: true,
-      reconnectionAttempts: 20,
+      reconnectionAttempts: Infinity,
       reconnectionDelay: 1000,
-      reconnectionDelayMax: 15000,
+      reconnectionDelayMax: 30000,
       randomizationFactor: 0.5,
       timeout: 20000,
       autoConnect: false,
@@ -47,14 +48,15 @@ export function getSocket(): Socket {
       reconnectCount++;
     });
 
-    socket.io.on('reconnect_error', () => {
-      if (reconnectCount >= 20) {
-        socket?.close();
-      }
-    });
-
     socket.on('connect_error', () => {
       const s = socket;
+      // When the server refuses the handshake (an expired token), socket.io stops retrying by itself.
+      if (s && !s.active && !retryTimer) {
+        retryTimer = setTimeout(() => {
+          retryTimer = null;
+          socket?.connect();
+        }, 15000);
+      }
       if (s && reconnectCount >= 3 && s.io.opts.transports?.[0] !== 'polling') {
         s.io.opts.transports = ['polling', 'websocket'];
       }
@@ -82,6 +84,8 @@ export function unsubscribeFromAssignment(assignmentId: string): void {
 }
 
 export function disconnectSocket(): void {
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
   if (socket) {
     socket.removeAllListeners();
     socket.disconnect();

@@ -8,7 +8,6 @@ import { format } from 'date-fns';
 interface ResourceTableProps {
   resources: LibraryResource[];
   onRefresh: () => void;
-  onEdit: (resource: LibraryResource) => void;
 }
 
 const getFileType = (resource: LibraryResource) => {
@@ -31,7 +30,7 @@ const formatBytes = (bytes?: number) => {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i];
 };
 
-export function ResourceTable({ resources, onRefresh, onEdit }: ResourceTableProps) {
+export function ResourceTable({ resources, onRefresh }: ResourceTableProps) {
   const [resourceToDelete, setResourceToDelete] = useState<LibraryResource | null>(null);
   
   const confirmDelete = async (id: string) => {

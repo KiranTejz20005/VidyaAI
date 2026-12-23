@@ -1,336 +1,201 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
-import {
-  CheckCircle2,
-  Clock,
-  ArrowRight,
-  Play,
-  BookOpen,
-  Sparkles,
-  Target,
-  Flame,
-} from 'lucide-react';
-import Link from 'next/link';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { AlertCircle, CheckCircle2, Clock, ListChecks, Play, Sparkles, Target } from 'lucide-react';
 import toast from 'react-hot-toast';
-import { LoadingState } from '@/design-system/LoadingState';
-import { ErrorState } from '@/design-system/ErrorState';
-import { useAuthStore } from '@/store/auth.store';
+import { Button, EmptyState, ErrorState, LoadingState, PageHeader } from '@/design-system';
+import { LinkButton } from '@/app/student/_components/LinkButton';
+import { StatCard } from '@/app/student/_components/StatCard';
+import { practiceLink } from '@/lib/practice';
+import { readDoneTasks, type StudyPlan } from '@/lib/study-plan';
 import { learningService } from '@/services/learning.service';
-import { Button } from '@/components/ui/button';
+import { useAuthStore } from '@/store/auth.store';
 
-// ── SVG Micro Bar Chart ──
-function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: string }) {
-  const max = Math.max(...values, 1);
-  return (
-    <div className="flex h-8 w-12 shrink-0 items-end justify-between gap-1">
-      {values.map((v, i) => {
-        const height = max > 0 && v > 0 ? Math.max(15, Math.round((v / max) * 100)) : 10;
-        return (
-          <span
-            key={i}
-            style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
-          />
-        );
-      })}
-    </div>
-  );
-}
+const DIFFICULTY_LABELS: Record<string, string> = { EASY: 'Easy', MEDIUM: 'Medium', HARD: 'Hard' };
+
+const messageOf = (err: unknown, fallback: string): string => (err instanceof Error && err.message ? err.message : fallback);
 
 export default function StudyPlanPage() {
-  const { user } = useAuthStore();
-  const [studyPlan, setStudyPlan] = useState<any | null>(null);
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [completedTasks, setCompletedTasks] = useState<Record<number, boolean>>({});
+  const userId = useAuthStore((state) => state.user?.id);
+  const [plan, setPlan] = useState<StudyPlan | null>(null);
+  const savedTicks: unknown = useAuthStore((state) => state.user?.preferences?.studyPlanDone);
+  const done = plan ? readDoneTasks(savedTicks, plan) : [];
+  const lastSave = useRef<Promise<void>>(Promise.resolve());
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [creating, setCreating] = useState(false);
+  const [createError, setCreateError] = useState<string | null>(null);
 
-  const fetchPlan = useCallback(async () => {
-    if (!user) return;
-    setIsLoading(true);
-    setError(null);
+  const load = useCallback(async () => {
+    if (!userId) return;
+    setLoading(true);
+    setLoadError(null);
     try {
-      const data = await learningService.getStudyPlan(user.id);
-      setStudyPlan(data);
-    } catch (err: any) {
-      setError(err.message || 'Failed to load study plan');
-      toast.error('Could not load your study plan');
+      setPlan(await learningService.getStudyPlan(userId));
+    } catch (err) {
+      setLoadError(messageOf(err, 'Your study plan could not be loaded.'));
     } finally {
-      setIsLoading(false);
+      setLoading(false);
     }
-  }, [user]);
+  }, [userId]);
 
   useEffect(() => {
-    if (user) fetchPlan();
-  }, [fetchPlan, user]);
+    void load();
+  }, [load]);
 
-  const toggleTaskDone = (index: number) => {
-    setCompletedTasks((prev) => ({
-      ...prev,
-      [index]: !prev[index],
-    }));
-    toast.success('Task milestone updated!');
+  const createPlan = async () => {
+    if (!userId || creating) return;
+    setCreating(true);
+    setCreateError(null);
+    try {
+      setPlan(await learningService.generateStudyPlan(userId));
+      toast.success('Your new study plan is ready');
+    } catch (err) {
+      setCreateError(messageOf(err, 'The study plan could not be created.'));
+    } finally {
+      setCreating(false);
+    }
   };
 
-  if (isLoading) return <LoadingState lines={8} />;
-  if (error) return <ErrorState message={error} onRetry={fetchPlan} />;
+  const toggle = (title: string) => {
+    if (!plan) return;
+    const next = done.includes(title) ? done.filter((item) => item !== title) : [...done, title];
+    const show = (ticks: string[]) =>
+      useAuthStore.setState((state) =>
+        state.user
+          ? { user: { ...state.user, preferences: { ...state.user.preferences, studyPlanDone: { planId: plan.id, done: ticks } } } }
+          : state,
+      );
+    show(next);
+    // One save at a time, so that quick ticks cannot arrive in the wrong order.
+    lastSave.current = lastSave.current.then(() => learningService.saveDoneTasks(plan.id, next)).catch(() => {
+      show(done);
+      toast.error('Your tick could not be saved. Check your connection and try again.', { id: 'study-plan-save' });
+    });
+  };
 
-  const tasks = studyPlan?.dailyPlan || [];
-  const totalMinutes = tasks.reduce((sum: number, t: any) => sum + (t.estimatedMinutes || 0), 0);
+  if (loading) return <LoadingState lines={8} />;
+  if (loadError) return <ErrorState message={loadError} onRetry={() => void load()} />;
+
+  const minutesLeft = plan
+    ? plan.tasks.filter((task) => !done.includes(task.title)).reduce((sum, task) => sum + task.estimatedMinutes, 0)
+    : 0;
 
   return (
-    <div className="flex flex-col gap-6 p-4 md:p-8 max-w-[1600px] mx-auto text-slate-900 font-sans">
-      {/* ── 1. Header Section ── */}
-      <section className="flex flex-col gap-4 md:flex-row md:items-end md:justify-between">
-        <div className="flex flex-col gap-1.5">
-          <h1 className="text-2xl md:text-3xl font-semibold tracking-tight text-neutral-900">
-            Personalized Daily Study Plan
-          </h1>
-          <div className="flex items-center gap-2 text-sm text-neutral-500 font-medium">
-            <span>AI-calibrated schedule to close knowledge gaps and maintain consistent exam readiness</span>
-          </div>
-        </div>
+    <div className="mx-auto flex max-w-[1200px] flex-col gap-6 p-4 md:p-8">
+      <PageHeader
+        title="Study plan"
+        subtitle={
+          plan
+            ? `${plan.title}${plan.createdAt ? ` · created ${new Date(plan.createdAt).toLocaleDateString()}` : ''}`
+            : 'Topics to review, chosen from your weakest results'
+        }
+        actions={
+          plan && (
+            <Button loading={creating} onClick={() => void createPlan()} icon={<Sparkles size={16} aria-hidden />}>
+              {creating ? 'Creating plan' : 'Create a new plan'}
+            </Button>
+          )
+        }
+      />
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <Button
-            type="button"
-            onClick={() => {
-              toast.success('Study plan synchronized with latest test scores!');
-              fetchPlan();
-            }}
-            className="h-9.5 rounded-xl px-4 text-xs font-semibold bg-[#e05934] hover:bg-[#c94a2a] text-white shadow-xs"
-          >
-            <Sparkles className="size-4 mr-1" />
-            Recalculate Roadmap
-          </Button>
-        </div>
-      </section>
+      {createError && (
+        <p role="alert" className="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+          <AlertCircle size={18} className="mt-0.5 shrink-0" aria-hidden />
+          {createError}
+        </p>
+      )}
 
-      {/* ── 2. Top Stats Grid (4 Cards matching Admin Layout) ── */}
-      <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Today's Tasks */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Today&apos;s Tasks
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Target className="size-4" />
-            </div>
+      {!plan ? (
+        <section className="flex flex-col items-center rounded-2xl border border-neutral-200/90 bg-white shadow-xs">
+          <EmptyState
+            icon={<ListChecks size={40} aria-hidden />}
+            title="You have no study plan yet"
+            description="AI looks at the topics where your quiz and exam results were low and lists what to review first."
+          />
+          <div className="pb-10">
+            <Button loading={creating} onClick={() => void createPlan()} icon={<Sparkles size={16} aria-hidden />}>
+              {creating ? 'Creating plan' : 'Create my study plan'}
+            </Button>
           </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">{tasks.length} Modules</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {Object.values(completedTasks).filter(Boolean).length} completed
-              </p>
-            </div>
-            <MetricBars values={tasks.length > 0 ? [tasks.length, tasks.length, tasks.length, tasks.length] : [0, 0, 0, 0]} color="#e05934" />
-          </div>
-        </article>
+        </section>
+      ) : (
+        <>
+          <section aria-label="Plan summary" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+            <StatCard
+              label="Topics reviewed"
+              value={`${done.length} of ${plan.tasks.length}`}
+              hint="Saved with your account"
+              icon={<CheckCircle2 className="size-4" />}
+            />
+            <StatCard
+              label="Time left"
+              value={`${minutesLeft} min`}
+              hint={`${plan.estimatedTimeMins} min for the whole plan`}
+              icon={<Clock className="size-4" />}
+            />
+            <StatCard
+              label="Practice level"
+              value={DIFFICULTY_LABELS[plan.difficultyTarget] ?? '–'}
+              hint="Suggested for your next quiz"
+              icon={<Target className="size-4" />}
+            />
+          </section>
 
-        {/* Card 2: Estimated Time */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Est. Study Time
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Clock className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">{totalMinutes} Mins</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {totalMinutes > 0 ? 'Optimal daily workload' : 'No tasks pending'}
-              </p>
-            </div>
-            <MetricBars values={totalMinutes > 0 ? [totalMinutes, totalMinutes, totalMinutes, totalMinutes] : [0, 0, 0, 0]} color="#3b82f6" />
-          </div>
-        </article>
-
-        {/* Card 3: Target Completion */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Milestone Progress
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <CheckCircle2 className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">
-                {tasks.length > 0
-                  ? Math.round(
-                      (Object.values(completedTasks).filter(Boolean).length / tasks.length) * 100
-                    )
-                  : 100}
-                %
-              </p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {tasks.length > 0 ? 'On pace for goals' : 'All caught up'}
-              </p>
-            </div>
-            <MetricBars values={[100, 100, 100, 100]} color="#10b981" />
-          </div>
-        </article>
-
-        {/* Card 4: Study Streak */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Plan Adherence
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Flame className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900">100%</p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">Consistency rating</p>
-            </div>
-            <MetricBars values={[1, 1, 1, 1]} color="#f59e0b" />
-          </div>
-        </article>
-      </section>
-
-      {/* ── 3. Plan Tasks & Sidebar ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Daily Tasks List (Span 2) */}
-        <div className="lg:col-span-2 bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs">
-          <div className="flex items-center justify-between mb-5">
-            <div>
-              <h2 className="text-base font-semibold text-neutral-900">Scheduled Milestones</h2>
-              <p className="text-xs text-neutral-500">Prioritized by AI diagnostic outcomes</p>
-            </div>
-            <span className="text-xs font-semibold text-neutral-400">{tasks.length} Activities</span>
-          </div>
-
-          <div className="space-y-3">
-            {tasks.length > 0 ? (
-              tasks.map((task: any, index: number) => {
-                const isDone = !!completedTasks[index];
-                return (
-                  <div
-                    key={index}
-                    className={`p-4 rounded-xl border transition flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-2xs ${
-                      isDone
-                        ? 'bg-neutral-50/50 border-neutral-200 opacity-60'
-                        : 'bg-white border-neutral-200 hover:border-neutral-300'
-                    }`}
-                  >
-                    <div className="flex items-start gap-3 min-w-0">
-                      <div
-                        className={`w-2 h-10 rounded-full shrink-0 ${
-                          task.priority === 'HIGH'
-                            ? 'bg-rose-500'
-                            : task.priority === 'MEDIUM'
-                            ? 'bg-amber-500'
-                            : 'bg-blue-500'
-                        }`}
-                      />
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2 mb-1">
-                          <span
-                            className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full ${
-                              task.priority === 'HIGH'
-                                ? 'bg-rose-50 text-rose-700'
-                                : task.priority === 'MEDIUM'
-                                ? 'bg-amber-50 text-amber-700'
-                                : 'bg-blue-50 text-blue-700'
-                            }`}
-                          >
-                            {task.priority || 'NORMAL'} Priority
-                          </span>
-                          <span className="text-xs text-neutral-400 font-medium flex items-center gap-1">
-                            <Clock className="w-3 h-3" /> {task.estimatedMinutes || 20} mins
-                          </span>
-                        </div>
-                        <h3
-                          className={`text-sm font-bold truncate ${
-                            isDone ? 'line-through text-neutral-400' : 'text-neutral-900'
-                          }`}
-                        >
-                          {task.topic}
-                        </h3>
-                        <p className="text-xs text-neutral-500 mt-0.5">{task.activity}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 shrink-0 self-end sm:self-center">
-                      <Link
-                        href={task.type === 'PRACTICE' ? '/student/practice' : '/student/tutor/default'}
-                        className="px-3 py-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-neutral-700 text-xs font-semibold flex items-center gap-1"
-                      >
-                        {task.type === 'PRACTICE' ? <Play className="w-3 h-3" /> : <BookOpen className="w-3 h-3" />}
-                        <span>Launch</span>
-                      </Link>
-                      <button
-                        onClick={() => toggleTaskDone(index)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors flex items-center gap-1 ${
-                          isDone
-                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                            : 'bg-neutral-900 text-white hover:bg-neutral-800'
-                        }`}
-                      >
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                        <span>{isDone ? 'Completed' : 'Mark Done'}</span>
-                      </button>
-                    </div>
-                  </div>
-                );
-              })
+          <section className="rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs sm:p-6">
+            <h2 className="mb-4 text-base font-semibold text-neutral-900">Topics to review</h2>
+            {plan.tasks.length === 0 ? (
+              <p className="text-sm text-neutral-500">This plan has no topics. Create a new plan to try again.</p>
             ) : (
-              <div className="text-center py-12 border border-dashed border-neutral-200 rounded-xl">
-                <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                <p className="text-sm font-semibold text-neutral-700">You are all caught up for today!</p>
-                <p className="text-xs text-neutral-400 mt-0.5">Explore practice quizzes or review recent lesson notes.</p>
-              </div>
+              <ul className="flex flex-col gap-3">
+                {plan.tasks.map((task, index) => {
+                  const checked = done.includes(task.title);
+                  return (
+                    <li
+                      key={`${task.title}-${index}`}
+                      className="flex flex-col gap-4 rounded-xl border border-neutral-200 p-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <label className="flex min-w-0 cursor-pointer items-start gap-3">
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggle(task.title)}
+                          className="mt-1 size-4 shrink-0 accent-emerald-600"
+                        />
+                        <span className="min-w-0">
+                          <span className={`block text-sm font-bold ${checked ? 'text-neutral-500 line-through' : 'text-neutral-900'}`}>
+                            {task.title}
+                          </span>
+                          {task.learningOutcome && <span className="mt-0.5 block text-xs text-neutral-500">{task.learningOutcome}</span>}
+                          {task.estimatedMinutes > 0 && (
+                            <span className="mt-1 block text-xs font-medium text-neutral-500">About {task.estimatedMinutes} min</span>
+                          )}
+                        </span>
+                      </label>
+                      <div className="flex shrink-0 flex-wrap gap-2">
+                        <LinkButton
+                          href={`/student/tutor?topic=${encodeURIComponent(task.subject || task.title)}`}
+                          variant="secondary"
+                          icon={<Sparkles size={14} aria-hidden />}
+                        >
+                          Ask the tutor
+                        </LinkButton>
+                        <LinkButton
+                          href={practiceLink(task.subject || task.title)}
+                          variant="secondary"
+                          icon={<Play size={14} aria-hidden />}
+                        >
+                          Practise
+                        </LinkButton>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
             )}
-          </div>
-        </div>
-
-        {/* Right Column: AI Guidance & Tips */}
-        <div className="space-y-6">
-          <div className="bg-neutral-900 text-white rounded-2xl p-6 shadow-sm">
-            <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider mb-3">
-              <Sparkles className="w-4 h-4 fill-amber-400" />
-              <span>Smart Study Guidance</span>
-            </div>
-            <h3 className="text-base font-semibold text-white mb-2">Spaced Repetition & Recall</h3>
-            <p className="text-neutral-300 text-xs leading-relaxed mb-6 font-normal">
-              Reviewing short 15-minute concept summaries right after lectures has been shown to increase long-term memory retention by over 30%.
-            </p>
-            <Link
-              href="/student/tutor/default"
-              className="inline-flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white text-xs font-bold transition-colors"
-            >
-              <span>Ask AI Tutor for Summary</span>
-              <ArrowRight className="w-4 h-4 text-amber-400" />
-            </Link>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs">
-            <h3 className="text-sm font-bold text-neutral-900 uppercase tracking-wider mb-3">
-              Weekly Targets
-            </h3>
-            <div className="space-y-3">
-              <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-100 flex items-center justify-between">
-                <span className="text-xs font-bold text-neutral-800">Practice Sets</span>
-                <span className="text-xs font-extrabold text-neutral-600">On Track</span>
-              </div>
-              <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-100 flex items-center justify-between">
-                <span className="text-xs font-bold text-neutral-800">Attendance Target</span>
-                <span className="text-xs font-extrabold text-emerald-600">75% Min Met</span>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
+          </section>
+        </>
+      )}
     </div>
   );
 }

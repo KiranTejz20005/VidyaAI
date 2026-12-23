@@ -1,7 +1,7 @@
 import { api } from '@/lib/api';
 import type {
   QuizSession, CreateQuizSessionData, UpdateQuizSessionData,
-  GenerateQuizData, ShareQuizData, SharedQuiz,
+  GenerateQuizData,
   AdaptiveQuizStartData, AdaptiveQuizNextData, AdaptiveQuizCompleteData,
   QuizHistory,
 } from '@/types/quiz.types';
@@ -43,16 +43,6 @@ export async function getHistory(): Promise<QuizHistory[]> {
 
 export async function clearHistory(): Promise<void> {
   await api.delete('/quizzes/history');
-}
-
-export async function shareQuiz(data: ShareQuizData): Promise<SharedQuiz> {
-  const res = await api.post('/quizzes/share', data);
-  return res.data.data;
-}
-
-export async function getSharedQuiz(id: string): Promise<SharedQuiz> {
-  const res = await api.get(`/quizzes/shared/${id}`);
-  return res.data.data;
 }
 
 export async function startAdaptiveQuiz(data: AdaptiveQuizStartData): Promise<QuizSession> {
