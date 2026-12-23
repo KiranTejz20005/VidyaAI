@@ -1,6 +1,7 @@
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import { AIOrchestrator } from './ai/ai-orchestrator.service';
+import { aiUnavailable } from './ai/teaching-content';
 import { retrieveContext, retrieveContextWithSources, type RagSourceCitation } from './rag.service';
 import fs from 'fs';
 import path from 'path';
@@ -214,6 +215,8 @@ ${dynamicContext}
       context: ctx.ragContext,
       taskInstructions: ctx.jsonPrompt,
       responseFormat: { type: 'json_object' },
+    }).catch((err) => {
+      throw aiUnavailable(err);
     });
 
     if (tutorReply.isDomainViolation) {
@@ -295,20 +298,14 @@ ${dynamicContext}
             fullText = text;
             yield { type: 'token', token: text };
           }
-        } catch {
-          // If all AI fails, provide a sensible academic prompt
-          const fallback = `I am ready to help you learn **${ctx.activeMode}** style. Please tell me which specific aspect of this topic you would like to explore or solve!`;
-          fullText = fallback;
-          yield { type: 'token', token: fallback };
+        } catch (err) {
+          throw aiUnavailable(err);
         }
       }
     }
 
-    let message = fullText.trim();
-    if (!message) {
-      message = `I'm here to help you master this concept. Could you share what questions you have about this topic?`;
-      yield { type: 'token', token: message };
-    }
+    const message = fullText.trim();
+    if (!message) throw aiUnavailable(new Error('The tutor reply was empty'));
 
     const ragReferences: Prisma.InputJsonValue = ctx.sources.length
       ? { source: 'rag_engine', contextRetrieved: true, citations: ctx.sources as unknown as Prisma.InputJsonValue }

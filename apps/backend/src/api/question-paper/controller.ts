@@ -16,11 +16,10 @@ import { createAssignment, enqueueGeneration } from '../../services/assignment.s
 import { buildCanonicalGenerationState } from '../../services/canonical-metadata.service';
 import { getGenerationQueue } from '../../queues/generation.queue';
 import { assertStudentCanViewAssignment } from '../../security/assignment-access';
+import { transitionAssignment } from '../../services/assignment-workflow.service';
+import { deleteUnreleasedPaper } from '../../services/paper.service';
 import prisma from '../../config/prisma';
 import { serializeGeneratedPaper, serializeGenerationJob, serializeAnswerKey } from './serializers';
-
-/** Assignment states in which a paper is released to students. */
-const STUDENT_VISIBLE_ASSIGNMENT_STATUSES = new Set(['PUBLISHED', 'ACTIVE', 'COMPLETED']);
 
 /** Teachers: own assignments only; admins: whole org. */
 function paperListScope(req: Request): Record<string, unknown> {
@@ -46,9 +45,6 @@ async function loadPaperForRequest(req: Request, id: string) {
   });
   if (!paper) throw ApiError.notFound('Paper not found');
   if (isStudentRole(req.user?.role)) {
-    if (!STUDENT_VISIBLE_ASSIGNMENT_STATUSES.has(paper.assignment.status)) {
-      throw ApiError.notFound('Paper not found');
-    }
     try {
       await assertStudentCanViewAssignment(req, paper.assignment as any);
     } catch {
@@ -58,13 +54,16 @@ async function loadPaperForRequest(req: Request, id: string) {
   return paper;
 }
 
-/** Removes answers from a serialized paper so it can be shown to students. */
-function stripAnswers<T extends { sections: Array<{ questions: Array<{ answer?: unknown }> }> }>(dto: T): T {
+/** Removes answers, hints and the stored PDF (which bundles the answer key) before a paper is shown to students. */
+function stripAnswers<
+  T extends { pdfUrl?: string; sections: Array<{ questions: Array<{ answer?: unknown; hint?: unknown }> }> },
+>(dto: T): T {
   return {
     ...dto,
+    pdfUrl: undefined,
     sections: dto.sections.map((section) => ({
       ...section,
-      questions: section.questions.map(({ answer: _answer, ...question }) => question),
+      questions: section.questions.map(({ answer: _answer, hint: _hint, ...question }) => question),
     })),
   };
 }
@@ -79,7 +78,11 @@ export const generatePaper = async (req: Request, res: Response): Promise<void> 
 
   if (assignmentId) {
     assignment = await prisma.assignment.findFirst({
-      where: { id: assignmentId, organizationId: orgId },
+      where: {
+        id: assignmentId,
+        organizationId: orgId,
+        ...(isAdminRole(req.user?.role) || isSuperAdmin(req.user?.role) ? {} : { createdById: userId }),
+      },
     });
     if (!assignment) throw ApiError.notFound('Assignment not found');
   } else {
@@ -182,7 +185,7 @@ export const deletePaper = async (req: Request, res: Response): Promise<void> =>
   });
   if (!existing) throw ApiError.notFound('Paper not found');
 
-  await prisma.generatedPaper.delete({ where: { id } });
+  await deleteUnreleasedPaper(existing);
 
   sendNoContent(res);
 };
@@ -195,12 +198,12 @@ export const publishPaper = async (req: Request, res: Response): Promise<void> =
   });
   if (!existing) throw ApiError.notFound('Paper not found');
 
-  const updated = await (prisma as any).generatedPaper.update({
-    where: { id },
-    data: { status: 'PUBLISHED', publishedAt: new Date() },
-  });
+  const assignment = await prisma.assignment.findUniqueOrThrow({ where: { id: existing.assignmentId } });
+  const updated = await transitionAssignment(assignment, 'PUBLISHED', { publishedAt: new Date() });
 
-  sendSuccess(res, { data: serializeGeneratedPaper(updated as any) });
+  sendSuccess(res, {
+    data: serializeGeneratedPaper({ ...existing, status: updated.status, publishedAt: updated.publishedAt }),
+  });
 };
 
 export const archivePaper = async (req: Request, res: Response): Promise<void> => {
@@ -211,16 +214,18 @@ export const archivePaper = async (req: Request, res: Response): Promise<void> =
   });
   if (!existing) throw ApiError.notFound('Paper not found');
 
-  const updated = await (prisma as any).generatedPaper.update({
-    where: { id },
-    data: { status: 'ARCHIVED', archivedAt: new Date() },
-  });
+  const assignment = await prisma.assignment.findUniqueOrThrow({ where: { id: existing.assignmentId } });
+  const updated = await transitionAssignment(assignment, 'ARCHIVED');
 
-  sendSuccess(res, { data: serializeGeneratedPaper(updated) });
+  sendSuccess(res, {
+    data: serializeGeneratedPaper({ ...existing, status: updated.status, archivedAt: updated.updatedAt }),
+  });
 };
 
 export const getPaperDownloadUrl = async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
+  // The stored PDF includes the answer key. Students download theirs from /papers/:assignmentId/pdf.
+  if (isStudentRole(req.user?.role)) throw ApiError.notFound('PDF not available for this paper');
   const paper = await loadPaperForRequest(req, id);
 
   if (!paper.pdfUrl && !paper.pdfPath) {

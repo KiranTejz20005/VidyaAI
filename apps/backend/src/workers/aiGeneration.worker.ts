@@ -1,6 +1,6 @@
 import { Worker } from 'bullmq';
 import fs from 'fs/promises';
-import pdfParse from 'pdf-parse';
+import path from 'path';
 import { env } from '../config/env';
 import { getBullRedisClient } from '../config/redis';
 import prisma from '../config/prisma';
@@ -9,14 +9,18 @@ import { savePaper } from '../services/paper.service';
 import { getPdfQueue } from '../queues/pdf.queue';
 import { emitToAssignment } from '../sockets/socket.server';
 import { classifyError } from '../services/quality-gate';
+import { hasAnswer } from '../services/ai/paper-structure';
 import type { GenerationJobData } from '../types/queue.types';
-import type { GenerationMeta } from '../types/generation.types';
 import type { GenerationStage } from '../types/socket.types';
 import { buildCanonicalPaperMetadata } from '../services/canonical-metadata.service';
 import { logger } from '../utils/logger';
 import { withTimeout, createCancellablePromise } from '../utils/timeout';
 import { abortManager } from '../services/ai/abort-manager';
 import { GenerationLock } from '../services/ai/generation-lock';
+import { IN_PROGRESS_JOB_STATUSES, failGeneration, finalizeGeneration } from '../services/generation-lifecycle.service';
+import { extractTextFromFileBuffer } from '../services/document-extractor.service';
+import { getStorageAdapter } from '../services/storage';
+import { clearPaperCooldown } from '../services/generation-cooldown';
 
 const GENERATION_TIMEOUT_MS = 120_000;
 
@@ -77,72 +81,57 @@ function sanitizeText(text: string): string {
   return result;
 }
 
-import { getStorageAdapter } from '../services/storage';
+export interface UploadedSource {
+  path: string;
+  mimeType: string;
+  originalName?: string;
+  storageKey?: string;
+}
 
-async function extractUploadedContent(files: Array<{ path: string; mimeType: string; storageKey?: string }>): Promise<{ content: string; wasSanitized: boolean }> {
-  logger.debug(`[TRACE] extractUploadedContent: ${files.length} files`);
-  const texts: string[] = [];
-  let wasSanitized = false;
+async function readUploadedFile(file: UploadedSource): Promise<Buffer | null> {
   const storage = getStorageAdapter();
+  const key = file.storageKey || (file.path && !file.path.includes(':\\') && !file.path.startsWith('/') ? file.path : null);
+  if (key) {
+    const stored = await storage.get(key).catch(() => null);
+    if (stored) return stored;
+  }
+  if (!file.path) return null;
+  return fs.readFile(file.path).catch(() => null);
+}
+
+/**
+ * Text of every uploaded source, whatever its format (PDF, DOCX, PPTX, image, text).
+ * Files that yield nothing are reported so a paper is never silently generated without them.
+ */
+export async function extractUploadedContent(
+  files: UploadedSource[],
+): Promise<{ content: string; wasSanitized: boolean; warnings: string[] }> {
+  const texts: string[] = [];
+  const warnings: string[] = [];
+  let wasSanitized = false;
 
   for (const file of files) {
+    const name = file.originalName || path.basename(file.path || 'file');
     try {
-      const t0 = Date.now();
-      let buffer: Buffer | null = null;
-
-      // 1. Try fetching from R2 if storageKey or path is an R2 key
-      const possibleKey = file.storageKey || (file.path && !file.path.includes(':\\') && !file.path.startsWith('/') ? file.path : null);
-      if (possibleKey) {
-        try {
-          buffer = await storage.get(possibleKey);
-        } catch {
-          buffer = null;
-        }
-      }
-
-      // 2. Fallback to local filesystem if not found in R2
-      if (!buffer && file.path) {
-        try {
-          buffer = await fs.readFile(file.path);
-        } catch {
-          // If local path fails, try storage with the basename
-          buffer = await storage.get(file.path);
-        }
-      }
-
+      const buffer = await readUploadedFile(file);
       if (!buffer) {
-        logger.warn(`[TRACE] Could not retrieve file content from R2 or local disk: ${file.path}`);
+        warnings.push(`"${name}" could not be opened and was not used.`);
         continue;
       }
-
-      if (file.mimeType === 'application/pdf' || file.path.endsWith('.pdf')) {
-        logger.debug(`[TRACE] Reading PDF buffer: ${buffer.length} bytes, parsing...`);
-        const parsed = await pdfParse(buffer);
-        logger.debug(`[TRACE] PDF parsed: ${parsed.text?.length ?? 0} chars in ${Date.now() - t0}ms`);
-        if (parsed.text && parsed.text.trim().length > 0) {
-          const raw = parsed.text;
-          const clean = sanitizeText(raw);
-          if (clean !== raw) wasSanitized = true;
-          texts.push(clean);
-        } else {
-          logger.warn(`[TRACE] PDF extracted no text: ${file.path}`);
-        }
-      } else {
-        logger.debug(`[TRACE] Reading text content from buffer`);
-        const raw = buffer.toString('utf-8');
-        if (raw && raw.trim().length > 0) {
-          const clean = sanitizeText(raw);
-          if (clean !== raw) wasSanitized = true;
-          texts.push(clean);
-        }
+      const raw = (await extractTextFromFileBuffer(buffer, name, file.mimeType)) ?? '';
+      if (!raw.trim()) {
+        warnings.push(`No readable text was found in "${name}", so it was not used.`);
+        continue;
       }
-    } catch (e) {
-      logger.warn(e, `[TRACE] Failed to read uploaded file: ${file.path}`);
+      const clean = sanitizeText(raw);
+      if (clean !== raw) wasSanitized = true;
+      texts.push(clean);
+    } catch (err) {
+      logger.warn({ err, path: file.path }, '[WORKER] Failed to read uploaded file');
+      warnings.push(`"${name}" could not be read and was not used.`);
     }
   }
-  const combined = texts.join('\n\n').trim();
-  logger.debug(`[TRACE] extractUploadedContent result: ${combined.length} chars, wasSanitized=${wasSanitized}`);
-  return { content: combined || '', wasSanitized };
+  return { content: texts.join('\n\n').trim(), wasSanitized, warnings };
 }
 
 let aiWorker: Worker<GenerationJobData> | null = null;
@@ -185,6 +174,7 @@ export function createAiGenerationWorker() {
       let lastStageIndex = 0;
       let lastProgress = 0;
       let lockAcquired = false;
+      let finalized = false;
 
       try {
         // ── STEP 0: Validate job record and acquire lock ──
@@ -199,9 +189,10 @@ export function createAiGenerationWorker() {
           `[STEP 0] GenerationJob fetched in ${Date.now() - t0}ms | status=${jobRecord?.status} ` +
           `assignmentId=${assignmentId}`
         );
-        if (!jobRecord || jobRecord.status === 'FAILED') {
-          logger.error(`[STEP 0] Job record not found or already failed`);
-          throw new Error('Generation job timed out in queue');
+        if (!jobRecord || !IN_PROGRESS_JOB_STATUSES.includes(jobRecord.status)) {
+          // Superseded, already failed or already finished: retrying cannot help.
+          logger.warn(`[STEP 0] Job record ${jobRecordId} is not runnable (status=${jobRecord?.status ?? 'missing'}); skipping`);
+          return;
         }
 
         // Hard guard: only the Assignment's activeGenerationJobId is allowed to mutate state.
@@ -316,8 +307,8 @@ export function createAiGenerationWorker() {
         // ── STEP 5: Extract uploaded content ──
         logger.debug(`[STEP 5] Extracting uploaded content from ${(assignment.uploadedFiles as any[])?.length ?? 0} files`);
         const t5 = Date.now();
-        const { content: uploadedContent, wasSanitized } = await extractUploadedContent(
-          (assignment.uploadedFiles as any[] ?? []).map((f: { path: string; mimeType: string }) => ({ path: f.path, mimeType: f.mimeType }))
+        const { content: uploadedContent, wasSanitized, warnings: sourceWarnings } = await extractUploadedContent(
+          (assignment.uploadedFiles as UploadedSource[] | null) ?? []
         );
         await job.updateProgress(15);
         logger.debug(`[STEP 5] Content extracted in ${Date.now() - t5}ms | ${uploadedContent.length} chars`);
@@ -384,7 +375,6 @@ export function createAiGenerationWorker() {
         }
 
         let paper: any = generationResult.paper;
-        const generationOutcome = generationResult.status;
 
         // ── STEP 8: Generate answers ──
         logger.info(
@@ -438,172 +428,72 @@ export function createAiGenerationWorker() {
           throw saveErr;
         }
 
-        // ── STEP 10: Emit persisting metadata ──
-        logger.debug(`[STEP 10] Emitting persisting (92%)`);
-        await emit('persisting', 92, 'Persisting metadata...');
+        // ── STEP 10: Finalize. The paper is stored, so this is the moment it becomes usable. ──
+        const requestedQty = Number((assignment.questionConfig as { count?: number } | null)?.count ?? 0);
+        const questions = paper.sections.flatMap((section: any) => section.questions);
+        const generatedQty: number = questions.length;
+        const generatedMarks: number = questions.reduce((sum: number, q: any) => sum + (q.marks || 0), 0);
+        const isPartial = requestedQty > 0 && generatedQty < requestedQty;
+        const unanswered = questions.filter((q: any) => !hasAnswer(q)).length;
+        const warnings = [
+          ...sourceWarnings,
+          ...(unanswered > 0 ? [`${unanswered} of ${generatedQty} questions have no answer key. Check them before you publish.`] : []),
+        ];
 
-        // ── STEP 11: Enqueue PDF generation ──
-        logger.debug(`[STEP 11] Enqueuing PDF generation job`);
-        const t11 = Date.now();
-        try {
-          await emit('pdf_composing', 96, 'Composing professional PDF...');
-          const pdfQueue = getPdfQueue();
-          await pdfQueue.add('generate-pdf', {
-            assignmentId,
-            paperId: savedPaper.id,
-            jobRecordId,
-          });
-          logger.debug(`[STEP 11] PDF job enqueued in ${Date.now() - t11}ms`);
-        } catch (pdfErr) {
-          logger.warn(`[STEP 11] PDF queue add failed (non-fatal): ${pdfErr}`);
-        }
-
-        // ── STEP 12: Check for partial vs complete generation ──
-        const questionConfig = assignment.questionConfig as any;
-        const requestedQty = questionConfig?.count ?? 0;
-        const generatedQty = paper.sections.reduce((s: number, sec: any) => s + sec.questions.length, 0);
-        const generatedMarks = paper.sections.reduce((s: number, sec: any) =>
-          s + sec.questions.reduce((ms: number, q: any) => ms + (q.marks || 0), 0), 0);
-        const isPartial = generationOutcome === 'partial_success';
-        const isFailed = generationOutcome === 'failed';
-        const hasUsablePartial = isFailed && generatedQty > 0;
-        const shouldFinalizeAsPartial = isPartial || hasUsablePartial;
-
-        logger.debug(
-          `[STEP 12] Generated ${generatedQty}/${requestedQty} questions (${generatedMarks}/${assignment.totalMarks} marks)`
-        );
-        const t12 = Date.now();
-
-        if (shouldFinalizeAsPartial) {
-          const genMeta: GenerationMeta = {
-            status: 'PARTIALLY_GENERATED' as any,
+        finalized = await finalizeGeneration({
+          assignmentId,
+          jobRecordId,
+          status: isPartial ? 'PARTIALLY_GENERATED' : 'COMPLETED',
+          meta: {
             generatedQuestionCount: generatedQty,
             requestedQuestionCount: requestedQty,
             generatedMarks,
             requestedMarks: assignment.totalMarks,
-            completedBatches: generationResult.completedBatches ?? 0,
-            failedBatches: generationResult.failedBatches ?? 0,
-            providerName: null,
-            failureCategory: 'under_generation',
-            failureReason: `Generated ${generatedQty}/${requestedQty} questions. The AI provider returned fewer questions than requested.`,
-            diagnostics: null,
-            partialPaper: null,
-            completedAt: new Date(),
-          };
-          const current = await prisma.assignment.findUnique({ where: { id: assignmentId } });
-          if (current && current.activeGenerationJobId === jobRecordId && current.status !== 'COMPLETED') {
-            await prisma.assignment.update({
-              where: { id: assignmentId },
-              data: { status: 'PARTIALLY_GENERATED', generationMeta: genMeta as any },
-            });
-          }
-          logger.info(`[STEP 12] Assignment marked as partially_generated (${generatedQty}/${requestedQty})`);
-        } else if (!isFailed) {
-          await prisma.assignment.updateMany({
-            where: { id: assignmentId, activeGenerationJobId: jobRecordId },
-            data: { status: 'COMPLETED', finalizedAt: new Date() },
-          });
-          logger.debug(`[STEP 12] Assignment status updated to 'completed' in ${Date.now() - t12}ms`);
-        } else {
-          const genMeta: GenerationMeta = {
-            status: 'FAILED' as any,
-            generatedQuestionCount: generatedQty,
-            requestedQuestionCount: requestedQty,
-            generatedMarks,
-            requestedMarks: assignment.totalMarks,
-            completedBatches: generationResult.completedBatches ?? 0,
-            failedBatches: generationResult.failedBatches ?? 0,
-            providerName: null,
-            failureCategory: 'partial_generation',
-            failureReason: `Generation completed with only ${generatedQty}/${requestedQty} valid questions`,
-            diagnostics: generationResult.quality?.diagnostics?.slice(0, 20) ?? null,
-            partialPaper: paper.sections,
-            completedAt: new Date(),
-          };
-          const current = await prisma.assignment.findUnique({ where: { id: assignmentId } });
-          if (current && current.activeGenerationJobId === jobRecordId && current.status !== 'COMPLETED') {
-            if (generationSeq === 1) {
-              await prisma.assignment.delete({ where: { id: assignmentId } }).catch((err) => {
-                logger.warn(`[STEP 12] Failed to delete failed assignment ${assignmentId}: ${err instanceof Error ? err.message : String(err)}`);
-              });
-            } else {
-              await prisma.assignment.update({
-                where: { id: assignmentId },
-                data: { status: 'FAILED', generationMeta: genMeta as any },
-              });
-            }
-          }
-          logger.warn(`[STEP 12] Assignment marked failed with partial paper (${generatedQty}/${requestedQty})`);
-        }
-        await job.updateProgress(99);
-
-        // ── STEP 13: Update GenerationJob to completed ──
-        logger.debug(`[STEP 13] Updating GenerationJob to completed`);
-        const t13 = Date.now();
-        progressVersion += 1;
-        lastStageIndex = Math.max(lastStageIndex, STAGE_ORDER.completed);
-        lastProgress = Math.max(lastProgress, 100);
-        const finalStatus = shouldFinalizeAsPartial ? 'completed' : (isFailed ? 'failed' : 'completed');
-        await prisma.generationJob.update({
-          where: { id: jobRecordId, generationSeq },
-          data: {
-            status: finalStatus,
-            completedAt: new Date(),
-            progressVersion: { increment: 1 },
-            progress: 100,
-            stageIndex: finalStatus === 'failed' ? STAGE_ORDER.failed : STAGE_ORDER.completed,
+            sourceWarnings: warnings,
+            ...(isPartial
+              ? {
+                  failureCategory: 'under_generation',
+                  failureReason: `Generated ${generatedQty} of ${requestedQty} questions. The AI provider returned fewer than requested.`,
+                }
+              : { failureCategory: null, failureReason: null }),
           },
         });
-        logger.debug(`[STEP 13] GenerationJob updated in ${Date.now() - t13}ms`);
+        if (!finalized) {
+          logger.warn(`[STALE JOB] jobRecord=${jobRecordId} lost ownership before finalizing assignment=${assignmentId}`);
+          return;
+        }
+        progressVersion += 1;
 
-        if (finalStatus === 'failed') {
-          logger.error({
-            action: 'Generation Failed',
-            userId: userId || 'anon',
-            organizationId: organizationId || 'no-organization',
-            requestId: jobRecordId,
-            error: 'Generation failed or did not meet minimum quality criteria',
-            timestamp: new Date().toISOString()
-          }, 'Generation Failed');
-        } else {
-          logger.info({
-            action: 'Generation Completed',
-            userId: userId || 'anon',
-            organizationId: organizationId || 'no-organization',
-            requestId: jobRecordId,
-            timestamp: new Date().toISOString()
-          }, 'Generation Completed');
+        // ── STEP 11: Compose the PDF in its own queue (non-fatal; it is also built on demand) ──
+        try {
+          await getPdfQueue().add('generate-pdf', { assignmentId, paperId: savedPaper.id, jobRecordId });
+        } catch (pdfErr) {
+          logger.warn({ err: pdfErr }, '[STEP 11] PDF queue add failed (non-fatal)');
         }
 
-        // ── STEP 14: Emit terminal WebSocket event ──
-        const t14 = Date.now();
-        if (isFailed && !shouldFinalizeAsPartial) {
-          emitToAssignment(assignmentId, 'generation:failed', {
-            assignmentId,
-            error: `Generation finished with partial content (${generatedQty}/${requestedQty})`,
-            retryable: false,
-            jobRecordId,
-            generationSeq,
-            version: progressVersion,
-            ts: Date.now(),
-          });
-        } else {
-          emitToAssignment(assignmentId, 'generation:completed', {
-            assignmentId,
-            paperId: savedPaper.id,
-            jobRecordId,
-            generationSeq,
-            partial: shouldFinalizeAsPartial,
-            status: shouldFinalizeAsPartial ? 'partial_success' : 'complete',
-            generatedQuestionCount: generatedQty,
-            requestedQuestionCount: requestedQty,
-            generatedMarks,
-            requestedMarks: assignment.totalMarks,
-            version: progressVersion,
-            ts: Date.now(),
-          } as any);
-        }
-        logger.debug(`[STEP 14] WebSocket emit done in ${Date.now() - t14}ms`);
+        logger.info({
+          action: 'Generation Completed',
+          userId: userId || 'anon',
+          organizationId: organizationId || 'no-organization',
+          requestId: jobRecordId,
+          partial: isPartial,
+        }, 'Generation Completed');
+
+        // ── STEP 12: Tell the client ──
+        emitToAssignment(assignmentId, 'generation:completed', {
+          assignmentId,
+          paperId: savedPaper.id,
+          jobRecordId,
+          generationSeq,
+          partial: isPartial,
+          status: isPartial ? 'partial_success' : 'complete',
+          generatedQuestionCount: generatedQty,
+          requestedQuestionCount: requestedQty,
+          generatedMarks,
+          requestedMarks: assignment.totalMarks,
+          version: progressVersion,
+          ts: Date.now(),
+        } as any);
 
         const totalTime = Date.now() - jobStartTime;
         logger.info(
@@ -634,134 +524,47 @@ export function createAiGenerationWorker() {
           logger.error(`[WORKER FAIL STACK] ${error.stack.split('\n').slice(0, 8).join('\n')}`);
         }
 
-        const owner = await prisma.assignment.findUnique({
-          where: { id: assignmentId },
-          select: { activeGenerationJobId: true, status: true },
-        }).catch(() => null);
-        const isOwner = !!owner && String(owner.activeGenerationJobId ?? '') === String(jobRecordId);
-        const isFinalized = owner?.status === 'COMPLETED';
-
-        if (!isOwner || isFinalized) {
-          logger.warn(
-            `[STALE FAIL] Ignoring failure update for assignment=${assignmentId} jobRecord=${jobRecordId} ` +
-            `(isOwner=${isOwner}, currentStatus=${owner?.status})`
-          );
-          throw error;
+        if (finalized) {
+          // The paper is saved and the assignment is usable; a retry would only duplicate it.
+          logger.warn(`[WORKER] Post-finalize step failed for assignment=${assignmentId}: ${message}`);
+          return;
         }
 
         if (isFinalAttempt) {
           const { category, userMessage } = classifyError(error instanceof Error ? error : new Error(message));
-          logger.debug(`[WORKER FAIL] Final attempt — checking for partial paper`);
-          const f0 = Date.now();
-          const existingPaper = await prisma.generatedPaper.findFirst({
-            where: { assignmentId },
-          }).catch(() => null);
-          const hasPartial = !!existingPaper;
-
-          const a = assignment as any;
-          const genMeta: GenerationMeta = {
-            status: hasPartial ? 'partially_generated' : 'failed',
-            generatedQuestionCount: 0,
-            requestedQuestionCount: a?.questionConfig?.count ?? 0,
-            generatedMarks: 0,
-            requestedMarks: a?.totalMarks ?? 0,
-            completedBatches: 0,
-            failedBatches: 1,
-            providerName: null,
-            failureCategory: category,
-            failureReason: userMessage,
-            diagnostics: null,
-            partialPaper: existingPaper ? (existingPaper.sections as any) : null,
-            completedAt: new Date(),
-          };
-          if (hasPartial) {
-            const paperSections = (existingPaper.sections as any[]) || [];
-            const pqty = paperSections.reduce((s: number, sec: any) => s + (sec.questions?.length || 0), 0);
-            genMeta.generatedQuestionCount = pqty;
-            genMeta.generatedMarks = paperSections.reduce((s: number, sec: any) =>
-              s + (sec.questions || []).reduce((ms: number, q: any) => ms + (q.marks || 0), 0), 0);
-          }
-
-          const current = await prisma.assignment.findUnique({ where: { id: assignmentId } });
-          if (current && current.activeGenerationJobId === jobRecordId && current.status !== 'COMPLETED') {
-            if (!hasPartial && generationSeq === 1) {
-              await Promise.allSettled([
-                prisma.assignment.delete({ where: { id: assignmentId } }).catch((err) => {
-                  logger.warn(`[WORKER FAIL] Failed to delete failed assignment ${assignmentId}: ${err instanceof Error ? err.message : String(err)}`);
-                }),
-                prisma.generationJob.update({
-                  where: { id: jobRecordId, generationSeq },
-                  data: {
-                    status: 'FAILED',
-                    error: message,
-                    completedAt: new Date(),
-                    progressVersion: { increment: 1 },
-                    progress: lastProgress,
-                    stageIndex: STAGE_ORDER.failed,
-                  },
-                }).catch((err) => {
-                  logger.warn(`[WORKER FAIL] Failed to update GenerationJob ${jobRecordId} on final attempt: ${err instanceof Error ? err.message : String(err)}`);
-                }),
-              ]);
-            } else {
-              await Promise.allSettled([
-                prisma.assignment.update({
-                  where: { id: assignmentId },
-                  data: {
-                    status: hasPartial ? 'PARTIALLY_GENERATED' : 'FAILED',
-                    generationMeta: genMeta as any,
-                  },
-                }),
-                prisma.generationJob.update({
-                  where: { id: jobRecordId, generationSeq },
-                  data: {
-                    status: 'FAILED',
-                    error: message,
-                    completedAt: new Date(),
-                    progressVersion: { increment: 1 },
-                    progress: lastProgress,
-                    stageIndex: STAGE_ORDER.failed,
-                  },
-                }),
-              ]);
-            }
-          }
-          logger.debug(`[WORKER FAIL] DB updates done in ${Date.now() - f0}ms | finalStatus=${hasPartial ? 'partially_generated' : 'failed'}`);
-          progressVersion += 1;
-          if (hasPartial) {
-            emitToAssignment(assignmentId, 'generation:completed', {
-              assignmentId,
-              paperId: '',
-              partial: true,
-              status: 'partial_success',
-              jobRecordId,
-              generationSeq,
-              version: progressVersion,
-              ts: Date.now(),
-            });
-          } else {
+          const { applied, keptPreviousPaper } = await failGeneration({
+            assignmentId,
+            jobRecordId,
+            error: message,
+            userMessage,
+            meta: {
+              generatedQuestionCount: 0,
+              requestedQuestionCount: assignment?.questionConfig?.count ?? 0,
+              generatedMarks: 0,
+              requestedMarks: assignment?.totalMarks ?? 0,
+              failureCategory: category,
+            },
+          });
+          if (applied) {
+            if (userId) await clearPaperCooldown(userId);
+            progressVersion += 1;
             emitToAssignment(assignmentId, 'generation:failed', {
               assignmentId,
-              error: userMessage,
-              retryable: false,
+              error: keptPreviousPaper ? `${userMessage} Your previous version was kept.` : userMessage,
+              retryable: true,
               jobRecordId,
               generationSeq,
               version: progressVersion,
               ts: Date.now(),
             });
           }
-          logger.debug(`[WORKER FAIL] WebSocket ${hasPartial ? 'generation:completed (partial)' : 'generation:failed'} emitted`);
         } else {
-          logger.debug(`[WORKER FAIL] Non-final attempt — requeueing job`);
-          await Promise.allSettled([
-            prisma.generationJob.update({
+          await prisma.generationJob
+            .updateMany({
               where: { id: jobRecordId, generationSeq },
               data: { error: message, progressVersion: { increment: 1 } },
-            }).catch((err) => {
-              logger.warn(`[WORKER FAIL] Failed to update GenerationJob ${jobRecordId} on non-final attempt: ${err instanceof Error ? err.message : String(err)}`);
-            }),
-          ]);
-          progressVersion += 1;
+            })
+            .catch((err) => logger.warn({ err, jobRecordId }, '[WORKER FAIL] Could not record the retry reason'));
         }
 
         throw error;
@@ -794,10 +597,12 @@ export function createAiGenerationWorker() {
   });
 
   aiWorker.on('completed', (job) => {
+    stalledCounts.delete(String(job.id));
     logger.info(`[WORKER:EVENT] completed | job=${job.id}`);
   });
 
   aiWorker.on('failed', (job, err) => {
+    if (job) stalledCounts.delete(String(job.id));
     logger.error(`[WORKER:EVENT] failed | job=${job?.id} | error=${err.message}`);
   });
 
@@ -814,53 +619,32 @@ export function createAiGenerationWorker() {
 
     if (perJobCount < 2) return;
 
+    stalledCounts.delete(key);
     try {
-      const jobRecord = await prisma.generationJob.findFirst({
-        where: {
-          bullmqJobId: key,
-          status: { in: ['queued', 'extracting_content', 'topic_preprocessing', 'generation_planning', 'batch_generating', 'validating', 'answer_key_generating', 'pdf_composing', 'persisting', 'pdf-generating'] },
-        },
-      });
-
+      const jobRecord = await prisma.generationJob.findFirst({ where: { bullmqJobId: key } });
       if (!jobRecord) return;
 
-      const assignmentId = jobRecord.assignmentId;
-      const jrId = jobRecord.id;
-
+      const { assignmentId, id: jrId } = jobRecord;
+      const userMessage = 'Generation stopped responding. Please try again.';
       abortManager.abort(assignmentId, jrId, `BullMQ stalled ${perJobCount} times`);
 
-      await Promise.allSettled([
-        prisma.assignment.updateMany({
-          where: { id: assignmentId, activeGenerationJobId: jrId, NOT: { status: 'COMPLETED' } },
-          data: { status: 'FAILED' },
-        }).catch((err) => {
-          logger.warn(`[WORKER:STALL] Failed to mark stalled assignment ${assignmentId} as failed: ${err instanceof Error ? err.message : String(err)}`);
-        }),
-        prisma.generationJob.update({
-          where: { id: jobRecord.id, generationSeq: Number(jobRecord.generationSeq ?? 0) },
-          data: {
-            status: 'FAILED',
-            error: `BullMQ stalled ${perJobCount} times (auto-failed)`,
-            completedAt: new Date(),
-            progressVersion: { increment: 1 },
-            stageIndex: STAGE_ORDER.failed,
-          },
-        }).catch((err) => {
-          logger.warn(`[WORKER:STALL] Failed to update GenerationJob ${jobRecord?.id} when auto-failing stalled job: ${err instanceof Error ? err.message : String(err)}`);
-        }),
-      ]);
+      const { applied } = await failGeneration({
+        assignmentId,
+        jobRecordId: jrId,
+        error: `BullMQ stalled ${perJobCount} times (auto-failed)`,
+        userMessage,
+      });
+      if (!applied) return;
 
-      const nextVersion = Number(jobRecord.progressVersion ?? 0) + 1;
       emitToAssignment(assignmentId, 'generation:failed', {
         assignmentId,
-        error: `Generation stalled ${perJobCount} times and was auto-failed`,
+        error: userMessage,
         retryable: true,
         jobRecordId: jrId,
-        generationSeq: Number(jobRecord.generationSeq ?? 0),
-        version: nextVersion,
+        generationSeq: jobRecord.generationSeq,
+        version: jobRecord.progressVersion + 1,
         ts: Date.now(),
       });
-
       logger.error(`[WORKER:STALL:FAILED] Job ${jobId} auto-failed after repeated stalls`);
     } catch (stallErr) {
       logger.error(`[WORKER:STALL:ERROR] Failed to mark stalled job ${jobId} as failed: ${stallErr}`);

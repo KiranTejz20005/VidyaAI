@@ -1,17 +1,5 @@
 import prisma from '../config/prisma';
-import { env } from '../config/env';
-import OpenAI from 'openai';
-
-let nvidiaClient: OpenAI | null = null;
-function getNvidia(): OpenAI {
-  if (!nvidiaClient) {
-    nvidiaClient = new OpenAI({
-      apiKey: env.NVIDIA_API_KEY || 'dummy-key',
-      baseURL: 'https://integrate.api.nvidia.com/v1',
-    });
-  }
-  return nvidiaClient;
-}
+import { aiText, writeTeachingContent } from './ai/teaching-content';
 
 export interface WorksheetCreateInput {
   title: string;
@@ -38,29 +26,7 @@ Output JSON format exactly like:
   "answerKey": "Detailed markdown format of the teacher answer key & solutions"
 }`;
 
-  let contentVal = '';
-  let answerKeyVal = '';
-
-  try {
-    const response = await getNvidia().chat.completions.create({
-      model: 'meta/llama-3.1-8b-instruct',
-      messages: [
-        { role: 'system', content: 'You are an educational assistant. Always output valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      temperature: 0.3,
-      max_tokens: 2000,
-    });
-
-    const text = response.choices[0]?.message?.content || '{}';
-    const parsed = JSON.parse(text.replace(/```json|```/gi, '').trim());
-
-    contentVal = parsed.content || 'Failed to generate worksheet.';
-    answerKeyVal = parsed.answerKey || 'Failed to generate answers.';
-  } catch (err) {
-    contentVal = `## ${input.title} Practice Sheet\nSolve the following questions:\n1. Describe core principles of ${input.topic}.\n2. Solve a basic practice problem on ${input.topic}.`;
-    answerKeyVal = `## ${input.title} Solutions\n1. Ideal answer: Topic refers to core principles.\n2. Solution: Step 1, apply formulas.`;
-  }
+  const sheet = await writeTeachingContent({ intent: 'GenerateWorksheet', taskInstructions: prompt }, ['content', 'answerKey']);
 
   const worksheet = await prisma.worksheet.create({
     data: {
@@ -68,8 +34,8 @@ Output JSON format exactly like:
       subject: input.subject,
       topic: input.topic,
       difficulty: input.difficulty,
-      content: contentVal,
-      answerKey: answerKeyVal,
+      content: aiText(sheet.content),
+      answerKey: aiText(sheet.answerKey),
       userId: input.userId,
       organizationId: input.organizationId ?? null,
     },

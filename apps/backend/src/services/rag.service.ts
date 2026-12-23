@@ -9,6 +9,14 @@ const openai = new OpenAI({ apiKey: env.OPENAI_API_KEY || '' });
 
 import { parseDocumentIntoSemanticChunks } from './document-parser.service';
 
+/** Trying again cannot help: the document or the configuration has to change first. */
+export class DocumentNotIndexableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = 'DocumentNotIndexableError';
+  }
+}
+
 export async function ingestDocument(
   fileUrl: string,
   fileType: string,
@@ -18,14 +26,14 @@ export async function ingestDocument(
   options: { documentId?: string } = {},
 ): Promise<string> {
   if (!env.OPENAI_API_KEY) {
-    logger.warn('No OPENAI_API_KEY found, RAG embeddings will be skipped.');
-    return '';
+    throw new DocumentNotIndexableError('Document indexing needs OPENAI_API_KEY to be configured.');
   }
 
   const text = await extractTextFromFile(fileUrl, fileType);
-  if (!text) return '';
+  if (!text.trim()) throw new DocumentNotIndexableError('No readable text was found in this document.');
 
   const semanticChunks = await parseDocumentIntoSemanticChunks(text);
+  if (semanticChunks.length === 0) throw new DocumentNotIndexableError('No readable text was found in this document.');
   
   // ── AUTO-CLASSIFICATION ──
   let category = 'HANDOUT';
@@ -75,7 +83,7 @@ ${sampleText}`;
             data: admins.map(admin => ({
               userId: admin.id,
               organizationId,
-              title: '📝 Assessment Requires Approval',
+              title: 'Assessment Requires Approval',
               message: `An Assessment (${filename}) was automatically routed to your queue for review.`,
               type: 'INFO',
             }))

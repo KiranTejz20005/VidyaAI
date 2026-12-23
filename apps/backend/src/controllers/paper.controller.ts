@@ -1,5 +1,7 @@
+import type { Prisma } from '@prisma/client';
 import type { Request, Response } from 'express';
 import path from 'path';
+import { z } from 'zod';
 import { getPaper } from '../services/paper.service';
 import { sendSuccess, sendError } from '../utils/api-response';
 import prisma from '../config/prisma';
@@ -18,7 +20,7 @@ import { requireRequestOrgId, isStudentRole } from '../security/request-context'
 type PaperRecord = { sections: unknown; pdfUrl?: string | null; pdfPath?: string | null };
 
 /**
- * Students must never receive the answer key: drop every question's `answer`
+ * Students must never receive the answer key: drop every question's `answer` and `hint`
  * and the stored PDF location (the stored PDF bundles the key).
  */
 export function redactPaperForStudent<T extends PaperRecord>(paper: T): T {
@@ -26,7 +28,7 @@ export function redactPaperForStudent<T extends PaperRecord>(paper: T): T {
     ? paper.sections.map((section: any) => ({
         ...section,
         questions: Array.isArray(section?.questions)
-          ? section.questions.map(({ answer: _answer, ...question }: any) => question)
+          ? section.questions.map(({ answer: _answer, hint: _hint, ...question }: any) => question)
           : section?.questions,
       }))
     : paper.sections;
@@ -220,9 +222,30 @@ export async function downloadPdfByAssignmentIdHandler(req: Request, res: Respon
   }
 }
 
+const updatePaperSchema = z.object({
+  title: z.string().trim().max(300).optional(),
+  totalMarks: z.coerce.number().min(0).max(10_000).optional(),
+  sections: z.array(z.object({ questions: z.array(z.record(z.unknown())) }).passthrough()).max(50).optional(),
+  // Only the details printed on the paper are editable; the rest is derived from the assignment.
+  canonicalMetadata: z
+    .object({
+      schoolName: z.string().trim().max(200).optional(),
+      durationMinutes: z.coerce.number().int().min(1).max(1440).optional(),
+    })
+    .optional(),
+});
+
+const asObject = (value: unknown): Record<string, unknown> =>
+  value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
+
 export async function updatePaperHandler(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { sections, title, totalMarks } = req.body;
+  const parsed = updatePaperSchema.safeParse(req.body);
+  if (!parsed.success) {
+    sendError(res, parsed.error.issues[0]?.message ?? 'Invalid paper details', 400);
+    return;
+  }
+  const { sections, title, totalMarks, canonicalMetadata: details } = parsed.data;
 
   try {
     const paper = await prisma.generatedPaper.findUnique({ where: { id } });
@@ -236,9 +259,11 @@ export async function updatePaperHandler(req: Request, res: Response): Promise<v
     const updated = await prisma.generatedPaper.update({
       where: { id },
       data: {
-        sections: sections || paper.sections,
+        ...(sections ? { sections: sections as Prisma.InputJsonValue } : {}),
         title: title || paper.title,
-        totalMarks: totalMarks !== undefined ? Number(totalMarks) : paper.totalMarks,
+        totalMarks: totalMarks ?? paper.totalMarks,
+        ...(details?.durationMinutes ? { duration: details.durationMinutes } : {}),
+        ...(details ? { canonicalMetadata: { ...asObject(paper.canonicalMetadata), ...details } } : {}),
       },
     });
 
@@ -261,14 +286,25 @@ export async function updatePaperHandler(req: Request, res: Response): Promise<v
   }
 }
 
+const QUESTION_TYPES = ['short-answer', 'long-answer', 'mcq', 'true-false', 'fill-blank'] as const;
+
+const regenerateQuestionSchema = z.object({
+  sectionIndex: z.number().int().min(0),
+  questionIndex: z.number().int().min(0),
+  difficulty: z.enum(['easy', 'medium', 'hard']).optional(),
+  bloomLevel: z.enum(['REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE']).optional(),
+  context: z.string().trim().max(2000).optional(),
+});
+
 export async function regenerateQuestionHandler(req: Request, res: Response): Promise<void> {
   const { id } = req.params;
-  const { sectionIndex, questionIndex, topic, subject, difficulty, bloomLevel, context } = req.body;
-
-  if (sectionIndex === undefined || questionIndex === undefined) {
-    sendError(res, 'sectionIndex and questionIndex are required', 400);
+  const parsed = regenerateQuestionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    const issue = parsed.error.issues[0];
+    sendError(res, issue ? `${issue.path.join('.')}: ${issue.message}` : 'Invalid request', 400);
     return;
   }
+  const { sectionIndex, questionIndex, difficulty, bloomLevel, context } = parsed.data;
 
   try {
     const paper = await prisma.generatedPaper.findUnique({ where: { id } });
@@ -277,42 +313,45 @@ export async function regenerateQuestionHandler(req: Request, res: Response): Pr
       return;
     }
 
-    await assertCanMutatePaper(req, paper.assignmentId);
+    const assignment = await assertCanMutatePaper(req, paper.assignmentId);
 
     const sections = JSON.parse(JSON.stringify(paper.sections)) as any[];
     const targetSection = sections[sectionIndex];
-    if (!targetSection || !targetSection.questions[questionIndex]) {
+    const targetQuestion = targetSection?.questions?.[questionIndex];
+    if (!targetQuestion) {
       sendError(res, 'Question not found at index', 404);
       return;
     }
 
-    const targetQuestion = targetSection.questions[questionIndex];
-
+    const type = QUESTION_TYPES.find((t) => t === targetQuestion.type) ?? (targetQuestion.options?.length ? 'mcq' : 'short-answer');
     const replacement = await generateSingleQuestion({
-      topic: topic || targetSection.title || 'General',
-      subject: subject || 'General',
-      difficulty: difficulty || targetQuestion.difficulty || 'medium',
-      bloomLevel: bloomLevel || 'APPLY',
+      type,
+      marks: targetQuestion.marks,
+      replaces: targetQuestion.question,
+      topic: targetQuestion.topic || assignment.title,
+      subject: assignment.subject,
+      difficulty: difficulty ?? targetQuestion.difficulty ?? 'medium',
+      bloomLevel: bloomLevel ?? targetQuestion.bloomLevel ?? 'APPLY',
       context: context || undefined,
     });
 
     targetSection.questions[questionIndex] = {
       id: targetQuestion.id,
       question: replacement.question_text,
-      type: targetQuestion.type,
-      difficulty: replacement.difficulty.toLowerCase() as any,
+      type,
+      difficulty: replacement.difficulty.toLowerCase(),
+      bloomLevel: replacement.bloomLevel,
       marks: targetQuestion.marks,
       answer: {
         text: replacement.answer,
-        explanation: 'AI generated replacement answer',
+        ...(replacement.explanation ? { explanation: replacement.explanation } : {}),
       },
-      options: replacement.options ? replacement.options.map((o: any, idx: number) => {
-        const keys = ['A', 'B', 'C', 'D'];
-        return {
-          key: keys[idx] || 'A',
-          text: String(o).replace(/^[A-D]\.\s*/, ''),
-        };
-      }) : undefined,
+      ...(targetQuestion.topic ? { topic: targetQuestion.topic } : {}),
+      ...(replacement.hint ? { hint: replacement.hint } : {}),
+      ...(type === 'mcq'
+        ? { options: replacement.options.map((option, i) => ({ key: 'ABCD'[i], text: option.replace(/^[A-D]\.\s*/, '') })) }
+        : {}),
+      ...(type === 'fill-blank' ? { blanks: Math.max(1, replacement.question_text.match(/_{2,}/g)?.length ?? 0) } : {}),
     };
 
     const updated = await prisma.generatedPaper.update({

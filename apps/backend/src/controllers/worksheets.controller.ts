@@ -6,6 +6,7 @@ import {
   deleteWorksheet
 } from '../services/worksheets.service';
 import { getRequestOrgId, getRequestUserId } from '../security/request-context';
+import { AppError } from '../api/common/errors';
 
 export const generateWorksheet = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -27,6 +28,7 @@ export const generateWorksheet = async (req: Request, res: Response): Promise<vo
 
     res.status(201).json({ success: true, data: sheet });
   } catch (error) {
+    if (error instanceof AppError) throw error;
     res.status(500).json({ success: false, error: 'Failed to generate worksheet' });
   }
 };

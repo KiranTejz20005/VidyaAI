@@ -1,3 +1,5 @@
+import type { QuestionType } from '../types/assignment.types';
+import { toChoiceLetter } from '../utils/choice-answer';
 import { retrieveContext } from './rag.service';
 import { logger } from '../utils/logger';
 import { AIOrchestrator } from './ai/ai-orchestrator.service';
@@ -5,8 +7,10 @@ import { AIOrchestrator } from './ai/ai-orchestrator.service';
 export interface GeneratedQuestion {
   id: string;
   question_text: string;
+  /** Empty unless the question is multiple choice. */
   options: string[];
   answer: string;
+  explanation?: string;
   difficulty: string;
   bloomLevel: string;
   ai_confidence_score: number;
@@ -17,7 +21,49 @@ export class ImageRefError extends Error {
   constructor() { super('Uploaded content contained image references which were removed. Please use text-only content.'); }
 }
 
+const SINGLE_QUESTION_FORMAT: Record<QuestionType, { name: string; rules: string[]; options?: string; answer: string }> = {
+  mcq: {
+    name: 'multiple-choice',
+    rules: ['- Include exactly 4 plausible options (A, B, C, D)', '- Mark the correct answer clearly as exactly "A", "B", "C", or "D"'],
+    options: '"options": ["A. ...", "B. ...", "C. ...", "D. ..."], ',
+    answer: 'A',
+  },
+  'true-false': {
+    name: 'true/false',
+    rules: ['- Write one statement that is clearly either true or false', '- The answer must be exactly "True" or "False"'],
+    answer: 'True',
+  },
+  'fill-blank': {
+    name: 'fill-in-the-blank',
+    rules: ['- Mark each blank in the question with "____"', '- The answer must hold the missing words, in order, separated by commas'],
+    answer: '...',
+  },
+  'short-answer': {
+    name: 'short-answer',
+    rules: ['- Do NOT include answer options', '- The answer must be a model answer of a few sentences'],
+    answer: '...',
+  },
+  'long-answer': {
+    name: 'long-answer',
+    rules: ['- Do NOT include answer options', '- The answer must be a complete model answer that covers every point worth marks'],
+    answer: '...',
+  },
+};
+
+/** The answer in the form its question type needs, or null when the AI gave none that can be used. */
+function readAnswer(type: QuestionType, answer: unknown, options: string[]): string | null {
+  if (type === 'mcq') return toChoiceLetter(answer, options);
+  const text = String(answer ?? '').trim();
+  if (type !== 'true-false') return text || null;
+  return /^true$/i.test(text) ? 'True' : /^false$/i.test(text) ? 'False' : null;
+}
+
 export async function generateSingleQuestion(params: {
+  /** Defaults to multiple choice. */
+  type?: QuestionType;
+  marks?: number;
+  /** Text of the question this one takes the place of. */
+  replaces?: string;
   topic: string;
   subject: string;
   difficulty: string;
@@ -39,17 +85,22 @@ export async function generateSingleQuestion(params: {
   // Define structured JSON schema for the AI output
   const responseFormat = { type: "json_object" };
 
+  const type = params.type ?? 'mcq';
+  const format = SINGLE_QUESTION_FORMAT[type];
   const taskInstructions = [
     `Topic: ${params.topic}`,
     `Subject: ${params.subject}`,
     `Difficulty: ${params.difficulty}`,
     `Bloom's Taxonomy Level: ${params.bloomLevel}`,
-    'Task: Generate one high-quality, unique multiple-choice question.',
+    ...(params.marks ? [`Marks: ${params.marks}`] : []),
+    `Task: Generate one high-quality, unique ${format.name} question.`,
+    ...(params.replaces
+      ? [`It replaces the question below. Stay on the same topic, but ask something different:\n<question>${params.replaces}</question>`]
+      : []),
     'Rules:',
-    '- Include exactly 4 plausible options (A, B, C, D)',
-    '- Mark the correct answer clearly as exactly "A", "B", "C", or "D"',
+    ...format.rules,
     '- Include a helpful, subtle hint (max 1 sentence)',
-    '- Return ONLY valid JSON matching this exact structure: { "question_text": "...", "options": ["A. ...", "B. ...", "C. ...", "D. ..."], "answer": "A", "explanation": "...", "hint": "...", "ai_confidence_score": 0.95 }'
+    `- Return ONLY valid JSON matching this exact structure: { "question_text": "...", ${format.options ?? ''}"answer": "${format.answer}", "explanation": "...", "hint": "...", "ai_confidence_score": 0.95 }`
   ].join('\n');
 
   let parsed: any = null;
@@ -71,24 +122,26 @@ export async function generateSingleQuestion(params: {
     throw new Error('AI generation returned empty response.');
   }
 
-  const rawOptions = (parsed.options as string[]) ?? [];
+  const rawOptions = type === 'mcq' ? ((parsed.options as string[]) ?? []) : [];
   const options = rawOptions.map((opt, idx) => {
     const letter = String.fromCharCode(65 + idx);
     const cleaned = opt.replace(/^([A-D])[.)]\s*/i, '').trim();
     return `${letter}. ${cleaned}`;
   });
 
-  if (options.length !== 4) {
+  if (type === 'mcq' && options.length !== 4) {
     throw new Error('AI generation returned invalid options format.');
   }
 
-  const answer = (parsed.answer as string) ?? 'A';
+  const answer = readAnswer(type, parsed.answer, options);
+  if (!answer) throw new Error('AI generation returned a question without a valid answer.');
 
   return {
     id: `q-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
     question_text: String(parsed.question_text).trim(),
     options,
     answer,
+    explanation: parsed.explanation ? String(parsed.explanation).trim() : undefined,
     difficulty: params.difficulty,
     bloomLevel: params.bloomLevel,
     ai_confidence_score: Number(parsed.ai_confidence_score) || 0.85,
@@ -239,10 +292,9 @@ export async function generateMultipleQuestions(params: {
       return `${letter}. ${cleaned}`;
     });
 
-    let answer = String(item.answer || 'A').trim().toUpperCase();
-    if (!['A', 'B', 'C', 'D'].includes(answer)) {
-      answer = 'A';
-    }
+    // A guessed key would mark correct answers wrong, so drop the question instead.
+    const answer = toChoiceLetter(item.answer, options);
+    if (!answer) continue;
 
     validQuestions.push({
       id: `q-${Date.now()}-${i}-${Math.random().toString(36).slice(2, 8)}`,

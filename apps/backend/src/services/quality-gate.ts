@@ -44,7 +44,7 @@ export class PartialGenerationError extends Error {
 const USER_MESSAGES: Record<FailureCategory, string> = {
   timeout: 'Generation timed out before completion. Try again with fewer questions.',
   quota_exceeded: 'AI provider API quota limit exceeded. The service is temporarily unavailable.',
-  provider_unavailable: 'AI provider temporarily unavailable. The system will retry automatically.',
+  provider_unavailable: 'The AI service is temporarily unavailable. Please try again in a few minutes.',
   malformed_response: 'AI provider returned an incomplete response. Try again.',
   truncated_output: 'AI provider returned a truncated response. Try reducing the number of questions.',
   auth_error: 'AI provider authentication failed. Check API key configuration.',
@@ -80,7 +80,7 @@ export function classifyError(error: Error): { category: FailureCategory; userMe
   if (error instanceof PartialGenerationError) {
     return { category: 'partial_generation', userMessage: USER_MESSAGES.partial_generation };
   }
-  if (msg.includes('all ai providers failed') || msg.includes('no provider')) {
+  if (msg.includes('all ai providers failed') || msg.includes('after trying providers') || msg.includes('no provider')) {
     return { category: 'provider_unavailable', userMessage: USER_MESSAGES.provider_unavailable };
   }
 
