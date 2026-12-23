@@ -1,4 +1,3 @@
-import fs from 'fs/promises';
 import path from 'path';
 import { AIOrchestrator } from './ai/ai-orchestrator.service';
 import { logger } from '../utils/logger';
@@ -28,10 +27,15 @@ export interface AnswerRegionMap {
   additionalRegions?: AdditionalAnswerRegion[];
 }
 
+export interface AnswerSheetFile {
+  data: Buffer;
+  name: string;
+  type: string;
+}
+
 export interface SubmissionPageInfo {
   pageNumber: number;
   title: string;
-  imageUrl?: string;
   imageType: 'custom-image' | 'handwritten-canvas';
 }
 
@@ -65,92 +69,42 @@ const clamp = (value: unknown, lower: number, upper: number) => {
   return Number.isFinite(numeric) ? Math.max(lower, Math.min(upper, numeric)) : lower;
 };
 
-function resolveSubmissionPath(filePath: string): string {
-  if (filePath.startsWith('/uploads/') || filePath.startsWith('uploads/') || filePath.startsWith('\\uploads\\') || filePath.startsWith('uploads\\')) {
-    return path.resolve(process.cwd(), filePath.replace(/^[/\\]+/, ''));
-  }
-  return path.isAbsolute(filePath) ? filePath : path.resolve(process.cwd(), filePath);
-}
-
 /**
- * Extracts and prepares page buffers from image or PDF files.
+ * Page images to locate answers on. A scanned PDF holds one image per page; other PDFs have none.
+ * Nothing is written to disk: viewers fetch pages from GET /grading/submissions/:id/file?page=N.
  */
-async function extractPageBuffers(
-  filePath: string,
-  fileType: string,
-  writtenPageFiles?: string[],
-): Promise<Array<{ pageNumber: number; buffer: Buffer; mimeType: string; relativeUrl?: string }>> {
-  const resolved = resolveSubmissionPath(filePath);
-  const ext = path.extname(resolved).toLowerCase();
-  const isPdf = ext === '.pdf' || fileType.includes('pdf');
-  const buffer = await fs.readFile(resolved);
-
+function extractPageBuffers(file: AnswerSheetFile): Array<{ pageNumber: number; buffer: Buffer; mimeType: string }> {
+  const isPdf = path.extname(file.name).toLowerCase() === '.pdf' || /pdf/i.test(file.type);
   if (!isPdf) {
-    const mimeType = fileType.includes('png') ? 'image/png' : fileType.includes('webp') ? 'image/webp' : 'image/jpeg';
-    const relativeUrl = filePath.startsWith('/uploads/')
-      ? filePath
-      : `/uploads/${path.basename(resolved)}`;
-    return [{ pageNumber: 1, buffer, mimeType, relativeUrl }];
+    const isImage = file.type.startsWith('image/') || /\.(png|jpe?g|webp|gif|bmp|tiff)$/i.test(file.name);
+    if (!isImage) return [];
+    const mimeType = file.type.startsWith('image/') ? file.type : 'image/jpeg';
+    return [{ pageNumber: 1, buffer: file.data, mimeType }];
   }
 
-  // Handle PDF: Extract embedded page images (standard for scanned / mobile-uploaded answer sheets)
-  const embeddedImages = extractEmbeddedImagesFromPdfBuffer(buffer);
-  if (embeddedImages.length > 0) {
-    const pagesDir = path.resolve(process.cwd(), 'uploads', 'pages');
-    await fs.mkdir(pagesDir, { recursive: true });
-
-    const stem = path.basename(resolved, ext).replace(/[^a-zA-Z0-9_-]/g, '_');
-    const result: Array<{ pageNumber: number; buffer: Buffer; mimeType: string; relativeUrl: string }> = [];
-
-    for (let i = 0; i < embeddedImages.length; i++) {
-      const pageNum = i + 1;
-      const img = embeddedImages[i];
-      const pageFilename = `${stem}_p${pageNum}.jpg`;
-      const pageDiskPath = path.join(pagesDir, pageFilename);
-      try {
-        await fs.writeFile(pageDiskPath, img.buffer);
-        writtenPageFiles?.push(pageDiskPath);
-      } catch (writeErr) {
-        logger.warn({ writeErr, pageDiskPath }, 'Failed to persist extracted answer-sheet page image');
-        continue;
-      }
-      result.push({
-        pageNumber: pageNum,
-        buffer: img.buffer,
-        mimeType: img.mimeType || 'image/jpeg',
-        relativeUrl: `/uploads/pages/${pageFilename}`,
-      });
-    }
-    return result;
-  }
-
-  // If no embedded raster images found, pass whole PDF or single reference
-  const relativeUrl = filePath.startsWith('/uploads/')
-    ? filePath
-    : `/uploads/${path.basename(resolved)}`;
-  return [{ pageNumber: 1, buffer, mimeType: 'application/pdf', relativeUrl }];
+  const images = extractEmbeddedImagesFromPdfBuffer(file.data);
+  if (images.length === 0) return [{ pageNumber: 1, buffer: file.data, mimeType: 'application/pdf' }];
+  return images.map((image, index) => ({
+    pageNumber: index + 1,
+    buffer: image.buffer,
+    mimeType: image.mimeType || 'image/jpeg',
+  }));
 }
 
 /**
  * Produces image-anchored answer regions for one or multiple pages.
  */
 export async function mapAnswerRegions(
-  filePath: string,
-  fileType: string,
+  file: AnswerSheetFile,
   expectedQuestions: ExpectedQuestion[]
 ): Promise<MappingResult> {
-  if (!filePath || expectedQuestions.length === 0) {
-    return { regions: [], pages: [] };
-  }
+  if (expectedQuestions.length === 0) return { regions: [], pages: [] };
 
-  // Page images written during this call; removed again if mapping throws so failed runs leave no orphans.
-  const writtenPageFiles: string[] = [];
   try {
-    const pageBuffers = await extractPageBuffers(filePath, fileType, writtenPageFiles);
+    const pageBuffers = extractPageBuffers(file);
     const pages: SubmissionPageInfo[] = pageBuffers.map((p) => ({
       pageNumber: p.pageNumber,
       title: `Page ${p.pageNumber}`,
-      imageUrl: p.relativeUrl,
       imageType: 'custom-image',
     }));
 
@@ -285,12 +239,7 @@ export async function mapAnswerRegions(
       .map((q) => q.number);
     return { regions: finalRegions, pages, unmappedQuestions, failedPages };
   } catch (error) {
-    logger.warn({ error, filePath }, 'Answer-sheet layout mapping failed; no estimated regions will be shown');
-    await Promise.all(
-      writtenPageFiles.map((f) =>
-        fs.unlink(f).catch((unlinkErr) => logger.warn({ unlinkErr, file: f }, 'Failed to remove orphaned page image')),
-      ),
-    );
+    logger.warn({ error, file: file.name }, 'Answer-sheet layout mapping failed; no estimated regions will be shown');
     return { regions: [], pages: [], unmappedQuestions: expectedQuestions.map((q) => q.number), mappingFailed: true };
   }
 }

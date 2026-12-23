@@ -1,4 +1,3 @@
-import path from 'path';
 import { Request, Response } from 'express';
 import { logger } from '../../utils/logger';
 import { sendSuccess, sendCreated, sendAccepted } from '../common/response';
@@ -6,6 +5,7 @@ import { ApiError } from '../common/errors';
 
 import { getRequestUserId, requireRequestOrgId, orgScope, isStudentRole } from '../../security/request-context';
 import { evaluateSubmission, extractTextFromFile } from '../../services/grader.service';
+import { SubmissionFileUnavailableError } from '../../services/submission-file.service';
 import { AuditService } from '../../services/audit.service';
 import {
   assertCanGradeAssignment as assertCanGradeAssignmentRaw,
@@ -13,11 +13,16 @@ import {
   AccessDeniedError,
   NotFoundError as AccessNotFoundError,
 } from '../../security/assignment-access';
+import { AnalyticsService } from '../../services/analytics.service';
 import prisma from '../../config/prisma';
 import type { BulkEvaluateJobDto } from './dto';
 import { serializeGradingConfig, serializeSubmission, serializeEvaluation, serializeBulkEvaluateJob } from './serializers';
 import { startBulkAssessmentRun } from '../../services/bulk-assessment.service';
 import { BULK_JOB_STATUS } from '../../queues/assessment.queue';
+
+/** API path that streams an answer sheet; storage locations are never sent to the browser. */
+const submissionFilePath = (submission: { id: string; fileUrl: string }) =>
+  submission.fileUrl?.trim() ? `/grading/submissions/${submission.id}/file` : '';
 
 /** Maps the access-layer errors onto API errors so they render as 403/404 instead of 500. */
 async function withAccessErrors<T>(promise: Promise<T>): Promise<T> {
@@ -117,16 +122,7 @@ export const listSubmissionsForGrading = async (req: Request, res: Response): Pr
 
   const data = submissions.map((sub) => {
     const user = userMap.get(sub.studentId);
-    const trimmed = typeof sub.fileUrl === 'string' ? sub.fileUrl.trim() : '';
-    let fileUrl = '';
-    if (trimmed) {
-      if (/^https?:\/\//i.test(trimmed)) {
-        fileUrl = trimmed;
-      } else {
-        const filename = path.basename(trimmed.replace(/\\/g, '/'));
-        fileUrl = filename ? `/uploads/${filename}` : trimmed;
-      }
-    }
+    const fileUrl = submissionFilePath(sub);
     const evaluation = sub.evaluations?.[0];
     return {
       ...serializeSubmission({ ...sub, fileUrl, createdAt: sub.submittedAt, student: undefined }),
@@ -148,7 +144,13 @@ export const evaluateSubmissionById = async (req: Request, res: Response): Promi
   const submission = await loadSubmissionScoped(req, submissionId);
   if (!submission) throw ApiError.notFound('Submission not found');
 
-  const result = await evaluateSubmission(submissionId);
+  let result;
+  try {
+    result = await evaluateSubmission(submissionId);
+  } catch (err) {
+    if (err instanceof SubmissionFileUnavailableError) throw new ApiError(422, 'SUBMISSION_FILE_UNAVAILABLE', err.message);
+    throw err;
+  }
 
   await AuditService.logAuditEvent({
     userId,
@@ -184,7 +186,7 @@ export const getEvaluationResult = async (req: Request, res: Response): Promise<
   dto.teacherFeedback = evaluation.teacherFeedback ?? undefined;
   dto.isOverridden = evaluation.isOverridden;
   dto.teacherOverride = evaluation.teacherOverride ?? undefined;
-  dto.submission = { id: submission.id, fileUrl: submission.fileUrl, fileType: submission.fileType };
+  dto.submission = { id: submission.id, fileUrl: submissionFilePath(submission), fileType: submission.fileType };
 
   if (!isStudentRole(req.user?.role)) {
     // Staff-only extras that the legacy /grader evaluation payload exposed.
@@ -198,6 +200,7 @@ export const getEvaluationResult = async (req: Request, res: Response): Promise<
     } catch (err) {
       logger.warn({ err }, '[getEvaluationResult] text extraction failed');
       dto.studentText = '';
+      dto.studentTextError = err instanceof Error ? err.message : 'The submitted file could not be read.';
     }
   }
 
@@ -292,6 +295,8 @@ export const overrideGrade = async (req: Request, res: Response): Promise<void> 
     where: { id: submissionId },
     data: { status: 'GRADED' },
   });
+
+  await AnalyticsService.invalidateStudentPerformance(submission.studentId, submission.organizationId);
 
   await AuditService.logAuditEvent({
     userId,
@@ -391,7 +396,8 @@ export const getBulkEvaluateJobStatus = async (req: Request, res: Response): Pro
       status: mapBulkStatusForDto(job.status),
       progress: job.progress ?? 0,
       total: job.total,
-      completed: job.succeeded + job.awaitingReview,
+      // `succeeded` already includes the submissions that await review.
+      completed: job.succeeded,
       failed: job.failed,
       errors: errors.length ? errors : undefined,
     }),

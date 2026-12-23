@@ -1,5 +1,5 @@
 import type { Request } from 'express';
-import type { Assignment } from '@prisma/client';
+import type { Assignment, Prisma, WorkflowStatus } from '@prisma/client';
 import prisma from '../config/prisma';
 import {
   getRequestOrgId,
@@ -25,7 +25,38 @@ export class NotFoundError extends Error {
   }
 }
 
-export const PUBLISHED_STATUSES = new Set(['PUBLISHED', 'ACTIVE', 'COMPLETED', 'APPROVED']);
+/**
+ * States in which an assessment is released to students. COMPLETED is deliberately absent:
+ * paper generation also ends in COMPLETED, long before anyone approves the paper.
+ */
+export const STUDENT_OPEN_STATUSES: WorkflowStatus[] = ['PUBLISHED', 'ACTIVE'];
+
+/** States in which a student who already has an attempt keeps read access to that assessment. */
+const ATTEMPTED_READABLE_STATUSES: WorkflowStatus[] = ['PUBLISHED', 'ACTIVE', 'COMPLETED', 'APPROVED', 'ARCHIVED'];
+
+/**
+ * The one definition of which assignments a student may see: released ones that are
+ * organization-wide or for a class they are on the roster of, plus any they already attempted.
+ */
+export function studentVisibleAssignmentWhere(student: {
+  id: string;
+  email: string | null;
+  organizationId: string;
+}): Prisma.AssignmentWhereInput {
+  const audience: Prisma.AssignmentWhereInput[] = [{ classId: null }];
+  if (student.email) {
+    audience.push({
+      class: { students: { some: { email: { equals: student.email, mode: 'insensitive' }, isActive: true } } },
+    });
+  }
+  return {
+    organizationId: student.organizationId,
+    OR: [
+      { status: { in: STUDENT_OPEN_STATUSES }, OR: audience },
+      { status: { in: ATTEMPTED_READABLE_STATUSES }, submissions: { some: { studentId: student.id } } },
+    ],
+  };
+}
 
 export async function loadAssignmentScoped(
   assignmentId: string,
@@ -73,15 +104,34 @@ export async function assertStudentEnrolledInOrg(studentId: string, organization
   return Boolean(enrollment);
 }
 
+export async function getStudentEmail(req: Request, studentId: string): Promise<string | null> {
+  if (req.user?.email) return req.user.email;
+  const user = await prisma.user.findUnique({ where: { id: studentId }, select: { email: true } });
+  return user?.email ?? null;
+}
+
 export async function assertStudentCanViewAssignment(req: Request, assignment: Assignment): Promise<void> {
   if (!isStudentRole(req.user?.role)) return;
-  if (!PUBLISHED_STATUSES.has(assignment.status)) {
+  if (!ATTEMPTED_READABLE_STATUSES.includes(assignment.status)) {
     throw new AccessDeniedError('Assignment is not published');
   }
-  const enrolled = await assertStudentEnrolledInOrg(getRequestUserId(req), assignment.organizationId);
+  const studentId = getRequestUserId(req);
+  const enrolled = await assertStudentEnrolledInOrg(studentId, assignment.organizationId);
   if (!enrolled) {
     throw new AccessDeniedError('You are not enrolled in this organization');
   }
+  const visible = await prisma.assignment.findFirst({
+    where: {
+      id: assignment.id,
+      ...studentVisibleAssignmentWhere({
+        id: studentId,
+        email: await getStudentEmail(req, studentId),
+        organizationId: assignment.organizationId,
+      }),
+    },
+    select: { id: true },
+  });
+  if (!visible) throw new AccessDeniedError('This assignment is not available to you');
 }
 
 export async function assertCanViewAssignment(req: Request, assignment: Assignment): Promise<void> {
@@ -115,6 +165,16 @@ export async function assertCanGradeAssignment(req: Request, assignmentId: strin
   if (isAdminRole(req.user?.role) || isSuperAdmin(req.user?.role)) return assignment;
   if (!isFacultyRole(req.user?.role)) {
     throw new AccessDeniedError('Insufficient permissions to grade this assignment');
+  }
+  const createdById = assignment.createdById;
+  if (createdById && createdById !== getRequestUserId(req)) {
+    const teachesClass = assignment.classId
+      ? await prisma.class.findFirst({
+          where: { id: assignment.classId, facultyId: getRequestUserId(req) },
+          select: { id: true },
+        })
+      : null;
+    if (!teachesClass) throw new AccessDeniedError('You can only grade assignments you created or classes you teach');
   }
   return assignment;
 }

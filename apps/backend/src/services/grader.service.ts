@@ -1,12 +1,14 @@
-import fs from 'fs/promises';
-import path from 'path';
 import { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import { AIOrchestrator } from './ai/ai-orchestrator.service';
 import { logger } from '../utils/logger';
 import { retrieveContext } from './rag.service';
-import { invalidateCache } from '../api/common/cache';
+import { AnalyticsService } from './analytics.service';
+import { readSubmissionFile, submissionFileName } from './submission-file.service';
+import { gradeByQuestion, withCriterionIds } from './grading-criteria';
 import { getPaper } from './paper.service';
+import { answerKeyText } from './ai/paper-structure';
+import { gradePaperQuestions, numberedQuestions, questionPaperText, readTypedAnswers, typedAnswersText } from './paper-grading';
 import { extractTextFromFileBuffer } from './document-extractor.service';
 import { mapAnswerRegions } from './answer-region-mapper.service';
 import { segmentByLabels, type SegmentationResult } from '../domain/answer-matching';
@@ -77,6 +79,8 @@ export interface DomainScoringInput {
   ocrConfidence: number;
   matchConfidence: number;
   rubricAmbiguous?: boolean;
+  /** Problems found while marking question by question, without a rubric. */
+  questionIssues?: string[];
 }
 
 export interface DomainScoringResult {
@@ -99,6 +103,7 @@ export function applyDomainScoring(input: DomainScoringInput): DomainScoringResu
     ocrConfidence,
     matchConfidence,
     rubricAmbiguous,
+    questionIssues = [],
   } = input;
 
   const awardSource = aiPayload.criterionAwards ?? aiPayload.criteriaGrades;
@@ -112,7 +117,7 @@ export function applyDomainScoring(input: DomainScoringInput): DomainScoringResu
       matchConfidence,
       gradingConfidence: 0.75,
       aiOutputValid: true,
-      scoreIssues: [],
+      scoreIssues: questionIssues,
       rubricAmbiguous,
     });
     return {
@@ -121,7 +126,7 @@ export function applyDomainScoring(input: DomainScoringInput): DomainScoringResu
       criteriaGrades: (fallbackCriteriaGrades as Array<Record<string, unknown>>) ?? [],
       evaluationStatus: nextStatusAfterAi(routing),
       reviewRouting: routing,
-      scoreIssues: [],
+      scoreIssues: questionIssues,
       gradingConfidence: 0.75,
     };
   }
@@ -171,23 +176,10 @@ function estimateOcrConfidence(extractedText: string): number {
   return 0.85;
 }
 
-export async function extractTextFromFile(filePath: string, fileType: string): Promise<string> {
-  try {
-    if (!filePath || typeof filePath !== 'string') return '';
-    let resolvedPath = filePath;
-    if (filePath.startsWith('/uploads/') || filePath.startsWith('uploads/') || filePath.startsWith('\\uploads\\') || filePath.startsWith('uploads\\')) {
-      const rel = filePath.replace(/^[/\\]+/, '');
-      resolvedPath = path.resolve(process.cwd(), rel);
-    } else if (!path.isAbsolute(filePath)) {
-      resolvedPath = path.resolve(process.cwd(), filePath);
-    }
-    const buffer = await fs.readFile(resolvedPath);
-    const filename = path.basename(resolvedPath);
-    return await extractTextFromFileBuffer(buffer, filename, fileType);
-  } catch (error) {
-    logger.error({ error, filePath, fileType }, 'Failed to extract text from file');
-    return '';
-  }
+/** Text of a stored file. Throws when the file is missing or unreadable, so it is never graded as a blank answer. */
+export async function extractTextFromFile(fileUrl: string, fileType: string): Promise<string> {
+  const data = await readSubmissionFile(fileUrl);
+  return extractTextFromFileBuffer(data, submissionFileName(fileUrl), fileType);
 }
 
 export async function evaluateSubmission(submissionId: string): Promise<any> {
@@ -198,6 +190,9 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
 
   if (!submission) {
     throw new Error('Submission not found');
+  }
+  if (submission.fileType === 'DRAFT' || submission.fileType === 'NONE') {
+    throw new Error('This student has not submitted their answers yet.');
   }
 
   // Get Assignment config or auto-create default if missing
@@ -219,15 +214,23 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
     });
   }
 
-  const studentAnswerText = await extractTextFromFile(submission.fileUrl, submission.fileType);
-  const { promptText: studentAnswerForPrompt, segmentation, matchConfidence } =
-    segmentAnswersForGrading(studentAnswerText);
-  const ocrConfidence = estimateOcrConfidence(studentAnswerText);
+  const answerFile = {
+    data: await readSubmissionFile(submission.fileUrl),
+    name: submissionFileName(submission.fileUrl),
+    type: submission.fileType,
+  };
+  const studentAnswerText = await extractTextFromFileBuffer(answerFile.data, answerFile.name, answerFile.type);
   const generatedPaper = await getPaper(submission.assignmentId).catch(() => null);
   const generatedPaperSections = generatedPaper && Array.isArray(generatedPaper.sections) ? generatedPaper.sections as any[] : [];
-  const generatedPaperText = generatedPaperSections
-    .map((section: any) => `${section.title}\n${(Array.isArray(section.questions) ? section.questions : []).map((question: any) => `${question.question} (${question.marks} marks)`).join('\n')}`)
-    .join('\n\n');
+  // A paper the teacher uploaded replaces the generated one.
+  const paperQuestions = config.questionPaperText ? [] : numberedQuestions(generatedPaperSections);
+  const typedAnswers = readTypedAnswers(answerFile.type, studentAnswerText);
+  // Typed answers are already sorted by question and need no handwriting recognition.
+  const { promptText: studentAnswerForPrompt, segmentation, matchConfidence } = typedAnswers
+    ? { promptText: typedAnswersText(typedAnswers, paperQuestions), segmentation: null, matchConfidence: 1 }
+    : segmentAnswersForGrading(studentAnswerText);
+  const ocrConfidence = typedAnswers ? 1 : estimateOcrConfidence(studentAnswerText);
+  const teacherKey = config.answerKeyText.trim();
 
   const rubricPrompt = config.rubric
     ? `Use the following AI-Structured Rubric Criteria to evaluate the student's submission.
@@ -259,10 +262,11 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
 
   const prompt = [
     'Question Paper:',
-    config.questionPaperText || generatedPaperText || 'No question paper was uploaded. Use the answer key and rubric.',
+    config.questionPaperText || questionPaperText(paperQuestions) || 'No question paper was uploaded. Use the answer key and rubric.',
     '',
     'Answer Key:',
-    config.answerKeyText,
+    // The teacher's own key wins; otherwise the one written together with the paper.
+    teacherKey || answerKeyText(generatedPaperSections) || 'No answer key is available.',
     '',
     'Rubric with Semantic Expectations & Policies:',
     rubricPrompt,
@@ -274,7 +278,7 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
     '- score: total awarded marks (informational; server will recompute from criterionAwards when a rubric exists).',
     '- totalMarks: maximum marks used for evaluation.',
     '- generalFeedback: short overall feedback.',
-    '- questions: one item per question in the question paper. Each item must include questionNumber, score, maxMarks, studentAnswer, correctAnswer, and a detailed reason explaining why the answer is correct, partial, incorrect, or left blank.',
+    '- questions: one item per question in the question paper, in the same order. Each item must include questionNumber (the number after Q), score, maxMarks, studentAnswer, correctAnswer, and a detailed reason explaining why the answer is correct, partial, incorrect, or left blank.',
     '- criterionAwards: when a rubric is provided, one item per rubric criterion with criterionId, marksAwarded, rationale (why marks were awarded or deducted), and confidence (0 to 1).',
     '- criteriaGrades: optional legacy alias for criterionAwards with criterionId, score, explanation, and confidence.'
   ].join('\n');
@@ -289,21 +293,29 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
       responseFormat: { type: 'json_object' }
     });
 
-    const correctTotalMarks = config.rubric 
-      ? config.rubric.criteria.reduce((sum, c) => sum + c.maxMarks, 0)
-      : submission.assignment.totalMarks;
-
     const computedScore = Number(data.score ?? data.totalScore ?? data.marks) || 0;
-    const computedQuestionGrades = Array.isArray(data.questions) && data.questions.length > 0
+    const aiQuestionGrades: Record<string, unknown>[] = Array.isArray(data.questions) && data.questions.length > 0
       ? data.questions
       : Array.isArray(data.questionGrades) && data.questionGrades.length > 0
       ? data.questionGrades
       : [];
+    const paperGrades = paperQuestions.length > 0 && aiQuestionGrades.length > 0
+      ? gradePaperQuestions(paperQuestions, aiQuestionGrades, { typed: typedAnswers, useGeneratedKey: !teacherKey })
+      : null;
+    const computedQuestionGrades = paperGrades?.items ?? aiQuestionGrades;
+    const correctTotalMarks = config.rubric
+      ? config.rubric.criteria.reduce((sum, c) => sum + c.maxMarks, 0)
+      : paperGrades
+      ? paperQuestions.reduce((sum, question) => sum + question.marks, 0)
+      : submission.assignment.totalMarks;
     const rawCriteriaGrades = Array.isArray(data.criterionAwards) && data.criterionAwards.length > 0
       ? data.criterionAwards
       : Array.isArray(data.criteriaGrades) && data.criteriaGrades.length > 0
       ? data.criteriaGrades
       : [];
+
+    const byQuestion = config.rubric ? null : gradeByQuestion(computedQuestionGrades);
+    const fallbackScore = Math.min(correctTotalMarks, Math.max(0, byQuestion?.total ?? computedScore));
 
     const rubricCriteria: RubricCriterion[] = config.rubric
       ? config.rubric.criteria.map((c: { id: string; name: string; maxMarks: number }) => ({
@@ -316,12 +328,16 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
     const domainScoring = applyDomainScoring({
       rubricCriteria,
       aiPayload: data as Record<string, unknown>,
-      fallbackScore: computedScore,
+      fallbackScore,
       fallbackTotalMarks: correctTotalMarks,
-      fallbackCriteriaGrades: rawCriteriaGrades.length > 0 ? rawCriteriaGrades : computedQuestionGrades,
+      fallbackCriteriaGrades:
+        byQuestion?.grades ?? withCriterionIds(rawCriteriaGrades.length > 0 ? rawCriteriaGrades : computedQuestionGrades),
       ocrConfidence,
       matchConfidence,
       rubricAmbiguous: segmentation?.segments.some((s) => s.ambiguous),
+      questionIssues: paperGrades?.unmarked.length
+        ? [`The AI did not mark question ${paperGrades.unmarked.join(', ')}`]
+        : [],
     });
 
     const finalScore = domainScoring.score;
@@ -385,7 +401,7 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
       });
     }
 
-    const mappingResult = await mapAnswerRegions(submission.fileUrl, submission.fileType, expectedQuestions);
+    const mappingResult = await mapAnswerRegions(answerFile, expectedQuestions);
     const answerRegions = mappingResult.regions;
     const submissionPages = mappingResult.pages;
 
@@ -453,7 +469,7 @@ export async function evaluateSubmission(submissionId: string): Promise<any> {
     });
 
     // Invalidate cached student-performance analytics so fresh scores are reflected
-    await invalidateCache(`analytics:student:${submission.studentId}`).catch(() => {});
+    await AnalyticsService.invalidateStudentPerformance(submission.studentId, submission.organizationId);
 
     logger.info({ submissionId, score: evaluation.score }, 'AI Assignment Evaluation completed');
     return {
@@ -489,6 +505,9 @@ export async function overrideEvaluation(submissionId: string, payload: Override
 
   const previousScore = evaluation.score;
   const newScore = Number(payload.overrideScore);
+  if (!Number.isFinite(newScore) || newScore < 0 || newScore > evaluation.totalMarks) {
+    throw new Error(`Score must be between 0 and ${evaluation.totalMarks}`);
+  }
 
   const updated = await prisma.submissionEvaluation.update({
     where: { submissionId },
@@ -508,6 +527,13 @@ export async function overrideEvaluation(submissionId: string, payload: Override
         updatedAt: new Date().toISOString(),
         updatedBy: payload.teacherId,
       } as Prisma.InputJsonValue,
+      // A corrected mark needs publishing again. Left as PUBLISHED, it could never be released.
+      reviewStatus: 'PENDING_REVIEW',
+      reviewedBy: null,
+      reviewedAt: null,
+      publishedAt: null,
+      publishedBy: null,
+      version: { increment: 1 },
     },
   });
 
@@ -516,9 +542,9 @@ export async function overrideEvaluation(submissionId: string, payload: Override
     data: { status: 'GRADED' },
   });
 
-  const sub = await prisma.studentSubmission.findUnique({ where: { id: submissionId }, select: { studentId: true } });
+  const sub = await prisma.studentSubmission.findUnique({ where: { id: submissionId }, select: { studentId: true, organizationId: true } });
   if (sub?.studentId) {
-    await invalidateCache(`analytics:student:${sub.studentId}`).catch(() => {});
+    await AnalyticsService.invalidateStudentPerformance(sub.studentId, sub.organizationId);
   }
 
   return { evaluation: updated, previousScore, newScore };

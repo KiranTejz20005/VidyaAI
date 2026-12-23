@@ -3,6 +3,8 @@ import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 import { ApiError } from '../api/common/errors';
 import { sendNotification } from './notification.service';
+import { AnalyticsService } from './analytics.service';
+import { withCriterionIds } from './grading-criteria';
 
 export type ReviewStatus = 'PENDING_REVIEW' | 'APPROVED' | 'PUBLISHED';
 export type OrgFilter = { organizationId?: string };
@@ -17,17 +19,13 @@ interface NormalizedCriterion {
   [key: string]: unknown;
 }
 
-function asArray(value: unknown): Record<string, any>[] {
-  return Array.isArray(value) ? (value as Record<string, any>[]) : [];
-}
-
 export function normalizeCriteria(raw: unknown): NormalizedCriterion[] {
-  return asArray(raw).map((g) => {
+  return withCriterionIds(raw).map((g) => {
     const max = Number(g.maxScore ?? g.maxMarks);
     return {
       ...g,
-      criterionId: String(g.criterionId ?? g.criteriaId ?? ''),
-      criterionName: String(g.criterionName ?? g.name ?? ''),
+      criterionId: String(g.criterionId),
+      criterionName: String(g.criterionName),
       score: Number(g.score) || 0,
       maxScore: Number.isFinite(max) ? max : NaN,
       explanation: String(g.explanation ?? ''),
@@ -389,6 +387,10 @@ export async function publishEvaluations(input: PublishInput): Promise<PublishRe
     }
     return { result: out, notifyTargets: targets };
   });
+
+  await Promise.all(
+    notifyTargets.map((t) => AnalyticsService.invalidateStudentPerformance(t.userId, t.organizationId)),
+  );
 
   // Post-commit: a notification failure must never undo or block a successful publish.
   await Promise.all(
