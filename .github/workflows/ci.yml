@@ -40,3 +40,33 @@ jobs:
       
     - name: Run Tests
       run: npm run test --if-present -- --coverage
+
+  # Browser tests that need no backend and no secrets: every API call is answered inside the browser.
+  e2e-mocked:
+    runs-on: ubuntu-latest
+
+    steps:
+    - uses: actions/checkout@v4
+
+    - name: Use Node.js 20.x
+      uses: actions/setup-node@v4
+      with:
+        node-version: 20.x
+        cache: 'npm'
+
+    - name: Install dependencies
+      run: npm install
+
+    - name: Install Chromium
+      run: npx playwright install --with-deps chromium
+
+    - name: Run browser tests
+      run: npm run test:e2e:mocked --workspace=apps/frontend
+
+    - name: Upload the report
+      if: failure()
+      uses: actions/upload-artifact@v4
+      with:
+        name: playwright-report
+        path: apps/frontend/playwright-report
+        retention-days: 7

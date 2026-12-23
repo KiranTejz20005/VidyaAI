@@ -5,9 +5,10 @@ services:
     env: node
     region: oregon
     plan: starter
+    # NODE_ENV=production makes npm skip devDependencies, which hold the TypeScript compiler.
     # Use migrate:deploy (not raw `prisma migrate deploy`) so P3009 failed
     # migrations are cleared and DIRECT_URL is used (pooler hangs on locks).
-    buildCommand: npm install && npm run migrate:deploy --workspace=apps/backend && npm run build --workspace=apps/backend
+    buildCommand: npm install --include=dev && npm run migrate:deploy --workspace=apps/backend && npm run build --workspace=apps/backend
     startCommand: cd apps/backend && node dist/app.js
     healthCheckPath: /health
     envVars:
@@ -49,6 +50,9 @@ services:
         sync: false
       - key: GROQ_API_KEY
         sync: false
+      # Embeddings for the knowledge base. Without it, documents cannot be indexed.
+      - key: OPENAI_API_KEY
+        sync: false
       - key: STORAGE_TYPE
         value: r2
       - key: R2_ACCOUNT_ID
@@ -66,7 +70,7 @@ services:
     env: node
     region: oregon
     plan: starter
-    buildCommand: npm install && npm run build --workspace=apps/backend
+    buildCommand: npm install --include=dev && npm run build --workspace=apps/backend
     startCommand: cd apps/backend && node dist/app.js
     envVars:
       - key: NODE_ENV
@@ -94,6 +98,9 @@ services:
       - key: NVIDIA_API_KEY
         sync: false
       - key: GROQ_API_KEY
+        sync: false
+      # Embeddings for the knowledge base. Without it, documents cannot be indexed.
+      - key: OPENAI_API_KEY
         sync: false
       - key: STORAGE_TYPE
         value: r2

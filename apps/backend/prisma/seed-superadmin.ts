@@ -6,6 +6,9 @@ if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL environment variable is required. Set it to your Supabase connection string.');
 }
 const connectionString = process.env.DATABASE_URL;
+// eslint-disable-next-line @typescript-eslint/no-require-imports, @typescript-eslint/no-var-requires
+const { assertLocalDatabase } = require('./assert-local-database') as { assertLocalDatabase: (url?: string) => void };
+assertLocalDatabase(connectionString);
 const adapter = new PrismaPg({ connectionString });
 const prisma = new PrismaClient({ adapter });
 

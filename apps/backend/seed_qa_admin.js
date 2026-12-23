@@ -1,5 +1,7 @@
 const { PrismaClient } = require('@prisma/client');
 const argon2 = require('argon2');
+const { assertLocalDatabase } = require('./prisma/assert-local-database');
+assertLocalDatabase();
 const prisma = new PrismaClient();
 
 async function main() {

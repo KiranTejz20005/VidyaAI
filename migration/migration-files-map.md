@@ -94,7 +94,7 @@
 ## Neon URL Occurrences (All Hardcoded Fallbacks)
 
 ```
-postgresql://neondb_owner:npg_o0OQsB4nRHTU@ep-small-bird-attn88l3-pooler.c-9.us-east-1.aws.neon.tech/neondb?sslmode=require&channel_binding=require
+postgresql://neondb_owner:<REDACTED>@<neon-host>/neondb?sslmode=require&channel_binding=require
 ```
 
 Found in **6 locations** — all replaced with generic fallback or env-var-only pattern.

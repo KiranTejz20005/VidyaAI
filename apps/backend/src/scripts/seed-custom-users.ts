@@ -10,6 +10,14 @@ if (!process.env.DATABASE_URL) {
   throw new Error('DATABASE_URL environment variable is required.');
 }
 
+// This script TRUNCATEs every user (and everything that cascades from them).
+// Never let it reach a hosted database.
+// eslint-disable-next-line @typescript-eslint/no-var-requires
+const { assertLocalDatabase } = require('../../prisma/assert-local-database') as {
+  assertLocalDatabase: (connectionString?: string) => void;
+};
+assertLocalDatabase(process.env.DATABASE_URL);
+
 const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL });
 const prisma = new PrismaClient({ adapter });
 
