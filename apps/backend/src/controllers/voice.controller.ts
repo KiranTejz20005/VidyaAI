@@ -47,9 +47,8 @@ export const generateToken = async (req: Request, res: Response) => {
     const user = req.user!;
     // Tokens are only issued for active rooms of the caller's own organization.
     const room = await VoiceService.findActiveRoomByName(roomName, tenantScope(req));
-    // Fetch full user name from DB since req.user only has partial fields
     const participantIdentity = user.id;
-    const participantName = user.id.slice(0, 8); // fallback
+    const participantName = await VoiceService.displayName(user.id);
 
     // Grant is bound to the tenant-resolved room id, never to the client-supplied name.
     const token = await VoiceService.generateToken(VoiceService.livekitRoomName(room), participantName, participantIdentity);

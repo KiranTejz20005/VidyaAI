@@ -4,6 +4,7 @@ import { hashPassword } from '../auth.service';
 import { generateTemporaryPassword } from '../../security/credentials';
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from '../../api/common/errors';
 import type { AdminActor } from './admin-scope';
+import { defaultSubscriptionEnd, parsePlan } from './billing.service';
 
 const ORGANIZATION_STATUSES: readonly OrganizationStatus[] = ['ACTIVE', 'SUSPENDED', 'TRIAL', 'EXPIRED', 'ARCHIVED'];
 
@@ -56,7 +57,9 @@ export class OrganizationService {
     phone?: string;
     address?: string;
     adminEmail?: string;
+    plan?: unknown;
   }) {
+    const plan = parsePlan(data.plan) ?? 'FREE';
     const codeTaken = await prisma.organization.findUnique({ where: { code: data.code }, select: { id: true } });
     if (codeTaken) throw new ConflictError('Organization code already in use.');
 
@@ -70,7 +73,11 @@ export class OrganizationService {
           phone: data.phone || null,
           address: data.address || null,
           status: 'ACTIVE',
+          subscriptionPlan: plan,
         },
+      });
+      await tx.subscription.create({
+        data: { organizationId: organization.id, plan, status: 'ACTIVE', expiresAt: defaultSubscriptionEnd() },
       });
 
       const tempPassword = data.adminEmail ? await createOrganizationAdmin(tx, organization, data.adminEmail) : null;
@@ -254,20 +261,7 @@ export class OrganizationService {
         role: 'TEACHER',
       },
     });
-    const studentCount = await prisma.student.count({
-      where: {
-        group: {
-          userId: {
-            in: (
-              await prisma.user.findMany({
-                where: { organizationId },
-                select: { id: true },
-              })
-            ).map((u) => u.id),
-          },
-        },
-      },
-    });
+    const studentCount = await prisma.user.count({ where: { organizationId, role: 'STUDENT' } });
 
     const [papersGenerated, aiUsage] = await Promise.all([
       prisma.generatedPaper.count({ where: { organizationId } }),

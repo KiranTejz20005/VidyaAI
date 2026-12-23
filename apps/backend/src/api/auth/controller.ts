@@ -242,13 +242,14 @@ export const refresh = async (req: Request, res: Response): Promise<void> => {
     setRefreshCookie(res, newRefreshToken);
     sendSuccess(res, { data: { accessToken } });
   } catch (error) {
-    clearRefreshCookie(res);
     if (error instanceof AuthError) {
+      clearRefreshCookie(res);
       sendError(res, { error: error.message, code: error.code === 'UNAUTHORIZED' ? 'INVALID_REFRESH_TOKEN' : error.code, statusCode: error.status });
       return;
     }
     log(req).error({ err: error }, '[auth:refresh]');
-    sendError(res, { error: 'Token refresh failed', code: 'INVALID_REFRESH_TOKEN', statusCode: 401 });
+    // The session may be perfectly valid (for example, the database is briefly down), so keep the cookie.
+    sendError(res, { error: 'Could not refresh the session. Please try again.', code: 'REFRESH_UNAVAILABLE', statusCode: 503 });
   }
 };
 
@@ -518,7 +519,8 @@ export const updateProfile = async (req: Request, res: Response): Promise<void> 
       data: {
         ...(body.firstName && { firstName: body.firstName }),
         ...(body.lastName && { lastName: body.lastName }),
-        ...(emailChanged && { email: body.email }),
+        // The new address is unproven; a later Google sign-in with it must not inherit this password.
+        ...(emailChanged && { email: body.email, emailVerified: false }),
         ...(body.avatar !== undefined && { avatar: body.avatar }),
       },
       include: { organization: true },
@@ -775,7 +777,6 @@ export const updateOrganization = async (req: Request, res: Response): Promise<v
       data: {
         organizationName: body.organizationName,
         department: body.department,
-        academicYear: body.academicYear,
         accessToken: issueAccessTokenForUser(user),
       },
       message: 'Organization settings updated',

@@ -3,113 +3,133 @@ import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 import { requireRequestOrgId, getRequestUserId, isStudentRole } from '../security/request-context';
 import { z } from 'zod';
+import {
+  ATTENDANCE_STATUSES,
+  AttendanceError,
+  attendanceDay,
+  attendanceRate,
+  countsAsPresent,
+  getRegister,
+  listAttendanceClasses,
+  saveRegister,
+} from '../services/attendance.service';
 
-const markAttendanceSchema = z.object({
-  classId: z.string(),
-  date: z.string().or(z.date()),
-  attendance: z.array(z.object({
-    studentId: z.string(),
-    status: z.enum(['PRESENT', 'ABSENT']),
-    topics: z.array(z.string()).optional(),
-  })),
+const registerRecord = z.object({
+  studentId: z.string().min(1),
+  status: z.enum(ATTENDANCE_STATUSES),
+  topics: z.array(z.string().max(200)).max(50).optional(),
+});
+const subjectSchema = z.string().trim().max(120).nullish();
+
+const saveRegisterSchema = z.object({
+  classId: z.string().min(1, 'Choose a class'),
+  date: z.string(),
+  subject: subjectSchema,
+  adminOverride: z.boolean().optional(),
+  records: z.array(registerRecord).min(1).max(500),
 });
 
-export const markAttendance = async (req: Request, res: Response): Promise<void> => {
-  try {
-    const orgId = requireRequestOrgId(req);
-    const teacherId = getRequestUserId(req);
-    const parsed = markAttendanceSchema.parse(req.body);
-    const targetDate = new Date(parsed.date);
-    targetDate.setHours(0, 0, 0, 0);
+const markAttendanceSchema = z.object({
+  classId: z.string().min(1),
+  date: z.string(),
+  subject: subjectSchema,
+  adminOverride: z.boolean().optional(),
+  attendance: z.array(registerRecord).min(1).max(500),
+});
 
-    // Ensure a valid class exists for attendance
-    let classRec = await prisma.class.findFirst({
-      where: { organizationId: orgId },
+const registerQuerySchema = z.object({
+  classId: z.string().min(1, 'Choose a class'),
+  date: z.string(),
+  subject: z.string().max(120).optional(),
+});
+
+function sendAttendanceError(res: Response, error: unknown, action: string): void {
+  if (error instanceof AttendanceError) {
+    res.status(error.status).json({
+      success: false,
+      error: error.message,
+      errorCode: error.code,
+      ...(error.code === 'ATTENDANCE_LOCKED' ? { requiresAdminOverride: true } : {}),
     });
+    return;
+  }
+  if (error instanceof z.ZodError) {
+    res.status(400).json({ success: false, error: error.issues[0]?.message ?? 'Invalid request' });
+    return;
+  }
+  logger.error({ err: error }, `[Attendance:${action}] failed`);
+  res.status(500).json({ success: false, error: 'Attendance could not be processed. Please try again.' });
+}
 
-    if (!classRec) {
-      classRec = await prisma.class.create({
-        data: {
-          grade: '10',
-          section: 'A',
-          academicYear: new Date().getFullYear().toString(),
-          organizationId: orgId,
-        }
-      });
-    }
-    
-    // override the classId to the valid one
-    const validClassId = classRec.id;
+/** Changing a past date takes both an administrator and an explicit request to do so. */
+const mayOverride = (req: Request, requested?: boolean): boolean =>
+  requested === true && ['ADMIN', 'SUPER_ADMIN'].includes(String(req.user?.role).toUpperCase());
 
-    // Every student must belong to the caller's organization.
-    const studentIds = Array.from(new Set(parsed.attendance.map((r) => r.studentId)));
-    const inOrg = await prisma.user.count({ where: { id: { in: studentIds }, organizationId: orgId } });
-    if (inOrg !== studentIds.length) {
-      res.status(404).json({ success: false, error: 'Student not found' });
-      return;
-    }
+export const listClasses = async (req: Request, res: Response): Promise<void> => {
+  const data = await listAttendanceClasses(requireRequestOrgId(req), getRequestUserId(req));
+  res.json({ success: true, data });
+};
 
-    // Process attendance updates in a transaction
-    const results = await prisma.$transaction(
-      parsed.attendance.map((record) => 
-        prisma.attendanceRecord.upsert({
-          where: {
-            studentId_classId_date_subject: {
-              studentId: record.studentId,
-              classId: validClassId,
-              date: targetDate,
-              subject: req.body.subject || '',
-            },
-          },
-          create: {
-            studentId: record.studentId,
-            classId: validClassId,
-            date: targetDate,
-            status: record.status,
-            topics: record.topics || [],
-            organizationId: orgId,
-            recordedById: teacherId,
-          },
-          update: {
-            status: record.status,
-            topics: record.topics || [],
-            recordedById: teacherId,
-          },
-        })
-      )
-    );
+export const getClassRegister = async (req: Request, res: Response): Promise<void> => {
+  const organizationId = requireRequestOrgId(req);
+  try {
+    const query = registerQuerySchema.parse(req.query);
+    res.json({ success: true, data: await getRegister({ organizationId, ...query }) });
+  } catch (error) {
+    sendAttendanceError(res, error, 'register');
+  }
+};
 
-    res.json({ success: true, count: results.length });
-  } catch (error: any) {
-    logger.error(`[Attendance:mark] ${error}`);
-    res.status(400).json({ success: false, error: error.message || 'Failed to mark attendance' });
+export const saveClassRegister = async (req: Request, res: Response): Promise<void> => {
+  const organizationId = requireRequestOrgId(req);
+  try {
+    const { adminOverride, ...body } = saveRegisterSchema.parse(req.body);
+    const count = await saveRegister({
+      ...body,
+      organizationId,
+      recordedById: getRequestUserId(req),
+      adminOverride: mayOverride(req, adminOverride),
+    });
+    res.json({ success: true, count, message: 'Attendance recorded successfully' });
+  } catch (error) {
+    sendAttendanceError(res, error, 'save');
+  }
+};
+
+/** POST /attendance/mark: the same register with the field names older clients use. */
+export const markAttendance = async (req: Request, res: Response): Promise<void> => {
+  const organizationId = requireRequestOrgId(req);
+  try {
+    const { attendance, adminOverride, ...body } = markAttendanceSchema.parse(req.body);
+    const count = await saveRegister({
+      ...body,
+      records: attendance,
+      organizationId,
+      recordedById: getRequestUserId(req),
+      adminOverride: mayOverride(req, adminOverride),
+    });
+    res.json({ success: true, count });
+  } catch (error) {
+    sendAttendanceError(res, error, 'mark');
   }
 };
 
 export const getAttendanceStatus = async (req: Request, res: Response): Promise<void> => {
+  const organizationId = requireRequestOrgId(req);
   try {
-    const orgId = requireRequestOrgId(req);
-    const dateStr = req.query.date as string;
-    
-    if (!dateStr) {
-      res.status(400).json({ success: false, error: 'Date is required' });
-      return;
-    }
-
-    const targetDate = new Date(dateStr);
-    targetDate.setHours(0, 0, 0, 0);
-
+    const { classId, subject } = req.query;
     const record = await prisma.attendanceRecord.findFirst({
       where: {
-        organizationId: orgId,
-        date: targetDate,
+        organizationId,
+        date: attendanceDay(req.query.date),
+        ...(typeof classId === 'string' ? { classId } : {}),
+        ...(typeof subject === 'string' ? { subject } : {}),
       },
+      select: { id: true },
     });
-
-    res.json({ success: true, alreadyTaken: !!record });
-  } catch (error: any) {
-    logger.error(`[Attendance:status] ${error}`);
-    res.status(500).json({ success: false, error: error.message || 'Failed to check status' });
+    res.json({ success: true, alreadyTaken: Boolean(record) });
+  } catch (error) {
+    sendAttendanceError(res, error, 'status');
   }
 };
 
@@ -134,23 +154,22 @@ export const getStudentAttendance = async (req: Request, res: Response): Promise
     if (monthStr && yearStr) {
       const year = parseInt(yearStr, 10);
       const month = parseInt(monthStr, 10);
-      const startDate = new Date(year, month, 1);
-      const endDate = new Date(year, month + 1, 0, 23, 59, 59, 999);
+      const startDate = new Date(Date.UTC(year, month, 1));
+      const endDate = new Date(Date.UTC(year, month + 1, 1));
       
       dateFilter = {
         date: {
           gte: startDate,
-          lte: endDate,
+          lt: endDate,
         }
       };
       
-      const prevStartDate = new Date(year, month - 1, 1);
-      const prevEndDate = new Date(year, month, 0, 23, 59, 59, 999);
+      const prevStartDate = new Date(Date.UTC(year, month - 1, 1));
       
       prevDateFilter = {
         date: {
           gte: prevStartDate,
-          lte: prevEndDate,
+          lt: startDate,
         }
       };
     }
@@ -174,8 +193,7 @@ export const getStudentAttendance = async (req: Request, res: Response): Promise
     }
 
     const totalClasses = records.length;
-    const presentClasses = records.filter((r: any) => ['PRESENT', 'LATE', 'EXCUSED'].includes(r.status)).length;
-    const percentage = totalClasses > 0 ? (presentClasses / totalClasses) * 100 : 0;
+    const presentClasses = records.filter((r) => countsAsPresent(r.status)).length;
     
     const diffFromLastMonth = totalClasses - previousTotalClasses;
 
@@ -187,7 +205,7 @@ export const getStudentAttendance = async (req: Request, res: Response): Promise
         subjectStats[subject] = { total: 0, present: 0 };
       }
       subjectStats[subject].total++;
-      if (['PRESENT', 'LATE', 'EXCUSED'].includes(r.status)) {
+      if (countsAsPresent(r.status)) {
         subjectStats[subject].present++;
       }
     });
@@ -204,7 +222,7 @@ export const getStudentAttendance = async (req: Request, res: Response): Promise
         stats: {
           totalClasses,
           presentClasses,
-          percentage: Number(percentage.toFixed(2)),
+          percentage: attendanceRate(records),
           diffFromLastMonth,
           subjectAttendance
         }

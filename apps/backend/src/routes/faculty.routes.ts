@@ -2,6 +2,8 @@ import { Router } from 'express';
 import { asyncHandler } from '../utils/async-handler';
 import { authenticate, authorize } from '../middlewares/auth.middleware';
 import prisma from '../config/prisma';
+import { requireRequestOrgId } from '../security/request-context';
+import { attendanceRate } from '../services/attendance.service';
 
 const router = Router();
 
@@ -16,7 +18,7 @@ router.get('/dashboard/stats', asyncHandler(async (req, res) => {
     return;
   }
 
-  const orgId = req.user?.organizationId || undefined;
+  const orgId = requireRequestOrgId(req);
 
   const [totalTeachers, totalStudents, activeClasses, ongoingExams] = await Promise.all([
     prisma.user.count({
@@ -33,8 +35,12 @@ router.get('/dashboard/stats', asyncHandler(async (req, res) => {
     }),
   ]);
 
-  const averageAttendance = 88; // Placeholder
-  const departmentPerformance = 'Very Good'; // Placeholder
+  const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const attendance = await prisma.attendanceRecord.findMany({
+    where: { organizationId: orgId, date: { gte: thirtyDaysAgo } },
+    select: { status: true },
+  });
+  const averageAttendance = attendanceRate(attendance);
 
   res.json({
     success: true,
@@ -43,7 +49,6 @@ router.get('/dashboard/stats', asyncHandler(async (req, res) => {
       totalStudents,
       activeClasses,
       averageAttendance,
-      departmentPerformance,
       ongoingExams,
     },
   });

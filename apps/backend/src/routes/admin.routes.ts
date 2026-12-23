@@ -53,6 +53,7 @@ router.get('/permissions', superAdminOnly, asyncHandler(AdminController.getPermi
 router.post('/roles/:id/permissions', superAdminOnly, asyncHandler(AdminController.assignPermissions));
 // ── 5.1. Classroom Management ──
 router.get('/classrooms', asyncHandler(AdminController.getClassrooms));
+router.post('/classrooms/bulk', asyncHandler(AdminController.bulkCreateClassrooms));
 router.post('/classrooms', asyncHandler(AdminController.createClassroom));
 router.put('/classrooms/:id', asyncHandler(AdminController.updateClassroom));
 router.delete('/classrooms/:id', asyncHandler(AdminController.deleteClassroom));
@@ -122,14 +123,14 @@ router.put('/faculty/:id', asyncHandler(AdminController.updateFaculty));
 router.put('/faculty/:id/status', asyncHandler(AdminController.deactivateFaculty));
 router.post('/faculty/invite', asyncHandler(AdminController.inviteFaculty));
 router.post('/faculty/reset-password/:id', asyncHandler(AdminController.resetFacultyPassword));
-router.post('/faculty/import', asyncHandler(AdminController.importFacultyCsv));
+router.post('/faculty/import', uploadMiddleware.single('file'), asyncHandler(AdminController.importFacultyCsv));
 
 // ── 17. Student Management ──
 router.get('/students', asyncHandler(AdminController.getStudents));
 router.post('/students', asyncHandler(AdminController.createStudent));
 router.put('/students/:id', asyncHandler(AdminController.updateStudent));
 router.put('/students/:id/status', asyncHandler(AdminController.deactivateStudent));
-router.post('/students/import', asyncHandler(AdminController.importStudentsCsv));
+router.post('/students/import', uploadMiddleware.single('file'), asyncHandler(AdminController.importStudentsCsv));
 
 // ── 18. Approvals Management ──
 router.get('/approvals', asyncHandler(AdminController.getPendingApprovals));

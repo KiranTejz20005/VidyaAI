@@ -19,11 +19,9 @@ function buildRedisOptions(): RedisOptions {
     enableReadyCheck: false,
     lazyConnect: false,
     retryStrategy: (times: number) => {
-      if (times > 10) {
-        logger.error('Redis: max reconnection attempts reached');
-        return null;
-      }
-      return Math.min(times * 200, 3_000);
+      // Giving up would leave a long-running process without Redis until someone restarts it.
+      if (times % 20 === 0) logger.error(`[REDIS] Still unreachable after ${times} attempts`);
+      return Math.min(times * 200, 10_000);
     },
     reconnectOnError: (err: Error) => {
       const shouldReconnect =
@@ -108,11 +106,8 @@ function buildBullRedisOptions(): RedisOptions {
     enableOfflineQueue: true,
     lazyConnect: false,
     retryStrategy: (times: number) => {
-      if (times > 20) {
-        logger.error('[REDIS:BullMQ] Max reconnection attempts reached');
-        return null;
-      }
-      return Math.min(times * 200, 5_000);
+      if (times % 20 === 0) logger.error(`[REDIS:BullMQ] Still unreachable after ${times} attempts`);
+      return Math.min(times * 200, 10_000);
     },
     reconnectOnError: (err: Error) => {
       const shouldReconnect =

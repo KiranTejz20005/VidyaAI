@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
+import type { Assignment } from '@prisma/client';
 import prisma from '../config/prisma';
+import { countsAsPresent } from '../services/attendance.service';
 import { logger } from '../utils/logger';
 import { OrganizationService } from '../services/admin/organization.service';
 import { DepartmentService } from '../services/admin/department.service';
@@ -17,7 +19,12 @@ import { getGenerationQueue } from '../queues/generation.queue';
 import { getPdfQueue } from '../queues/pdf.queue';
 import { createInvitation } from '../services/invitation.service';
 import { processCsvImport } from '../services/csv-import.service';
-import * as argon2 from 'argon2';
+import { addToClassRoster, importRoster, syncClassRoster } from '../services/admin/roster-import.service';
+import { approveAndPublish, transitionAssignment } from '../services/assignment-workflow.service';
+import { enqueueGeneration } from '../services/assignment.service';
+import { LOCKED_ASSIGNMENT_STATUSES } from '../services/generation-lifecycle.service';
+import { ValidationError } from '../api/common/errors';
+import { toCsv } from '../utils/csv';
 import * as fs from 'fs';
 import * as path from 'path';
 import { getR2Storage } from '../services/storage/r2-storage';
@@ -33,6 +40,12 @@ import {
   getSessionIdForRefreshToken,
 } from '../services/auth.service';
 import { validatePasswordPolicy } from '../security/credentials';
+
+function parseDueDate(value: unknown): Date {
+  const date = typeof value === 'string' ? new Date(value) : new Date(NaN);
+  if (Number.isNaN(date.getTime())) throw new ValidationError('Choose a valid due date.');
+  return date;
+}
 
 // ── In-Memory System Settings Store (Simulating Admin System Settings) ──
 let systemSettings = {
@@ -98,6 +111,14 @@ function getAdminOrgIdOptional(req: Request): string | undefined {
 }
 
 /**
+ * Organization a caller manages accounts in. A SUPER_ADMIN manages every account, including people who
+ * belong to no organization, so none is needed; for everyone else a missing organization is an error.
+ */
+function getAccountScope(req: Request): string | undefined {
+  return req.user?.role === 'SUPER_ADMIN' ? getAdminOrgIdOptional(req) : getAdminOrgId(req);
+}
+
+/**
  * Organization scope for read/aggregate endpoints. Only a SUPER_ADMIN may run
  * without an organization (platform-wide); anyone else without one is refused
  * with 403 so a missing scope can never widen a query to every tenant.
@@ -152,18 +173,17 @@ async function resolveFacultyRef(res: Response, facultyId: unknown, orgId: strin
 }
 
 /** Loads the assignment `req.params.id` within the caller's tenant; sends 403/404 and returns false otherwise. */
-async function requireScopedAssignment(req: Request, res: Response): Promise<boolean> {
+async function requireScopedAssignment(req: Request, res: Response): Promise<Assignment | null> {
   const scope = resolveOrgScope(req, res);
-  if (!scope) return false;
+  if (!scope) return null;
   const found = await prisma.assignment.findFirst({
     where: { id: req.params.id, ...paperOrgWhere(scope.orgId) },
-    select: { id: true },
   });
   if (!found) {
     res.status(404).json({ success: false, error: 'Assignment not found' });
-    return false;
+    return null;
   }
-  return true;
+  return found;
 }
 
 function isHttpUrl(value: unknown): boolean {
@@ -174,6 +194,18 @@ function isHttpUrl(value: unknown): boolean {
   } catch {
     return false;
   }
+}
+
+/** Attendance over the last 30 days, or null when none was recorded. Omit the organization for the whole platform. */
+async function recentAttendanceRate(organizationId?: string): Promise<number | null> {
+  const records = await prisma.attendanceRecord.groupBy({
+    by: ['status'],
+    where: { ...(organizationId ? { organizationId } : {}), date: { gte: new Date(Date.now() - 30 * 24 * 60 * 60 * 1000) } },
+    _count: { _all: true },
+  });
+  const total = records.reduce((sum, r) => sum + r._count._all, 0);
+  const present = records.filter((r) => countsAsPresent(r.status)).reduce((sum, r) => sum + r._count._all, 0);
+  return total > 0 ? Math.round((present / total) * 100) : null;
 }
 
 export class AdminController {
@@ -204,10 +236,8 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Only SUPER_ADMIN can create organizations.' });
         return;
       }
-      const { organization: org } = await OrganizationService.createOrganization(req.body);
-      // Automatically create a default subscription on creation
-      await BillingService.getSubscriptionByOrganization(org.id);
-      res.status(201).json({ success: true, data: org });
+      const { organization: org, tempPassword } = await OrganizationService.createOrganization(req.body);
+      res.status(201).json({ success: true, data: org, adminTempPassword: tempPassword });
     } catch (err: any) {
       logger.error(`[Admin:createOrganization] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -220,8 +250,8 @@ export class AdminController {
         res.status(403).json({ success: false, error: 'Access denied: Cannot update other organizations.' });
         return;
       }
-      const org = await OrganizationService.updateOrganization(actorFromRequest(req), req.params.id, req.body);
-      res.json({ success: true, data: org });
+      const { organization, tempPassword } = await OrganizationService.updateOrganization(actorFromRequest(req), req.params.id, req.body);
+      res.json({ success: true, data: organization, adminTempPassword: tempPassword });
     } catch (err: any) {
       logger.error(`[Admin:updateOrganization] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -477,6 +507,7 @@ export class AdminController {
       await prisma.auditLog.create({
         data: {
           action: 'CSV_IMPORTED',
+          organizationId,
           entity: 'Organization',
           entityId: organizationId,
           userId: req.user!.id,
@@ -533,15 +564,16 @@ export class AdminController {
       
       const actor = actorFromRequest(req);
       const assignedRole = resolveAssignableRole(actor, payload.role);
-      const { user } = await UserService.createUser({ ...payload, role: assignedRole, organizationId: resolveTargetOrganization(actor, assignedRole, organizationId) });
+      const { user, tempPassword } = await UserService.createUser({ ...payload, role: assignedRole, organizationId: resolveTargetOrganization(actor, assignedRole, organizationId) });
       await AuditService.logAction({
         userId: req.user?.id,
+        organizationId: user.organizationId ?? undefined,
         action: 'USER_CREATION',
         ipAddress: req.ip || '0.0.0.0',
         userAgent: req.headers['user-agent'] || 'system',
         metadata: { createdUserId: user.id, createdUserEmail: user.email, organizationId },
       });
-      res.status(201).json({ success: true, data: user });
+      res.status(201).json({ success: true, data: { ...user, tempPassword } });
     } catch (err: any) {
       logger.error(`[Admin:createUser] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -550,7 +582,7 @@ export class AdminController {
 
   static async updateUser(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
+      const orgId = getAccountScope(req);
       if (req.user) {
         const allowed = await AdminController.checkSuperAdminProtection(req.params.id, req.user.role);
         if (!allowed) {
@@ -578,7 +610,7 @@ export class AdminController {
 
   static async suspendUser(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
+      const orgId = getAccountScope(req);
       if (req.user) {
         const allowed = await AdminController.checkSuperAdminProtection(req.params.id, req.user.role);
         if (!allowed) {
@@ -627,7 +659,7 @@ export class AdminController {
 
   static async resetPassword(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
+      const orgId = getAccountScope(req);
       if (req.user) {
         const allowed = await AdminController.checkSuperAdminProtection(req.params.id, req.user.role);
         if (!allowed) {
@@ -775,6 +807,34 @@ export class AdminController {
       res.status(201).json({ success: true, data: classroom });
     } catch (err: any) {
       logger.error(`[Admin:createClassroom] ${err}`);
+      res.status(err?.statusCode || 500).json({ success: false, error: err.message });
+    }
+  }
+
+  /** Creates one class per grade and section in a range, skipping any that already exist. */
+  static async bulkCreateClassrooms(req: Request, res: Response) {
+    try {
+      const orgId = getAdminOrgId(req);
+      const { startGrade, endGrade, sections = ['A'], academicYear } = req.body ?? {};
+      const validRange = Number.isInteger(startGrade) && Number.isInteger(endGrade) && startGrade >= 1 && endGrade <= 20 && startGrade <= endGrade;
+      const names = Array.isArray(sections) ? sections.map((s) => String(s).trim()).filter(Boolean) : [];
+      if (!validRange || names.length === 0 || names.length > 10) {
+        res.status(400).json({ success: false, error: 'Choose grades between 1 and 20 and 1 to 10 sections.' });
+        return;
+      }
+      const created = await ClassroomService.bulkCreate({ startGrade, endGrade, sections: names, academicYear, organizationId: orgId });
+      await AuditService.logAuditEvent({
+        action: 'CLASSROOMS_BULK_CREATED',
+        userId: req.user?.id,
+        organizationId: orgId,
+        entity: 'Class',
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        metadata: { created: created.length },
+      });
+      res.status(201).json({ success: true, data: created });
+    } catch (err: any) {
+      logger.error(`[Admin:bulkCreateClassrooms] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
     }
   }
@@ -970,20 +1030,9 @@ export class AdminController {
     }
   }
 
-  static async assignGroupPapers(req: Request, res: Response) {
-    try {
-      const orgId = getAdminOrgId(req);
-      const targetGroup = await prisma.group.findUnique({ where: { id: req.params.id } });
-      if (targetGroup && targetGroup.organizationId !== orgId && req.user?.role !== 'SUPER_ADMIN') {
-        res.status(403).json({ success: false, error: 'Access denied: Group belongs to another organization.' });
-        return;
-      }
-      const { paperId } = req.body;
-      res.json({ success: true, message: `Paper ${paperId} successfully assigned to group ${req.params.id}` });
-    } catch (err: any) {
-      logger.error(`[Admin:assignGroupPapers] ${err}`);
-      res.status(err?.statusCode || 500).json({ success: false, error: err.message });
-    }
+  static async assignGroupPapers(_req: Request, res: Response) {
+    // Papers have no link to groups in the data model; say so instead of reporting a success that did nothing.
+    res.status(501).json({ success: false, code: 'NOT_IMPLEMENTED', error: 'Assigning papers to groups is not available yet. Assign the paper to a class instead.' });
   }
 
   // ── 7. Paper Management ──
@@ -1054,51 +1103,50 @@ export class AdminController {
 
   static async regeneratePaper(req: Request, res: Response) {
     try {
-      // In VidyaAI, paper generation is queued via BullMQ.
-      // We simulate triggering regeneration by finding the associated assignment and running a queue retry or creating a new job.
       const scope = resolveOrgScope(req, res);
       if (!scope) return;
-      const paper = await prisma.generatedPaper.findFirst({ where: { id: req.params.id, ...paperOrgWhere(scope.orgId) } });
+      const paper = await prisma.generatedPaper.findFirst({
+        where: { id: req.params.id, ...paperOrgWhere(scope.orgId) },
+        include: { assignment: { select: { id: true, status: true, organizationId: true } } },
+      });
       if (!paper) {
         res.status(404).json({ success: false, error: 'Paper not found' });
         return;
       }
-      res.json({ success: true, message: 'Regeneration job queued successfully for assignment ' + paper.assignmentId });
+      if (LOCKED_ASSIGNMENT_STATUSES.includes(paper.assignment.status)) {
+        res.status(409).json({ success: false, error: 'This paper is in review or already published, so it cannot be regenerated.' });
+        return;
+      }
+      const job = await enqueueGeneration(paper.assignment.id, req.user!.id, paper.assignment.organizationId);
+      res.status(202).json({ success: true, message: 'Regeneration queued', data: job });
     } catch (err: any) {
       logger.error(`[Admin:regeneratePaper] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
     }
   }
 
-  static async reassignPaper(req: Request, res: Response) {
-    try {
-      const scope = resolveOrgScope(req, res);
-      if (!scope) return;
-      const existing = await prisma.generatedPaper.findFirst({ where: { id: req.params.id, ...paperOrgWhere(scope.orgId) }, select: { id: true } });
-      if (!existing) {
-        res.status(404).json({ success: false, error: 'Paper not found' });
-        return;
-      }
-      const { targetGroupId } = req.body;
-      res.json({ success: true, message: `Paper reassigned to group ${targetGroupId}` });
-    } catch (err: any) {
-      logger.error(`[Admin:reassignPaper] ${err}`);
-      res.status(err?.statusCode || 500).json({ success: false, error: err.message });
-    }
+  static async reassignPaper(_req: Request, res: Response) {
+    res.status(501).json({ success: false, code: 'NOT_IMPLEMENTED', error: 'Moving papers between groups is not available yet.' });
   }
 
   static async getPaperAnalytics(req: Request, res: Response) {
     try {
       const scope = resolveOrgScope(req, res);
       if (!scope) return;
-      const paperCount = await prisma.generatedPaper.count({ where: paperOrgWhere(scope.orgId) });
+      const [totalGenerated, [topSubject]] = await Promise.all([
+        prisma.generatedPaper.count({ where: paperOrgWhere(scope.orgId) }),
+        prisma.assignment.groupBy({
+          by: ['subject'],
+          where: { ...(scope.orgId ? { organizationId: scope.orgId } : {}), generatedPapers: { some: {} } },
+          _count: { subject: true },
+          orderBy: { _count: { subject: 'desc' } },
+          take: 1,
+        }),
+      ]);
       res.json({
         success: true,
-        data: {
-          totalGenerated: paperCount || 34,
-          totalDownloads: Math.floor(paperCount * 4.2) || 142,
-          mostPopularSubject: 'Computer Science',
-        },
+        // Downloads are not recorded anywhere, so there is no number to report.
+        data: { totalGenerated, totalDownloads: null, mostPopularSubject: topSubject?.subject ?? null },
       });
     } catch (err: any) {
       logger.error(`[Admin:getPaperAnalytics] ${err}`);
@@ -1121,23 +1169,14 @@ export class AdminController {
     }
   }
 
+  /** Moves the due date, for example to give a class more time. */
   static async reassignAssignment(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
-      const existing = await prisma.assignment.findFirst({
-        where: {
-          id: req.params.id,
-          organizationId: orgId,
-        },
-      });
-      if (!existing && req.user?.role !== 'SUPER_ADMIN') {
-        res.status(404).json({ success: false, error: 'Assignment not found' });
-        return;
-      }
-      const { dueDate } = req.body;
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
       const updated = await prisma.assignment.update({
-        where: { id: req.params.id },
-        data: { dueDate: new Date(dueDate) },
+        where: { id: assignment.id },
+        data: { dueDate: parseDueDate(req.body?.dueDate) },
       });
       res.json({ success: true, data: updated });
     } catch (err: any) {
@@ -1148,22 +1187,9 @@ export class AdminController {
 
   static async closeAssignment(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
-      const existing = await prisma.assignment.findFirst({
-        where: {
-          id: req.params.id,
-          organizationId: orgId,
-        },
-      });
-      if (!existing && req.user?.role !== 'SUPER_ADMIN') {
-        res.status(404).json({ success: false, error: 'Assignment not found' });
-        return;
-      }
-      const updated = await prisma.assignment.update({
-        where: { id: req.params.id },
-        data: { status: 'ARCHIVED' },
-      });
-      res.json({ success: true, data: updated });
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
+      res.json({ success: true, data: await transitionAssignment(assignment, 'ARCHIVED') });
     } catch (err: any) {
       logger.error(`[Admin:closeAssignment] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -1172,22 +1198,13 @@ export class AdminController {
 
   static async reopenAssignment(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
-      const existing = await prisma.assignment.findFirst({
-        where: {
-          id: req.params.id,
-          organizationId: orgId,
-        },
-      });
-      if (!existing && req.user?.role !== 'SUPER_ADMIN') {
-        res.status(404).json({ success: false, error: 'Assignment not found' });
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
+      if (!assignment.publishedAt) {
+        res.status(409).json({ success: false, error: 'Only a paper that was published before can be reopened.' });
         return;
       }
-      const { dueDate } = req.body;
-      const updated = await prisma.assignment.update({
-        where: { id: req.params.id },
-        data: { status: 'PUBLISHED', dueDate: new Date(dueDate) },
-      });
+      const updated = await transitionAssignment(assignment, 'PUBLISHED', { dueDate: parseDueDate(req.body?.dueDate) });
       res.json({ success: true, data: updated });
     } catch (err: any) {
       logger.error(`[Admin:reopenAssignment] ${err}`);
@@ -1197,21 +1214,32 @@ export class AdminController {
 
   static async exportAssignmentResults(req: Request, res: Response) {
     try {
-      const orgId = getAdminOrgId(req);
-      const existing = await prisma.assignment.findFirst({
-        where: {
-          id: req.params.id,
-          organizationId: orgId,
-        },
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
+      const submissions = await prisma.studentSubmission.findMany({
+        where: { assignmentId: assignment.id, status: { notIn: ['AVAILABLE', 'STARTED', 'IN_PROGRESS'] } },
+        include: { evaluations: { select: { score: true, totalMarks: true } } },
+        orderBy: { submittedAt: 'asc' },
       });
-      if (!existing && req.user?.role !== 'SUPER_ADMIN') {
-        res.status(404).json({ success: false, error: 'Assignment not found' });
-        return;
-      }
-      const csvData = `"Student Name","Email","Score","Total Marks","Status"\n"Alice Johnson","alice.johnson@school.edu",84.5,100,"GRADED"\n"Bob Smith","bob.smith@school.edu",72.0,100,"GRADED"\n`;
-      res.setHeader('Content-Type', 'text/csv');
-      res.setHeader('Content-Disposition', `attachment; filename=assignment_${req.params.id}_grades.csv`);
-      res.status(200).send(csvData);
+      const users = await prisma.user.findMany({
+        where: { id: { in: submissions.map((s) => s.studentId) } },
+        select: { id: true, firstName: true, lastName: true, email: true },
+      });
+      const userById = new Map(users.map((u) => [u.id, u]));
+      const rows = submissions.map((s) => {
+        const user = userById.get(s.studentId);
+        const evaluation = s.evaluations[0];
+        return [
+          user ? `${user.firstName} ${user.lastName}` : s.studentId,
+          user?.email ?? '',
+          evaluation?.score ?? '',
+          evaluation?.totalMarks ?? assignment.totalMarks,
+          s.status,
+        ];
+      });
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename=assignment_${assignment.id}_grades.csv`);
+      res.status(200).send(toCsv([['Student Name', 'Email', 'Score', 'Total Marks', 'Status'], ...rows]));
     } catch (err: any) {
       logger.error(`[Admin:exportAssignmentResults] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -1399,9 +1427,10 @@ export class AdminController {
         const isConfigured = !!process.env[p.key];
         return {
           name: p.name,
-          status: isConfigured ? 'HEALTHY' : 'UNCONFIGURED',
+          // Having a key does not prove the provider is up; provider health is tracked under /super-admin.
+          status: isConfigured ? 'CONFIGURED' : 'UNCONFIGURED',
           model: p.model,
-          responseTimeMs: isConfigured ? Math.floor(Math.random() * 80) + 120 : 0,
+          responseTimeMs: null,
           pricing: p.pricing,
         };
       });
@@ -1420,7 +1449,7 @@ export class AdminController {
       res.json({
         success: true,
         healthy: isConfigured,
-        message: isConfigured ? `${provider} connection verified successfully.` : `${provider} API key not found in server environments.`,
+        message: isConfigured ? `${provider} has an API key configured. No request was sent to it.` : `${provider} API key not found in server environments.`,
       });
     } catch (err: any) {
       logger.error(`[Admin:testProviderHealth] ${err}`);
@@ -1627,26 +1656,9 @@ export class AdminController {
         res.status(400).json({ success: false, error: 'firstName, lastName, and email are required' }); return;
       }
       
-      const normalizedEmail = String(email).trim().toLowerCase();
-      const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-      if (existingUser) {
-        res.status(409).json({ success: false, error: 'User with this email already exists.' });
-        return;
-      }
-
-      if (departmentId) await assertDepartmentInOrganization(departmentId, orgId);
-      const pwd = password || 'Faculty@123';
-      const pwdHash = await argon2.hash(pwd);
-      const user = await prisma.user.create({
-        data: {
-          firstName, lastName, email: normalizedEmail,
-          passwordHash: pwdHash,
-          role: 'TEACHER',
-          organizationId: orgId,
-          departmentId: departmentId || null,
-          forcePasswordReset: true,
-          hasCompletedOnboarding: true,
-        },
+      const { user, tempPassword } = await UserService.createUser({
+        firstName, lastName, email: String(email), password, role: 'TEACHER',
+        organizationId: orgId, departmentId: departmentId || null, hasCompletedOnboarding: true,
       });
       await prisma.auditLog.create({
         data: {
@@ -1657,9 +1669,10 @@ export class AdminController {
           ipAddress: req.ip || '0.0.0.0',
           userAgent: req.headers['user-agent'] || 'system',
           metadata: { email: user.email },
+          organizationId: orgId,
         },
       });
-      res.status(201).json({ success: true, data: toSafeUser(user) });
+      res.status(201).json({ success: true, data: { ...user, tempPassword } });
     } catch (err: any) {
       logger.error(`[Admin:createFaculty] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -1746,43 +1759,25 @@ export class AdminController {
 
   static async importFacultyCsv(req: Request, res: Response) {
     try {
-      if (!req.file) { res.status(400).json({ success: false, error: 'No CSV file uploaded' }); return; }
-      const orgId = getAdminOrgIdOptional(req);
-      if (!orgId) { res.status(403).json({ success: false, error: 'No organization scope' }); return; }
-      const content = fs.readFileSync(req.file.path, 'utf-8');
-      const lines = content.split('\n').filter((l: string) => l.trim());
-      if (lines.length < 2) { res.status(400).json({ success: false, error: 'CSV has no data rows' }); return; }
-      const headers = lines[0].toLowerCase().split(',').map((h: string) => h.trim());
-      const firstNameIdx = headers.indexOf('firstname');
-      const lastNameIdx = headers.indexOf('lastname');
-      const emailIdx = headers.indexOf('email');
-      if (firstNameIdx === -1 || lastNameIdx === -1 || emailIdx === -1) {
-        res.status(400).json({ success: false, error: 'CSV must include firstName, lastName, email columns' }); return;
-      }
-      const created: any[] = [];
-      const errors: any[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(',').map((c: string) => c.trim());
-        const firstName = cols[firstNameIdx];
-        const lastName = cols[lastNameIdx];
-        const email = String(cols[emailIdx]).trim().toLowerCase();
-        if (!firstName || !lastName || !email) { errors.push({ row: i, error: 'Missing required fields' }); continue; }
-        try {
-          const existing = await prisma.user.findUnique({ where: { email } });
-          if (existing) { errors.push({ row: i, email, error: 'Already exists' }); continue; }
-          const pwdHash = await argon2.hash('Faculty@123');
-          const user = await prisma.user.create({
-            data: { firstName, lastName, email, passwordHash: pwdHash, role: 'TEACHER', organizationId: orgId, forcePasswordReset: true },
-          });
-          created.push(user);
-        } catch (e: any) {
-          errors.push({ row: i, email, error: e.message });
-        }
-      }
-      res.status(201).json({ success: true, data: { created: created.length, errors } });
+      if (!req.file) { res.status(400).json({ success: false, error: 'Choose a CSV or Excel file to import.' }); return; }
+      const orgId = getAdminOrgId(req);
+      const result = await importRoster(req.file.path, orgId, 'TEACHER');
+      await AuditService.logAuditEvent({
+        action: 'FACULTY_IMPORTED',
+        userId: req.user?.id,
+        organizationId: orgId,
+        entity: 'Organization',
+        entityId: orgId,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        metadata: { created: result.created, failed: result.errors.length },
+      });
+      res.status(201).json({ success: true, data: result });
     } catch (err: any) {
       logger.error(`[Admin:importFacultyCsv] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
+    } finally {
+      if (req.file) await fs.promises.unlink(req.file.path).catch(() => undefined);
     }
   }
 
@@ -1827,13 +1822,6 @@ export class AdminController {
         res.status(400).json({ success: false, error: 'firstName, lastName, and email are required' }); return;
       }
       
-      const normalizedEmail = String(email).trim().toLowerCase();
-      const existingUser = await prisma.user.findUnique({ where: { email: normalizedEmail } });
-      if (existingUser) {
-        res.status(409).json({ success: false, error: 'User with this email already exists.' });
-        return;
-      }
-
       if (req.body.classId) {
         const cls = await prisma.class.findFirst({ where: { id: req.body.classId, organizationId: orgId }, select: { id: true } });
         if (!cls) {
@@ -1841,32 +1829,19 @@ export class AdminController {
           return;
         }
       }
-      const pwdHash = await argon2.hash('Student@123');
-      const preferences = { rollNo: req.body.rollNo, classId: req.body.classId, section: req.body.section };
-      const user = await prisma.user.create({
-        data: { 
-          firstName, 
-          lastName, 
-          email: normalizedEmail, 
-          phone: phone || null,
-          passwordHash: pwdHash, 
-          role: 'STUDENT', 
-          organizationId: orgId, 
-          forcePasswordReset: true, 
-          hasCompletedOnboarding: true, 
-          preferences
-        },
+      const { user, tempPassword } = await UserService.createUser({
+        firstName, lastName, email: String(email), phone, role: 'STUDENT', organizationId: orgId,
+        hasCompletedOnboarding: true,
+        preferences: { rollNo: req.body.rollNo, classId: req.body.classId, section: req.body.section },
       });
       
       // Sync to ClassStudent
       if (req.body.classId) {
-        await prisma.classStudent.create({
-          data: {
-            classId: req.body.classId,
-            name: `${firstName} ${lastName}`,
-            rollNo: req.body.rollNo || '',
-            email: normalizedEmail
-          }
+        await addToClassRoster({
+          classId: req.body.classId,
+          name: `${firstName} ${lastName}`,
+          rollNo: req.body.rollNo,
+          email: user.email,
         });
       }
 
@@ -1880,7 +1855,7 @@ export class AdminController {
         userAgent: req.headers['user-agent']
       });
 
-      res.status(201).json({ success: true, data: toSafeUser(user) });
+      res.status(201).json({ success: true, data: { ...user, tempPassword } });
     } catch (err: any) {
       logger.error(`[Admin:createStudent] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
@@ -1891,8 +1866,10 @@ export class AdminController {
     try {
       const existingUser = await UserService.findManageableUser(actorFromRequest(req), req.params.id, { roles: ['STUDENT'] });
       const studentOrgId = existingUser.organizationId;
-      if (typeof req.body.classId === 'string' && req.body.classId) {
-        const cls = await prisma.class.findFirst({ where: { id: req.body.classId, organizationId: studentOrgId ?? '' }, select: { id: true } });
+      // A form sends '' for "no class"; it means the same as null.
+      const classId: string | null | undefined = req.body.classId === undefined ? undefined : req.body.classId || null;
+      if (classId) {
+        const cls = await prisma.class.findFirst({ where: { id: classId, organizationId: studentOrgId ?? '' }, select: { id: true } });
         if (!cls) {
           res.status(400).json({ success: false, error: 'Invalid class' });
           return;
@@ -1919,46 +1896,24 @@ export class AdminController {
       const preferences = { 
         ...(existingUser?.preferences as any || {}),
         ...(req.body.rollNo !== undefined && { rollNo: req.body.rollNo }),
-        ...(req.body.classId !== undefined && { classId: req.body.classId }),
+        ...(classId !== undefined && { classId }),
         ...(req.body.section !== undefined && { section: req.body.section })
       };
       data.preferences = preferences;
 
       const user = await prisma.user.update({ where: { id: req.params.id }, data, select: SAFE_USER_SELECT });
 
-      // Sync to ClassStudent
-      if (existingUser?.email && req.body.classId !== undefined) {
-        // Find existing ClassStudent by email, only within the student's own organization
-        const existingClassStudent = await prisma.classStudent.findFirst({
-          where: { email: existingUser.email, class: { organizationId: studentOrgId ?? '' } }
+      if (studentOrgId) {
+        await syncClassRoster({
+          organizationId: studentOrgId,
+          previousEmail: existingUser.email,
+          classId,
+          student: {
+            name: `${user.firstName} ${user.lastName}`,
+            email: user.email,
+            ...(preferences.rollNo !== undefined ? { rollNo: String(preferences.rollNo ?? '') } : {}),
+          },
         });
-        
-        if (existingClassStudent) {
-          if (req.body.classId !== null) {
-            await prisma.classStudent.update({
-              where: { id: existingClassStudent.id },
-              data: {
-                classId: req.body.classId,
-                name: `${user.firstName} ${user.lastName}`,
-                rollNo: preferences.rollNo || '',
-                email: user.email
-              }
-            });
-          } else {
-            // Unassigned from class
-            await prisma.classStudent.delete({ where: { id: existingClassStudent.id } });
-          }
-        } else if (req.body.classId !== null) {
-          // Assigned to class for the first time
-          await prisma.classStudent.create({
-            data: {
-              classId: req.body.classId,
-              name: `${user.firstName} ${user.lastName}`,
-              rollNo: preferences.rollNo || '',
-              email: user.email
-            }
-          });
-        }
       }
 
       await AuditService.logAuditEvent({
@@ -1996,44 +1951,25 @@ export class AdminController {
 
   static async importStudentsCsv(req: Request, res: Response) {
     try {
-      if (!req.file) { res.status(400).json({ success: false, error: 'No CSV file uploaded' }); return; }
+      if (!req.file) { res.status(400).json({ success: false, error: 'Choose a CSV or Excel file to import.' }); return; }
       const orgId = getAdminOrgId(req);
-      const content = fs.readFileSync(req.file.path, 'utf-8');
-      const lines = content.split('\n').filter((l: string) => l.trim());
-      if (lines.length < 2) { res.status(400).json({ success: false, error: 'CSV has no data rows' }); return; }
-      const headers = lines[0].toLowerCase().split(',').map((h: string) => h.trim());
-      const firstNameIdx = headers.indexOf('firstname');
-      const lastNameIdx = headers.indexOf('lastname');
-      const emailIdx = headers.indexOf('email');
-      const phoneIdx = headers.indexOf('phone');
-      if (firstNameIdx === -1 || lastNameIdx === -1 || emailIdx === -1) {
-        res.status(400).json({ success: false, error: 'CSV must include firstName, lastName, email columns' }); return;
-      }
-      const created: any[] = [];
-      const errors: any[] = [];
-      for (let i = 1; i < lines.length; i++) {
-        const cols = lines[i].split(',').map((c: string) => c.trim());
-        const firstName = cols[firstNameIdx];
-        const lastName = cols[lastNameIdx];
-        const email = String(cols[emailIdx]).trim().toLowerCase();
-        const phone = phoneIdx !== -1 ? cols[phoneIdx] : null;
-        if (!firstName || !lastName || !email) { errors.push({ row: i, error: 'Missing required fields' }); continue; }
-        try {
-          const existing = await prisma.user.findUnique({ where: { email } });
-          if (existing) { errors.push({ row: i, email, error: 'Already exists' }); continue; }
-          const pwdHash = await argon2.hash('Student@123');
-          const user = await prisma.user.create({
-            data: { firstName, lastName, email, phone, passwordHash: pwdHash, role: 'STUDENT', organizationId: orgId, forcePasswordReset: true },
-          });
-          created.push(user);
-        } catch (e: any) {
-          errors.push({ row: i, email, error: e.message });
-        }
-      }
-      res.status(201).json({ success: true, data: { created: created.length, errors } });
+      const result = await importRoster(req.file.path, orgId, 'STUDENT');
+      await AuditService.logAuditEvent({
+        action: 'STUDENTS_IMPORTED',
+        userId: req.user?.id,
+        organizationId: orgId,
+        entity: 'Organization',
+        entityId: orgId,
+        ipAddress: req.ip,
+        userAgent: req.headers['user-agent'],
+        metadata: { created: result.created, failed: result.errors.length },
+      });
+      res.status(201).json({ success: true, data: result });
     } catch (err: any) {
       logger.error(`[Admin:importStudentsCsv] ${err}`);
       res.status(err?.statusCode || 500).json({ success: false, error: err.message });
+    } finally {
+      if (req.file) await fs.promises.unlink(req.file.path).catch(() => undefined);
     }
   }
 
@@ -2044,7 +1980,8 @@ export class AdminController {
       logger.debug({ userId: req.user?.id, role: req.user?.role, orgId }, '[Admin:getPendingApprovals] fetching');
       if (!orgId) { res.status(403).json({ success: false, error: 'No organization scope' }); return; }
       const pending = await prisma.assignment.findMany({
-        where: { organizationId: orgId, status: { in: ['PENDING_APPROVAL', 'PUBLISHED', 'REJECTED', 'COMPLETED'] } },
+        // COMPLETED means the paper is ready but its teacher has not sent it for approval yet.
+        where: { organizationId: orgId, status: { in: ['PENDING_APPROVAL', 'PUBLISHED', 'REJECTED'] } },
         orderBy: { createdAt: 'desc' },
         include: {
           _count: { select: { generatedPapers: true } },
@@ -2074,20 +2011,9 @@ export class AdminController {
 
   static async approveAssessment(req: Request, res: Response) {
     try {
-      if (!(await requireScopedAssignment(req, res))) return;
-      await prisma.$executeRaw`
-        UPDATE "Assignment"
-        SET "status" = 'PUBLISHED',
-            "approvedBy" = ${req.user?.id || null},
-            "approvedAt" = NOW(),
-            "publishedAt" = NOW()
-        WHERE "id" = ${req.params.id}
-      `;
-      const updated = await prisma.assignment.findUnique({ where: { id: req.params.id } });
-      if (!updated) {
-        res.status(404).json({ success: false, error: 'Assignment not found' });
-        return;
-      }
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
+      const updated = await approveAndPublish(assignment, req.user?.id);
       if (updated.createdById) {
         await prisma.notification.create({
           data: {
@@ -2108,21 +2034,14 @@ export class AdminController {
 
   static async rejectAssessment(req: Request, res: Response) {
     try {
-      if (!(await requireScopedAssignment(req, res))) return;
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
       const { reviewComments } = req.body ?? {};
-      await prisma.$executeRaw`
-        UPDATE "Assignment"
-        SET "status" = 'REJECTED',
-            "rejectedBy" = ${req.user?.id || null},
-            "rejectedAt" = NOW(),
-            "reviewComments" = ${reviewComments || null}
-        WHERE "id" = ${req.params.id}
-      `;
-      const updated = await prisma.assignment.findUnique({ where: { id: req.params.id } });
-      if (!updated) {
-        res.status(404).json({ success: false, error: 'Assignment not found' });
-        return;
-      }
+      const updated = await transitionAssignment(assignment, 'REJECTED', {
+        rejectedBy: req.user?.id,
+        rejectedAt: new Date(),
+        reviewComments: reviewComments || null,
+      });
       if (updated.createdById) {
         await prisma.notification.create({
           data: {
@@ -2143,12 +2062,10 @@ export class AdminController {
 
   static async requestChanges(req: Request, res: Response) {
     try {
-      if (!(await requireScopedAssignment(req, res))) return;
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
       const { reviewComments } = req.body ?? {};
-      const updated = await prisma.assignment.update({
-        where: { id: req.params.id },
-        data: { status: 'DRAFT', reviewComments: reviewComments || null },
-      });
+      const updated = await transitionAssignment(assignment, 'DRAFT', { reviewComments: reviewComments || null });
       res.json({ success: true, data: updated });
     } catch (err: any) {
       logger.error(`[Admin:requestChanges] ${err}`);
@@ -2158,11 +2075,9 @@ export class AdminController {
 
   static async publishAssessment(req: Request, res: Response) {
     try {
-      if (!(await requireScopedAssignment(req, res))) return;
-      const updated = await prisma.assignment.update({
-        where: { id: req.params.id },
-        data: { status: 'PUBLISHED', publishedAt: new Date() },
-      });
+      const assignment = await requireScopedAssignment(req, res);
+      if (!assignment) return;
+      const updated = await approveAndPublish(assignment, req.user?.id);
       res.json({ success: true, data: updated });
     } catch (err: any) {
       logger.error(`[Admin:publishAssessment] ${err}`);
@@ -2252,9 +2167,8 @@ export class AdminController {
         return acc;
       }, {} as Record<string, number>);
 
-      const totalPendingApprovals = (assessmentsByStatus['PENDING_APPROVAL'] || 0) +
-                                    (assessmentsByStatus['COMPLETED'] || 0) +
-                                    (assessmentsByStatus['PENDING'] || 0);
+      // COMPLETED only means that the paper was generated; nobody has sent it for approval yet.
+      const totalPendingApprovals = assessmentsByStatus['PENDING_APPROVAL'] || 0;
 
       const combinedActivity: any[] = [];
 
@@ -2418,14 +2332,7 @@ export class AdminController {
           prisma.assignment.count({ where: { status: 'ACTIVE' } }),
         ]);
 
-        // Calculate attendance percentage (simple: count users with recent activity)
-        const recentUsers = await prisma.auditLog.findMany({
-          where: { createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
-          distinct: ['userId'],
-          select: { userId: true },
-        });
-
-        const attendance = totalUsers > 0 ? Math.round((recentUsers.length / totalUsers) * 100) : 0;
+        const attendance = await recentAttendanceRate();
 
         res.json({
           success: true,
@@ -2450,17 +2357,7 @@ export class AdminController {
         prisma.assignment.count({ where: { organizationId: orgId, status: 'ACTIVE' } }),
       ]);
 
-      // Calculate attendance percentage (count users with recent activity in the organization)
-      const recentUsers = await prisma.auditLog.findMany({
-        where: { 
-          organizationId: orgId,
-          createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) },
-        },
-        distinct: ['userId'],
-        select: { userId: true },
-      });
-
-      const attendance = totalUsers > 0 ? Math.round((recentUsers.length / totalUsers) * 100) : 0;
+      const attendance = await recentAttendanceRate(orgId);
 
       res.json({
         success: true,
@@ -2565,8 +2462,6 @@ export class AdminController {
         };
       });
 
-      // FE SystemHealthPage expects redis.usedGB/totalGB + uptime %. Existing getSystemHealth.
-      // User: Cannot read properties of undefined (reading 'usedGB') — fix ASAP.
       const memoryUsage = process.memoryUsage();
       const memUsedGB = Number((memoryUsage.heapUsed / 1024 / 1024 / 1024).toFixed(2));
       const memTotalGB = Number((memoryUsage.heapTotal / 1024 / 1024 / 1024).toFixed(2));
@@ -2576,10 +2471,8 @@ export class AdminController {
         success: true,
         data: {
           uptimeSeconds,
-          uptime: Math.min(99.99, Number(((uptimeSeconds / (uptimeSeconds + 1)) * 100).toFixed(2))),
           dbLatencyMs: pgLatencyMs,
           redisConnected: isRedisConnected(),
-          redis: { usedGB: memUsedGB, totalGB: memTotalGB },
           traffic24h: finalTraffic,
           aiProviders: aiLatency,
           events: events,
@@ -2720,85 +2613,6 @@ export class AdminController {
       if (req.user?.role !== 'SUPER_ADMIN') {
         res.status(403).json({ success: false, error: 'Access denied.' });
         return;
-      }
-
-      // Check if LibraryResource has entries, if not seed initial default official documents
-      const count = await prisma.libraryResource.count();
-      if (count === 0) {
-        const adminUser = (await prisma.user.findFirst({ where: { role: 'SUPER_ADMIN' } }));
-        const defaultOrg = await prisma.organization.findFirst();
-        if (adminUser && defaultOrg) {
-          await prisma.libraryResource.createMany({
-            data: [
-              {
-                title: 'Multi-Tenant System Architecture Overview',
-                description: 'Complete high-level architectural diagram, database schema specifications, and security model.',
-                resourceType: 'DOCUMENT',
-                subject: 'Architecture',
-                className: 'System Docs',
-                fileUrl: '/uploads/system-architecture.pdf',
-                fileSize: 2450000,
-                uploadedById: adminUser.id,
-                organizationId: defaultOrg.id,
-              },
-              {
-                title: 'Data Protection & Security Compliance Guide',
-                description: 'Institutional security guidelines, encryption policies, and compliance procedures.',
-                resourceType: 'DOCUMENT',
-                subject: 'Compliance & Security',
-                className: 'Policy',
-                fileUrl: '/uploads/security-compliance.pdf',
-                fileSize: 1820000,
-                uploadedById: adminUser.id,
-                organizationId: defaultOrg.id,
-              },
-              {
-                title: 'VidyaAI REST API & Webhook Reference',
-                description: 'Full REST API endpoint specifications, authentication tokens, rate limits, and payload schemas.',
-                resourceType: 'CODE',
-                subject: 'Integration APIs',
-                className: 'Developer Docs',
-                fileUrl: '/uploads/api-reference.json',
-                fileSize: 980000,
-                uploadedById: adminUser.id,
-                organizationId: defaultOrg.id,
-              },
-              {
-                title: 'Institutional Onboarding & Classroom Setup Tutorial',
-                description: 'Comprehensive walkthrough for faculty onboarding, department structures, and semester enrollment.',
-                resourceType: 'MEDIA',
-                subject: 'User Training',
-                className: 'Video Training',
-                fileUrl: 'https://youtube.com/watch?v=vidya-onboarding',
-                fileSize: 15400000,
-                uploadedById: adminUser.id,
-                organizationId: defaultOrg.id,
-              },
-              {
-                title: 'Multi-Organization User Flow & Governance Policy',
-                description: 'Guidelines on managing tenant roles, cross-institution permissions, and lifecycle management.',
-                resourceType: 'DOCUMENT',
-                subject: 'Organization Flow',
-                className: 'Governance',
-                fileUrl: '/uploads/org-governance.pdf',
-                fileSize: 3100000,
-                uploadedById: adminUser.id,
-                organizationId: defaultOrg.id,
-              },
-              {
-                title: 'AI Proctoring & Integrity Engine Whitepaper',
-                description: 'Technical specs on LLM evaluation pipelines, anti-plagiarism checks, and Bloom taxonomy classifiers.',
-                resourceType: 'DOCUMENT',
-                subject: 'Security Docs',
-                className: 'Research',
-                fileUrl: '/uploads/ai-integrity-whitepaper.pdf',
-                fileSize: 4200000,
-                uploadedById: adminUser.id,
-                organizationId: defaultOrg.id,
-              },
-            ],
-          });
-        }
       }
 
       // Fetch real resources from database

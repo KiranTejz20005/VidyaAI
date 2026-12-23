@@ -134,6 +134,8 @@ export interface CreateUserInput {
   phone?: string | null;
   organizationId: string | null;
   departmentId?: string | null;
+  hasCompletedOnboarding?: boolean;
+  preferences?: Prisma.InputJsonObject;
 }
 
 export interface UpdateUserInput {
@@ -170,6 +172,8 @@ export class UserService {
         organizationId: data.organizationId,
         departmentId: data.departmentId || null,
         forcePasswordReset: true,
+        ...(data.hasCompletedOnboarding !== undefined ? { hasCompletedOnboarding: data.hasCompletedOnboarding } : {}),
+        ...(data.preferences ? { preferences: data.preferences } : {}),
       },
     });
 
@@ -363,6 +367,7 @@ export class UserService {
     await prisma.auditLog.create({
       data: {
         userId: adminId,
+        organizationId: targetUser.organizationId,
         action: `IMPERSONATE_USER`,
         ipAddress: '0.0.0.0',
         userAgent: 'system',

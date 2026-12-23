@@ -75,15 +75,17 @@ export class ChatService {
    */
   static async getMessages(conversationId: string, userId: string, limit: number = 50, cursor?: string) {
     await ChatService.assertConversationAccess(conversationId, userId);
-    return prisma.message.findMany({
+    // The newest messages, returned oldest first for display. `cursor` continues further back in time.
+    const newestFirst = await prisma.message.findMany({
       where: { conversationId },
       take: limit,
       ...(cursor && { skip: 1, cursor: { id: cursor } }),
-      orderBy: { createdAt: 'asc' }, // Order asc for sequential rendering in chat bubbles
+      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
       include: {
         sender: { select: { id: true, firstName: true, lastName: true, role: true } },
       },
     });
+    return newestFirst.reverse();
   }
 
   /**
@@ -98,6 +100,8 @@ export class ChatService {
         organizationId,
         id: { not: currentUserId },
         status: 'ACTIVE',
+        // Teachers have no access to direct messages, so nobody should be invited to write to them.
+        role: { not: 'TEACHER' },
       },
       select: {
         id: true,

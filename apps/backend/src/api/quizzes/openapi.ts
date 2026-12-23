@@ -139,43 +139,6 @@ const quizPaths: OpenAPIV3.PathsObject = {
       },
     },
   },
-  '/quizzes/share': {
-    post: {
-      tags: ['Quizzes'],
-      summary: 'Share quiz',
-      security: [{ bearerAuth: [] }],
-      requestBody: {
-        required: true,
-        content: {
-          'application/json': {
-            schema: {
-              type: 'object',
-              properties: {
-                sessionId: { type: 'string', format: 'uuid' },
-                recipientEmail: { type: 'string', format: 'email' },
-                expiresInHours: { type: 'integer', default: 24 },
-              },
-              required: ['sessionId'],
-            },
-          },
-        },
-      },
-      responses: {
-        '201': { description: 'Quiz shared' },
-      },
-    },
-  },
-  '/quizzes/shared/{id}': {
-    get: {
-      tags: ['Quizzes'],
-      summary: 'Get shared quiz',
-      parameters: [{ in: 'path', name: 'id', required: true, schema: { type: 'string' } }],
-      responses: {
-        '200': { description: 'Shared quiz data' },
-        '404': { description: 'Not found or expired' },
-      },
-    },
-  },
   '/quizzes/adaptive/start': {
     post: {
       tags: ['Quizzes'],

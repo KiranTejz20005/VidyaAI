@@ -1,9 +1,13 @@
-import crypto from 'crypto';
+import type { Prisma } from '@prisma/client';
 import prisma from '../config/prisma';
 import type { CreateAssignmentInput } from '../validators/assignment.validator';
 import type { FileRef } from '../types/assignment.types';
 import { logger } from '../utils/logger';
 import { getGenerationQueue } from '../queues/generation.queue';
+import { claimGeneration, failGeneration } from './generation-lifecycle.service';
+import { clearPaperCooldown } from './generation-cooldown';
+
+const QUEUE_UNAVAILABLE_MESSAGE = 'The generation queue is unavailable. Please try again in a moment.';
 
 export interface AssignmentListResult {
   assignments: unknown[];
@@ -38,89 +42,46 @@ export async function createAssignment(
   return assignment;
 }
 
+const QUEUE_ADD_TIMEOUT_MS = 10_000;
+
 export async function enqueueGeneration(
   assignmentId: string,
   userId: string,
-  organizationId: string
+  organizationId: string,
+  options: { force?: boolean } = {},
 ): Promise<{ jobId: string; position: number; jobRecordId: string; generationSeq: number }> {
-  const assignment = await prisma.assignment.findFirst({
-    where: { id: assignmentId, organizationId },
-  });
-  if (!assignment) throw new Error(`Assignment ${assignmentId} not found`);
+  const { jobRecordId, generationSeq } = await claimGeneration(assignmentId, organizationId, options);
 
-  // BullMQ Queue Protection (Idempotency)
   const queue = getGenerationQueue();
-  const syllabusString = JSON.stringify(assignment.uploadedFiles);
-  const configString = JSON.stringify(assignment.questionConfig) + (assignment.additionalInstructions ?? '') + assignment.totalMarks;
-  
-  const syllabusHash = crypto.createHash('sha256').update(syllabusString).digest('hex');
-  const configHash = crypto.createHash('sha256').update(configString).digest('hex');
-  
-  const jobIdString = `${userId || 'anon'}-${syllabusHash}-${configHash}`;
-  const customJobId = crypto.createHash('sha256').update(jobIdString).digest('hex');
+  const bullmqJobId = `gen-${assignmentId}-${jobRecordId}`;
+  await prisma.generationJob.update({ where: { id: jobRecordId }, data: { bullmqJobId } });
 
-  const existingJob = await queue.getJob(customJobId);
-  if (existingJob) {
-    const state = await existingJob.getState();
-    if (state === 'active' || state === 'waiting' || state === 'delayed') {
-      throw new Error('A duplicate generation job with identical configuration is already in progress.');
-    }
-    await existingJob.remove().catch(() => {});
-  }
-
-  const nextSeq = (assignment.generationSeq ?? 0) + 1;
-  await prisma.assignment.update({
-    where: { id: assignmentId },
-    data: { generationSeq: nextSeq, status: 'GENERATING', finalizedAt: null },
-  });
-
-  const jobRecord = await prisma.generationJob.create({
-    data: {
-      assignmentId,
-      generationSeq: nextSeq,
-      progressVersion: 0,
-      stageIndex: 0,
-      status: 'queued',
-      progress: 0,
-      startedAt: new Date(),
-    },
-  });
-
-  await prisma.assignment.update({
-    where: { id: assignmentId },
-    data: { activeGenerationJobId: jobRecord.id },
-  });
-
-  const bullmqJobId = `gen-${assignmentId}-${jobRecord.id}`;
-
-  // Add job with timeout to prevent hanging
-  let job: any;
+  let timer: NodeJS.Timeout | undefined;
   try {
-    job = await Promise.race([
-      queue.add(
-        'generate-paper',
-        { assignmentId, jobRecordId: jobRecord.id, userId, organizationId },
-        { jobId: bullmqJobId }
-      ),
-      new Promise((_, reject) =>
-        setTimeout(() => reject(new Error('Queue timeout after 10s')), 10000)
-      ),
+    await Promise.race([
+      queue.add('generate-paper', { assignmentId, jobRecordId, userId, organizationId }, { jobId: bullmqJobId }),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Queue did not respond in time')), QUEUE_ADD_TIMEOUT_MS);
+      }),
     ]);
-  } catch (err: any) {
-    // If queue times out, use a fallback job ID
-    logger.warn(`Queue.add() timed out for assignment ${assignmentId}, using fallback job ID`);
-    job = { id: bullmqJobId };
+  } catch (err) {
+    logger.error({ err, assignmentId, jobRecordId }, '[enqueueGeneration] Could not add job to the queue');
+    // The worker ignores a job whose record is FAILED, so a late add is harmless.
+    await failGeneration({
+      assignmentId,
+      jobRecordId,
+      error: err instanceof Error ? err.message : String(err),
+      userMessage: QUEUE_UNAVAILABLE_MESSAGE,
+    });
+    await clearPaperCooldown(userId);
+    throw new Error(QUEUE_UNAVAILABLE_MESSAGE);
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 
-  await prisma.generationJob.update({
-    where: { id: jobRecord.id },
-    data: { bullmqJobId: job.id ?? '' },
-  });
-
-  const waiting = await queue.getWaitingCount().catch(() => 1);
-  logger.info(`Enqueued generation job ${job.id} for assignment ${assignmentId}`);
-
-  return { jobId: job.id ?? '', position: waiting, jobRecordId: jobRecord.id, generationSeq: nextSeq };
+  const position = await queue.getWaitingCount().catch(() => 1);
+  logger.info(`Enqueued generation job ${bullmqJobId} for assignment ${assignmentId}`);
+  return { jobId: bullmqJobId, position, jobRecordId, generationSeq };
 }
 
 export async function listAssignments(
@@ -129,15 +90,10 @@ export async function listAssignments(
   status?: import('@prisma/client').WorkflowStatus,
   organizationId?: string,
   createdById?: string,
-  statusIn?: string[],
+  visibleTo?: Prisma.AssignmentWhereInput,
 ): Promise<AssignmentListResult> {
-  const filter: Record<string, unknown> = {};
-  if (statusIn) {
-    // Restrict to an allow-list; an explicit status outside it yields nothing.
-    filter.status = { in: status ? statusIn.filter((st) => st === status) : statusIn };
-  } else if (status) {
-    filter.status = status;
-  }
+  const filter: Prisma.AssignmentWhereInput = { ...visibleTo };
+  if (status) filter.status = status;
   if (organizationId) filter.organizationId = organizationId;
   if (createdById) filter.createdById = createdById;
   

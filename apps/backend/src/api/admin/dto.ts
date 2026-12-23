@@ -55,7 +55,6 @@ export interface AdminDashboardDto {
   totalUsers: number;
   totalOrganizations: number;
   activeUsers: number;
-  totalRevenue: number;
   subscriptions: number;
   pendingInvites: number;
 }

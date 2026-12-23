@@ -20,7 +20,7 @@ export const reportsPaths = {
         },
       },
       responses: {
-        '202': { description: 'Report generation queued' },
+        '501': { description: 'Report files are not available yet' },
         '400': { description: 'Validation error' },
         '403': { description: 'Insufficient permissions' },
       },
@@ -105,7 +105,7 @@ export const reportsPaths = {
         { in: 'path', name: 'reportId', required: true, schema: { type: 'string', format: 'uuid' } },
       ],
       responses: {
-        '200': { description: 'Report download URL' },
+        '501': { description: 'Report files are not available yet' },
         '404': { description: 'Report not found' },
       },
     },

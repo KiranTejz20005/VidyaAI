@@ -16,6 +16,7 @@ import { PresenceManager } from './managers/PresenceManager';
 import { MessageManager } from './managers/MessageManager';
 import { registerTutorSocketHandlers } from './tutor.socket';
 import { createSocketAuthMiddleware } from './socket-auth';
+import { publishRoomEvent, startRealtimeRelay, type RoomEvent } from './realtime-relay';
 import { isUuid, SOCKET_LIMITS, TokenBucket } from './socket-guards';
 
 type AppServer = SocketIOServer<ClientToServerEvents, ServerToClientEvents, Record<string, never>, SocketData>;
@@ -35,6 +36,8 @@ export async function canSubscribeToAssignment(
   user: { role: string; organizationId: string | null },
   assignmentId: string
 ): Promise<boolean> {
+  // These events report paper generation and carry links to PDFs that include the answer key.
+  if (user.role === 'STUDENT') return false;
   if (!user.organizationId) {
     if (user.role !== 'SUPER_ADMIN') return false;
     const exists = await prisma.assignment.findFirst({ where: { id: assignmentId }, select: { id: true } });
@@ -138,6 +141,8 @@ export function initializeSocketServer(
       secure: env.NODE_ENV === 'production',
     },
   });
+
+  startRealtimeRelay(deliverLocally);
 
   // Initialize Managers
   connectionManager = new ConnectionManager(io);
@@ -246,13 +251,23 @@ export function getSocketServer(): SocketIOServer<ClientToServerEvents, ServerTo
   return io;
 }
 
+/** Sends to a room in this process, and to the sockets connected to any other process. */
+function emitToRoom(room: string, event: string, payload: unknown): void {
+  deliverLocally({ room, event, payload });
+  publishRoomEvent({ room, event, payload });
+}
+
+function deliverLocally({ room, event, payload }: RoomEvent): void {
+  if (!io) return;
+  (io.to(room) as unknown as { emit: (event: string, data: unknown) => void }).emit(event, payload);
+}
+
 export function emitToAssignment<E extends keyof ServerToClientEvents>(
   assignmentId: string,
   event: E,
   payload: Parameters<ServerToClientEvents[E]>[0]
 ): void {
-  if (!io) return;
-  (io.to(`assignment:${assignmentId}`) as { emit: (ev: string, data: unknown) => void }).emit(event as any, payload);
+  emitToRoom(`assignment:${assignmentId}`, event, payload);
 }
 
 export function emitToConversation(
@@ -260,11 +275,9 @@ export function emitToConversation(
   event: string,
   payload: any
 ): void {
-  if (!io) return;
-  io.to(`conversation:${conversationId}`).emit(event as any, payload);
+  emitToRoom(`conversation:${conversationId}`, event, payload);
 }
 
 export function emitToGroup(groupId: string, event: string, payload: any) {
-  if (!io) return;
-  io.to(`group:${groupId}`).emit(event as any, payload);
+  emitToRoom(`group:${groupId}`, event, payload);
 }

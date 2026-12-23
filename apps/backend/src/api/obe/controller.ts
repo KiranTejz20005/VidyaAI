@@ -319,7 +319,7 @@ export const generateBlueprintQuestionsController = async (req: Request, res: Re
 
   let domainData: { partA: any[]; partB: any[]; partC: any[] };
 
-  if (cLower.includes('operating system') || cLower.includes('os')) {
+  if (/\boperating systems?\b|\bos\b/.test(cLower)) {
     domainData = {
       partA: [
         { text: 'Explain Process Control Block (PCB) state transitions and context switching overhead.', coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },
@@ -345,7 +345,7 @@ export const generateBlueprintQuestionsController = async (req: Request, res: Re
         { text: 'Formulate an end-to-end Virtual Memory Paging & TLB Translation simulator architecture with page table lookup and page fault handling.', coId: 'CO6', bloom: 'CREATE', marks: 25 }
       ]
     };
-  } else if (cLower.includes('dbms') || cLower.includes('database')) {
+  } else if (/\bdbms\b|\bdatabases?\b/.test(cLower)) {
     domainData = {
       partA: [
         { text: 'Explain 3-schema ANSI/SPARC architecture and Physical vs Logical Data Independence.', coId: 'CO1', bloom: 'UNDERSTAND', marks: 2 },

@@ -1,6 +1,7 @@
 import prisma from '../../config/prisma';
 import { logger } from '../../utils/logger';
 import { normalizeRole } from '../../security/request-context';
+import { studentVisibleAssignmentWhere } from '../../security/assignment-access';
 
 export type StorageAction =
   | 'file:read'
@@ -28,8 +29,6 @@ export interface StoredFileRecord {
 
 /** Sentinel the auth middleware assigns to accounts without an organization. */
 const NO_ORGANIZATION_ID = '00000000-0000-0000-0000-000000000000';
-
-const PUBLISHED_ASSIGNMENT_STATUSES = ['PUBLISHED', 'ACTIVE', 'COMPLETED', 'APPROVED'] as const;
 
 /** Scopes whose entityId is a user id (a personal folder). */
 const USER_FOLDER_SCOPES = new Set(['students', 'teachers', 'admins', 'documents', 'knowledge', 'uploads']);
@@ -132,12 +131,7 @@ export class StorageRbacService {
     const assignment = await prisma.assignment.findFirst({
       where: {
         id: assignmentId,
-        organizationId: orgId,
-        status: { in: [...PUBLISHED_ASSIGNMENT_STATUSES] },
-        OR: [
-          { classId: null },
-          { class: { students: { some: { email, isActive: true } } } },
-        ],
+        ...studentVisibleAssignmentWhere({ id: user.id, email, organizationId: orgId }),
       },
       select: { id: true },
     });

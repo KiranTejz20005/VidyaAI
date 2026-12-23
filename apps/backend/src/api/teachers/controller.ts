@@ -4,6 +4,7 @@ import { logger } from '../../utils/logger';
 import { sendSuccess, sendError, sendNotFound } from '../common/response';
 import { parsePagination, buildPagination } from '../common/pagination';
 import { requireRequestOrgId, orgScope } from '../../security/request-context';
+import { averagePercentage } from '../../utils/score';
 import { idParamSchema } from './validators';
 import {
   serializeTeacher,
@@ -212,10 +213,6 @@ export const getTeacherPerformance = async (req: Request, res: Response): Promis
       }),
     ]);
 
-    const avgScore = evaluations.length > 0
-      ? evaluations.reduce((sum, s) => sum + ((s.score ?? 0) / (s.totalMarks ?? 1)) * 100, 0) / evaluations.length
-      : 0;
-
     const gradedCount = evaluations.length;
     const totalSubmissions = await prisma.studentSubmission.count({
       where: { assignment: { createdById: params.id, ...orgScope(req) } },
@@ -237,7 +234,7 @@ export const getTeacherPerformance = async (req: Request, res: Response): Promis
         totalAssignments,
         activeClasses,
         totalStudents,
-        averageClassScore: Math.round(avgScore * 100) / 100,
+        averageClassScore: averagePercentage(evaluations),
         gradingCompletionRate,
         recentActivity: [],
       }),

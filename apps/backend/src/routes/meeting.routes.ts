@@ -6,9 +6,10 @@ import * as MeetingController from '../controllers/meeting.controller';
 const router = Router();
 
 router.use(authenticate);
-router.use(authorize(['STUDENT', 'ADMIN', 'SUPER_ADMIN']));
+const staff = ['TEACHER', 'FACULTY', 'ADMIN', 'SUPER_ADMIN'];
+router.use(authorize(['STUDENT', ...staff]));
 
 router.get('/', asyncHandler(MeetingController.getMeetings));
-router.post('/', asyncHandler(MeetingController.createMeeting));
+router.post('/', authorize(staff), asyncHandler(MeetingController.createMeeting));
 
 export default router;

@@ -1,8 +1,8 @@
 import { Request, Response } from 'express';
-import { sendSuccess, sendNotFound, sendAccepted } from '../common/response';
-
+import { sendSuccess, sendNotFound } from '../common/response';
 import { AnalyticsService } from '../../services/analytics.service';
 import prisma from '../../config/prisma';
+import { averagePercentage } from '../../utils/score';
 import {
   getRequestOrgId,
   getRequestUserId,
@@ -17,8 +17,11 @@ import {
   serializeStudentReport,
   serializeClassReport,
   serializeOrganizationReport,
-  serializeDownloadReport,
 } from './serializers';
+
+function sendNotImplemented(res: Response, error: string): void {
+  res.status(501).json({ success: false, code: 'NOT_IMPLEMENTED', error });
+}
 
 /**
  * Assignments a caller may report on: confined to their tenant; teachers only
@@ -36,26 +39,16 @@ export const generateAssignmentReport = async (req: Request, res: Response): Pro
 
   const owned = await prisma.assignment.findFirst({
     where: { id: assignmentId, ...assignmentScope(req) },
-    select: { id: true, organizationId: true },
+    select: { id: true },
   });
   if (!owned) {
     sendNotFound(res, 'Assignment not found');
     return;
   }
 
-  const job = await prisma.generationJob.create({
-    data: {
-      assignmentId: owned.id,
-      organizationId: owned.organizationId,
-      status: 'QUEUED',
-      progress: 0,
-      progressVersion: 0,
-      stageIndex: 0,
-      startedAt: new Date(),
-    },
-  });
-
-  sendAccepted(res, serializeReportJob(job), 'Report generation queued');
+  // There is no report renderer. A GenerationJob row must not stand in for one: it would never be
+  // processed, and it would be taken for the paper's own generation job.
+  sendNotImplemented(res, `Report files are not available yet. Read the report from /reports/assignment/${owned.id}.`);
 };
 
 export const getReportStatus = async (req: Request, res: Response): Promise<void> => {
@@ -83,20 +76,20 @@ export const getAssignmentReport = async (req: Request, res: Response): Promise<
     return;
   }
 
-  const evaluations = assignment.submissions.flatMap((s) => s.evaluations).filter(Boolean);
-  const averageScore =
-    evaluations.length > 0
-      ? evaluations.reduce((sum, e) => sum + (e.score / e.totalMarks) * 100, 0) / evaluations.length
-      : 0;
+  const submitted = assignment.submissions.filter((s) => !['AVAILABLE', 'STARTED', 'IN_PROGRESS'].includes(s.status));
+  const graded = submitted.flatMap((s) => s.evaluations).filter((e) => e.totalMarks > 0);
+  const percentages = graded.map((e) => (e.score / e.totalMarks) * 100);
+  const gradeDistribution = { A: 0, B: 0, C: 0, D: 0, F: 0 };
+  for (const p of percentages) gradeDistribution[p >= 90 ? 'A' : p >= 80 ? 'B' : p >= 70 ? 'C' : p >= 60 ? 'D' : 'F'] += 1;
 
   sendSuccess(res, {
     data: serializeAssignmentReport({
       assignmentId: assignment.id,
       title: assignment.title,
       totalStudents: assignment.submissions.length,
-      submittedCount: assignment.submissions.length,
-      averageScore: Math.round(averageScore * 100) / 100,
-      gradeDistribution: { A: 20, B: 40, C: 25, D: 10, F: 5 },
+      submittedCount: submitted.length,
+      averageScore: averagePercentage(graded),
+      gradeDistribution,
       questionAnalysis: [],
     }),
   });
@@ -122,12 +115,17 @@ export const getStudentReport = async (req: Request, res: Response): Promise<voi
     }
   }
 
-  const performance = await AnalyticsService.getStudentPerformance(studentId);
+  const performance = await AnalyticsService.getStudentPerformance(
+    studentId,
+    getRequestOrgId(req),
+    isStudentRole(req.user?.role) ? 'student' : 'staff',
+  );
+  const student = await prisma.user.findUnique({ where: { id: studentId }, select: { firstName: true, lastName: true } });
 
   sendSuccess(res, {
     data: serializeStudentReport({
       studentId,
-      name: 'Student',
+      name: student ? `${student.firstName} ${student.lastName}`.trim() : 'Student',
       totalAssignments: performance.scoresHistory?.length ?? 0,
       averageScore: performance.averageScore,
       growthTrend: performance.growthTrend,
@@ -154,7 +152,7 @@ export const getClassReport = async (req: Request, res: Response): Promise<void>
     return;
   }
 
-  const performance = await AnalyticsService.getGroupPerformance(classId);
+  const performance = await AnalyticsService.getGroupPerformance(classId, classData.organizationId);
 
   sendSuccess(res, {
     data: serializeClassReport({
@@ -183,7 +181,14 @@ export const getOrganizationReport = async (req: Request, res: Response): Promis
     return;
   }
 
-  const stats = await AnalyticsService.getAdminAnalytics(orgId);
+  const [stats, marks] = await Promise.all([
+    AnalyticsService.getAdminAnalytics(orgId),
+    prisma.submissionEvaluation.aggregate({
+      where: { submission: { organizationId: orgId }, totalMarks: { gt: 0 } },
+      _sum: { score: true, totalMarks: true },
+    }),
+  ]);
+  const marksAvailable = marks._sum.totalMarks ?? 0;
 
   sendSuccess(res, {
     data: serializeOrganizationReport({
@@ -193,7 +198,8 @@ export const getOrganizationReport = async (req: Request, res: Response): Promis
       totalTeachers: stats.totals?.teachers ?? 0,
       totalStudents: stats.totals?.students ?? 0,
       totalAssignments: stats.totals?.assignmentsCreated ?? 0,
-      averageScore: 75,
+      // Percentage of all marks awarded; null until something has been graded.
+      averageScore: marksAvailable > 0 ? Math.round(((marks._sum.score ?? 0) / marksAvailable) * 1000) / 10 : null,
       aiUsageTokens: stats.aiAnalytics?.totalTokens ?? 0,
       aiUsageCost: stats.aiAnalytics?.totalCost ?? 0,
     }),
@@ -209,12 +215,5 @@ export const downloadReport = async (req: Request, res: Response): Promise<void>
     return;
   }
 
-  sendSuccess(res, {
-    data: serializeDownloadReport({
-      id: job.id,
-      url: '#',
-      format: 'pdf',
-      createdAt: job.createdAt,
-    }),
-  });
+  sendNotImplemented(res, 'Report files are not available yet.');
 };

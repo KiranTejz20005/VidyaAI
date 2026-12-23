@@ -53,8 +53,12 @@ export const getOrganization = async (req: Request, res: Response): Promise<void
 export const createOrganization = async (req: Request, res: Response): Promise<void> => {
   try {
     const { body } = createOrganizationSchema.parse({ body: req.body });
-    const org = await OrganizationService.createOrganization(body);
-    sendCreated(res, serializeOrganization(org as Record<string, unknown>), 'Organization created successfully');
+    const { organization, tempPassword } = await OrganizationService.createOrganization(body);
+    sendCreated(
+      res,
+      { ...serializeOrganization(organization as Record<string, unknown>), adminTempPassword: tempPassword },
+      'Organization created successfully',
+    );
   } catch (error: any) {
     logger.error({ err: error }, '[createOrganization]');
     sendError(res, { error: 'Failed to create organization', statusCode: 500 });

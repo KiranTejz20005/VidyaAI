@@ -48,8 +48,19 @@ const limiter = (name: string, windowMs: number, max: number, error: string) =>
 
 // Per-IP ceilings sized for many users behind one school NAT. Credential
 // guessing is throttled per account in the login handler itself.
-const authLimiter = limiter('auth', 15 * 60 * 1000, 20, 'Too many authentication attempts. Please try again later.');
-const refreshLimiter = limiter('refresh', 60 * 1000, 5, 'Too many refresh attempts. Please try again later.');
+// A whole school can sign in at the same minute, so only failed logins count.
+const loginLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: 100,
+  skipSuccessfulRequests: true,
+  store: new ResilientRedisStore('login'),
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, error: 'Too many authentication attempts. Please try again later.', code: 'RATE_LIMITED' },
+});
+const authLimiter = limiter('auth', 15 * 60 * 1000, 200, 'Too many authentication attempts. Please try again later.');
+// Every page load renews the session once. Refresh tokens are long random values, so they cannot be guessed.
+const refreshLimiter = limiter('refresh', 60 * 1000, 600, 'Too many refresh attempts. Please try again later.');
 const recoveryLimiter = limiter('recovery', 60 * 60 * 1000, 10, 'Too many password reset requests. Please try again later.');
 
 // Per-address cap on reset emails so one victim's inbox cannot be flooded from
@@ -67,13 +78,13 @@ const recoveryEmailLimiter = rateLimit({
   message: { success: false, error: 'Too many password reset requests. Please try again later.', code: 'RATE_LIMITED' },
 });
 
-const publicLimiter = limiter('public', 60 * 1000, 30, 'Too many requests. Please try again later.');
+const publicLimiter = limiter('public', 60 * 1000, 600, 'Too many requests. Please try again later.');
 
 router.get('/public-organizations', publicLimiter, asyncHandler(getPublicOrganizations));
 router.post('/signup', authLimiter, validate(signupSchema), asyncHandler(signup));
 router.post('/accept-invite', authLimiter, validate(acceptInviteSchema), asyncHandler(acceptInvite));
-router.post('/login', authLimiter, validate(loginSchema), asyncHandler(login));
-router.post('/google', authLimiter, validate(googleSigninSchema), asyncHandler(googleSignin));
+router.post('/login', loginLimiter, validate(loginSchema), asyncHandler(login));
+router.post('/google', loginLimiter, validate(googleSigninSchema), asyncHandler(googleSignin));
 router.post('/forgot-password', recoveryLimiter, recoveryEmailLimiter, validate(forgotPasswordSchema), asyncHandler(forgotPassword));
 router.post('/reset-password', recoveryLimiter, validate(resetPasswordSchema), asyncHandler(resetPassword));
 router.post('/refresh', refreshLimiter, asyncHandler(refresh));

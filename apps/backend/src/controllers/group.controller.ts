@@ -1,5 +1,7 @@
 import { Request, Response } from 'express';
 import prisma from '../config/prisma';
+import { ValidationError } from '../api/common/errors';
+import { GroupService, parseGroupStudents, syncGroupChat } from '../services/admin/group.service';
 import { logger } from '../utils/logger';
 import { getRequestOrgId } from '../security/request-context';
 
@@ -130,67 +132,26 @@ export const createGroup = async (req: Request, res: Response): Promise<void> =>
       return;
     }
 
-    const group = await prisma.group.create({
-      data: { 
-        name, 
-        description,
-        subject: subject || 'General', 
-        classId,
-        facultyId: userId,
-        organizationId: orgId
-      },
-    });
+    // Checked before anything is written, so a bad row cannot leave an empty group behind.
+    const roster = parseGroupStudents('', students ?? []);
 
-    const communityGroup = await prisma.communityGroup.create({
-      data: {
-        id: group.id,
-        name,
-        description,
-        ownerId: userId,
-        type: 'PRIVATE',
-        organizationId: orgId,
-      }
-    });
-
-    await prisma.groupMember.create({
-      data: {
-        groupId: communityGroup.id,
-        userId: userId,
-        role: 'OWNER'
-      }
-    });
-
-    // Bulk add students if provided
-    if (students && Array.isArray(students) && students.length > 0) {
-      await prisma.groupStudent.createMany({
-        data: students.map((s: any) => ({
-          groupId: group.id,
-          classStudentId: s.classStudentId || null,
-          name: s.name,
-          rollNo: s.rollNo || `R-${Date.now()}`,
-          email: s.email || `${s.name?.toLowerCase().replace(/\s+/g, '.')}@school.edu`,
-        })),
-        skipDuplicates: true,
+    const group = await prisma.$transaction(async (tx) => {
+      const created = await tx.group.create({
+        data: {
+          name,
+          description,
+          subject: subject || 'General',
+          classId,
+          facultyId: userId,
+          organizationId: orgId,
+        },
       });
-
-      // Only users of this organization may be linked into the community group.
-      const requestedUserIds: string[] = students.map((s: any) => s.userId).filter((v: unknown): v is string => typeof v === 'string' && v.length > 0);
-      const orgUsers = requestedUserIds.length
-        ? await prisma.user.findMany({ where: { id: { in: requestedUserIds }, organizationId: orgId }, select: { id: true } })
-        : [];
-      const orgUserIds = new Set(orgUsers.map((u) => u.id));
-      const validStudents = students.filter((s: any) => s.userId && orgUserIds.has(s.userId));
-      if (validStudents.length > 0) {
-        await prisma.groupMember.createMany({
-          data: validStudents.map((s: any) => ({
-            groupId: communityGroup.id,
-            userId: s.userId,
-            role: 'MEMBER'
-          })),
-          skipDuplicates: true,
-        });
+      if (roster.length > 0) {
+        await tx.groupStudent.createMany({ data: roster.map((row) => ({ ...row, groupId: created.id })) });
       }
-    }
+      await syncGroupChat(tx, created.id);
+      return created;
+    });
 
     const count = await prisma.group.count({ where: { facultyId: userId } });
     const colorIdx = (count - 1) % GROUP_COLORS.length;
@@ -210,6 +171,10 @@ export const createGroup = async (req: Request, res: Response): Promise<void> =>
       message: 'Group created successfully',
     });
   } catch (error) {
+    if (error instanceof ValidationError) {
+      res.status(400).json({ success: false, error: error.message });
+      return;
+    }
     logger.error(`[createGroup] ${error}`);
     res.status(500).json({ success: false, error: 'Failed to create group' });
   }
@@ -368,8 +333,12 @@ export const addStudent = async (req: Request, res: Response): Promise<void> => 
       res.status(404).json({ success: false, error: 'Student not found' });
       return;
     }
-    const student = await prisma.groupStudent.create({
-      data: { groupId: req.params.id, name, rollNo, email, classStudentId: classStudentId || null },
+    const student = await prisma.$transaction(async (tx) => {
+      const created = await tx.groupStudent.create({
+        data: { groupId: group.id, name, rollNo, email, classStudentId: classStudentId || null },
+      });
+      await syncGroupChat(tx, group.id);
+      return created;
     });
     res.status(201).json({ success: true, data: student });
   } catch (error) {
@@ -394,13 +363,21 @@ export const deleteStudent = async (req: Request, res: Response): Promise<void> 
     }
 
     // Scoped to the verified group: a student id from another group is "not found".
-    const removed = await prisma.groupStudent.deleteMany({
+    const student = await prisma.groupStudent.findFirst({
       where: { id: req.params.studentId, groupId: group.id },
+      select: { id: true, email: true },
     });
-    if (removed.count === 0) {
+    if (!student) {
       res.status(404).json({ success: false, error: 'Student not found' });
       return;
     }
+    // The chat membership is a separate row; leaving it would keep the group's messages readable.
+    await prisma.$transaction([
+      prisma.groupStudent.delete({ where: { id: student.id } }),
+      prisma.groupMember.deleteMany({
+        where: { groupId: group.id, role: { not: 'OWNER' }, user: { email: { equals: student.email, mode: 'insensitive' } } },
+      }),
+    ]);
     res.json({ success: true, message: 'Student removed' });
   } catch (error: any) {
     if (error?.code === 'P2025') {
@@ -440,18 +417,13 @@ export const bulkAddStudents = async (req: Request, res: Response): Promise<void
       res.status(404).json({ success: false, error: 'Student not found' });
       return;
     }
-    const created = await prisma.groupStudent.createMany({
-      data: students.map((s: any) => ({
-        groupId: req.params.id,
-        classStudentId: s.classStudentId || null,
-        name: s.name,
-        rollNo: s.rollNo || `R-${Date.now()}`,
-        email: s.email || `${s.name?.toLowerCase().replace(/\s+/g, '.')}@school.edu`,
-      })),
-      skipDuplicates: true,
-    });
+    const created = await GroupService.bulkImportStudents(group.id, students);
     res.status(201).json({ success: true, data: { count: created.count }, message: `${created.count} students added` });
   } catch (error) {
+    if (error instanceof ValidationError) {
+      res.status(400).json({ success: false, error: error.message });
+      return;
+    }
     logger.error(`[bulkAddStudents] ${error}`);
     res.status(500).json({ success: false, error: 'Failed to bulk add students' });
   }

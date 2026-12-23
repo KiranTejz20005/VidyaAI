@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const m = vi.hoisted(() => {
   const tx = {
-    user: { createMany: vi.fn(), findMany: vi.fn() },
+    user: { createManyAndReturn: vi.fn() },
     role: { findMany: vi.fn() },
     userRole: { createMany: vi.fn() },
   };
@@ -21,16 +21,18 @@ vi.mock('xlsx', () => ({
   utils: { sheet_to_json: () => m.rows },
 }));
 
+import * as argon2 from 'argon2';
 import { processCsvImport } from '../../services/csv-import.service';
+import { logger } from '../../utils/logger';
 
 const row = (email: string, role: string) => ({ Email: email, Role: role, 'First Name': 'A', 'Last Name': 'B' });
-const created = () => (m.tx.user.createMany.mock.calls[0]?.[0]?.data ?? []) as any[];
+const created = () => (m.tx.user.createManyAndReturn.mock.calls[0]?.[0]?.data ?? []) as any[];
 
 describe('CSV import role policy', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     m.prisma.user.findMany.mockResolvedValue([]);
-    m.tx.user.findMany.mockResolvedValue([]);
+    m.tx.user.createManyAndReturn.mockImplementation(async ({ data }: any) => data.map((u: any, i: number) => ({ id: `id-${i}`, ...u })));
     m.tx.role.findMany.mockResolvedValue([]);
   });
 
@@ -57,6 +59,23 @@ describe('CSV import role policy', () => {
     expect(r.errors.map((e) => e.email)).toEqual(['a@x.com', 'b@x.com']);
     expect(created()).toHaveLength(1);
     expect(created()[0].organizationId).toBe('org1');
+  });
+
+  it('hands each new person\'s own temporary password back once, and none for somebody who already registered', async () => {
+    m.rows = [row('a@x.com', 'STUDENT'), row('b@x.com', 'TEACHER'), row('late@x.com', 'STUDENT')];
+    m.tx.user.createManyAndReturn.mockImplementation(async ({ data }: any) => data.filter((u: any) => u.email !== 'late@x.com'));
+    const r = await processCsvImport('f.csv', 'org1', 'u1', { isSuperAdmin: false });
+
+    expect(r.created).toBe(2);
+    expect(r.accounts).toEqual([
+      { name: 'A B', email: 'a@x.com', tempPassword: expect.any(String) },
+      { name: 'A B', email: 'b@x.com', tempPassword: expect.any(String) },
+    ]);
+    const passwords = r.accounts.map((a) => a.tempPassword);
+    expect(new Set(passwords).size).toBe(2);
+    expect(vi.mocked(argon2.hash).mock.calls.map(([password]) => password)).toEqual(expect.arrayContaining(passwords));
+    const logged = JSON.stringify([logger.info, logger.warn, logger.error].map((fn) => vi.mocked(fn).mock.calls));
+    for (const password of passwords) expect(logged).not.toContain(password);
   });
 
   it('refuses to run without an organization', async () => {

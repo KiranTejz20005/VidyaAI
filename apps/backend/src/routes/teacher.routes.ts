@@ -13,154 +13,16 @@ router.use(authorize(['TEACHER', 'FACULTY', 'ADMIN']));
 
 // Teacher Dashboard Stats
 router.get('/dashboard/stats', asyncHandler(async (req, res) => {
-  const userId = req.user?.id;
-  if (!userId) {
-    res.status(401).json({ success: false, error: 'Unauthorized' });
-    return;
-  }
-
-  // Get teacher's sections and classes
-  const [teacherSections, teacherClasses] = await Promise.all([
-    prisma.section.findMany({ where: { teacherId: userId }, select: { id: true } }),
-    prisma.class.findMany({ where: { facultyId: userId }, select: { id: true } })
-  ]);
-  const sectionIds = teacherSections.map(s => s.id);
-  const classIds = teacherClasses.map(c => c.id);
-
-  // Get distinct students from Enrollments and ClassStudent
-  const [enrollments, classStudents] = await Promise.all([
-    prisma.enrollment.findMany({ where: { sectionId: { in: sectionIds } }, select: { studentId: true }, distinct: ['studentId'] }),
-    prisma.classStudent.findMany({ where: { classId: { in: classIds } }, select: { email: true } })
-  ]);
-  
-  const studentIdsFromSections = enrollments.map(e => e.studentId);
-  const studentEmailsFromClasses = classStudents.map(cs => cs.email);
-
-  const [
-    totalStudents,
-    presentToday,
-    testsConducted,
-    assignmentsCreated,
-    pendingEvaluations,
-  ] = await Promise.all([
-    prisma.user.count({
-      where: { 
-        role: 'STUDENT',
-        OR: [
-          { id: { in: studentIdsFromSections } },
-          { email: { in: studentEmailsFromClasses } }
-        ]
-      },
-    }),
-    prisma.user.count({
-      where: {
-        role: 'STUDENT',
-        OR: [
-          { id: { in: studentIdsFromSections } },
-          { email: { in: studentEmailsFromClasses } }
-        ],
-        // Last seen today
-        createdAt: { gte: new Date(new Date().setHours(0, 0, 0, 0)) },
-      },
-    }),
-    prisma.assignment.count({
-      where: { createdById: userId },
-    }),
-    prisma.assignment.count({
-      where: { createdById: userId },
-    }),
-    prisma.studentSubmission.count({
-      where: { status: { not: 'GRADED' }, assignment: { createdById: userId } }, // Only submissions for this teacher's assignments
-    }),
-  ]);
-
-  // Fetch recent tests from Assignment table
-  const recentTestsRaw = await prisma.assignment.findMany({
-    where: { createdById: userId, status: 'PUBLISHED' },
-    orderBy: { createdAt: 'desc' },
-    take: 3,
-    select: { id: true, title: true, createdAt: true },
-  });
-
-  const testIds = recentTestsRaw.map(t => t.id);
-  const evaluationsForTests = await prisma.submissionEvaluation.findMany({
-    where: { submission: { assignmentId: { in: testIds } } },
-    select: {
-      id: true,
-      score: true,
-      totalMarks: true,
-      submission: { select: { assignmentId: true, studentId: true } },
-    },
-  });
-
-  const recentTests = recentTestsRaw.map(t => {
-    const evals = evaluationsForTests.filter(e => e.submission.assignmentId === t.id);
-    const avgScore = evals.length > 0 ? Math.round(evals.reduce((acc, e) => acc + ((e.score || 0) / (e.totalMarks || 100)) * 100, 0) / evals.length) : 0;
-    return {
-      id: t.id,
-      name: t.title,
-      date: t.createdAt.toISOString().split('T')[0],
-      score: avgScore,
-    };
-  });
-
-  // Fetch top students from submissions to this teacher's own assignments
-  // (never platform-wide: that leaked other tenants' student names and scores).
-  const evaluationsRaw = await prisma.submissionEvaluation.findMany({
-    where: { submission: { assignment: { createdById: userId } } },
-    orderBy: { score: 'desc' },
-    take: 3,
-    select: {
-      id: true,
-      score: true,
-      totalMarks: true,
-      submission: { select: { studentId: true } },
-    },
-  });
-
-  const topStudentIds = evaluationsRaw.map(e => e.submission.studentId);
-  const studentsUsers = await prisma.user.findMany({
-    where: { id: { in: topStudentIds } },
-    select: { id: true, firstName: true, lastName: true }
-  });
-
-  const topStudents = evaluationsRaw.map(e => {
-    const student = studentsUsers.find(u => u.id === e.submission.studentId);
-    return {
-      id: e.submission.studentId,
-      name: student ? `${student.firstName} ${student.lastName}` : 'Unknown Student',
-      rollNo: 'N/A', // User doesn't have rollNo
-      average: Math.round(((e.score || 0) / (e.totalMarks || 100)) * 100),
-    };
-  });
-
-  const absent = Math.max(0, totalStudents - presentToday);
-  const averageClassScore = topStudents.length > 0 ? Math.round(topStudents.reduce((acc, s) => acc + s.average, 0) / topStudents.length) : 0;
-  
-  const ongoingExams = await prisma.assignment.count({
-    where: { createdById: userId, status: 'ACTIVE' },
-  });
-
-  res.json({
-    success: true,
-    data: {
-      totalStudents,
-      presentToday,
-      absent,
-      testsConducted,
-      assignmentsCreated,
-      averageClassScore,
-      ongoingExams,
-      pendingEvaluations,
-      recentTests,
-      topStudents,
-    },
-  });
+  const data = await getTeacherDashboard(getRequestUserId(req), requireRequestOrgId(req));
+  res.json({ success: true, data });
 }));
 
 import { uploadMiddleware } from '../middlewares/upload.middleware';
 import { ingestionQueue } from '../queues/ingestion.queue';
-import { requireRequestOrgId } from '../security/request-context';
+import { getRequestUserId, requireRequestOrgId } from '../security/request-context';
+import { getTeacherDashboard } from '../services/teacher-dashboard.service';
+import { saveKnowledgeFile } from '../services/submission-file.service';
+import { listClasses, getClassRegister, saveClassRegister } from '../controllers/attendance.controller';
 
 // POST /upload-material
 router.post('/upload-material', uploadMiddleware.single('file'), asyncHandler(async (req, res) => {
@@ -170,147 +32,21 @@ router.post('/upload-material', uploadMiddleware.single('file'), asyncHandler(as
   }
   
   const orgId = requireRequestOrgId(req);
-  const fileUrl = req.file.path;
-  const fileType = req.file.mimetype;
-  const filename = req.file.originalname;
+  const { originalname: filename } = req.file;
 
-  await ingestionQueue.add('ingest-document', {
-    fileUrl,
-    fileType,
-    organizationId: orgId,
-    filename
+  // A tracked document, so the teacher can see whether indexing succeeded.
+  const document = await prisma.knowledgeDocument.create({
+    data: { filename, fileUrl: await saveKnowledgeFile(req.file, orgId), organizationId: orgId, status: 'GENERATING' },
+    select: { id: true, filename: true, status: true },
   });
+  await ingestionQueue.add('process-document', { documentId: document.id, userId: getRequestUserId(req) });
 
-  res.json({ success: true, message: 'File uploaded and queued for processing', data: { path: fileUrl } });
+  res.json({ success: true, message: 'File uploaded and queued for processing', data: document });
 }));
 
-// GET /attendance - Fetch attendance records for a specific date
-router.get('/attendance', asyncHandler(async (req, res) => {
-  const userId = req.user?.id;
-  const orgId = req.user?.activeOrganizationId || req.user?.organizationId;
-  const { date } = req.query;
-
-  if (!userId || !orgId || !date) {
-    res.status(400).json({ success: false, error: 'Missing required parameters' });
-    return;
-  }
-
-  // Parse as local midnight to avoid UTC off-by-one
-  const [year, month, day] = (date as string).split('-').map(Number);
-  const attendanceDate = new Date(year, month - 1, day, 0, 0, 0, 0);
-
-  const records = await prisma.attendanceRecord.findMany({
-    where: {
-      organizationId: orgId,
-      date: {
-        gte: attendanceDate,
-        lt: new Date(year, month - 1, day + 1, 0, 0, 0, 0),
-      }
-    }
-  });
-
-  res.json({ success: true, data: records });
-}));
-
-// POST /attendance - Save attendance records
-router.post('/attendance', asyncHandler(async (req, res) => {
-  const userId = req.user?.id;
-  const orgId = req.user?.activeOrganizationId || req.user?.organizationId;
-  const { date, subject, records, adminOverride } = req.body;
-
-  if (!userId || !orgId) {
-    res.status(401).json({ success: false, error: 'Unauthorized' });
-    return;
-  }
-
-  if (!date || !records || !Array.isArray(records)) {
-    res.status(400).json({ success: false, error: 'date and records are required' });
-    return;
-  }
-
-  // Parse date as local midnight
-  const [year, month, day] = (date as string).split('-').map(Number);
-  const attendanceDate = new Date(year, month - 1, day, 0, 0, 0, 0);
-
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
-
-  // Block future dates
-  if (attendanceDate > today) {
-    res.status(400).json({ success: false, error: 'Cannot record attendance for a future date.' });
-    return;
-  }
-
-  // Block past dates unless admin override
-  if (attendanceDate < today) {
-    const userRole = req.user?.role;
-    const isAdmin = ['ADMIN', 'SUPER_ADMIN'].includes(userRole || '');
-    if (!isAdmin || !adminOverride) {
-      res.status(403).json({
-        success: false,
-        error: 'Attendance for past dates is locked. Admin permission required to modify.',
-        requiresAdminOverride: true,
-      });
-      return;
-    }
-  }
-
-  // Find a class to associate with the attendance records
-  let targetClass = await prisma.class.findFirst({ where: { facultyId: userId } });
-  if (!targetClass) {
-    targetClass = await prisma.class.findFirst({ where: { organizationId: orgId } });
-  }
-  if (!targetClass) {
-    res.status(400).json({ success: false, error: 'No classes found in the organization' });
-    return;
-  }
-
-  // Every student must belong to the caller's organization: never write another tenant's records.
-  if (!records.every((r: any) =>
-    typeof r?.studentId === 'string' && r.studentId.length > 0 &&
-    typeof r?.status === 'string' && r.status.length > 0 && r.status.length <= 32)) {
-    res.status(400).json({ success: false, error: 'Each record needs a studentId and status' });
-    return;
-  }
-  if (subject !== undefined && subject !== null && typeof subject !== 'string') {
-    res.status(400).json({ success: false, error: 'subject must be a string' });
-    return;
-  }
-  const requestedIds: string[] = Array.from(new Set<string>(records.map((r: any) => r.studentId)));
-  const orgStudents = await prisma.user.count({ where: { id: { in: requestedIds }, organizationId: orgId, role: 'STUDENT' } });
-  if (orgStudents !== requestedIds.length) {
-    res.status(404).json({ success: false, error: 'Student not found' });
-    return;
-  }
-
-  // Upsert all records
-  for (const record of records) {
-    const existing = await prisma.attendanceRecord.findFirst({
-      where: { studentId: record.studentId, date: attendanceDate, organizationId: orgId },
-    });
-
-    if (existing) {
-      await prisma.attendanceRecord.update({
-        where: { id: existing.id },
-        data: { status: record.status, subject, classId: targetClass.id },
-      });
-    } else {
-      await prisma.attendanceRecord.create({
-        data: {
-          studentId: record.studentId,
-          classId: targetClass.id,
-          subject,
-          date: attendanceDate,
-          status: record.status,
-          organizationId: orgId,
-          recordedById: userId,
-        },
-      });
-    }
-  }
-
-  res.json({ success: true, message: 'Attendance recorded successfully' });
-}));
+router.get('/attendance/classes', asyncHandler(listClasses));
+router.get('/attendance', asyncHandler(getClassRegister));
+router.post('/attendance', asyncHandler(saveClassRegister));
 
 // POST /announcements - Create a new announcement for classes
 router.post('/announcements', asyncHandler(async (req, res) => {

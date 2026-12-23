@@ -196,11 +196,30 @@ export async function assertUserCanAuthenticate(user: { status: string; organiza
   }
 }
 
+/** How long a just-replaced refresh token is still accepted. */
+const ROTATION_GRACE_MS = 30_000;
+
 /**
- * Rotates a refresh token. The old token is revoked with a compare-and-set
- * (`isRevoked: false` in the WHERE clause), so two concurrent requests with the
- * same token cannot both succeed. Presenting an already-revoked token is
- * treated as theft: the whole session chain is revoked.
+ * Two tabs refreshing together, or a reply lost on a bad connection, present a token that was
+ * replaced moments ago. The time of replacement is when the session's next token was created.
+ */
+async function wasJustRotated(record: {
+  sessionId: string | null;
+  createdAt: Date;
+  session: { isActive: boolean } | null;
+}): Promise<boolean> {
+  if (!record.sessionId || !record.session?.isActive) return false;
+  const successor = await prisma.refreshToken.findFirst({
+    where: { sessionId: record.sessionId, createdAt: { gt: record.createdAt } },
+    orderBy: { createdAt: 'asc' },
+    select: { createdAt: true },
+  });
+  return successor !== null && Date.now() - successor.createdAt.getTime() < ROTATION_GRACE_MS;
+}
+
+/**
+ * Rotates a refresh token. Presenting a token that was replaced more than a moment ago, or whose
+ * session has ended, is treated as theft: the whole session chain is revoked.
  */
 export async function rotateRefreshToken(rawToken: string): Promise<{ accessToken: string; newRefreshToken: string }> {
   const tokenHash = hashOpaqueToken(rawToken);
@@ -213,7 +232,7 @@ export async function rotateRefreshToken(rawToken: string): Promise<{ accessToke
     throw new AuthError(401, 'Invalid refresh token');
   }
 
-  if (record.isRevoked) {
+  if (record.isRevoked && !(await wasJustRotated(record))) {
     if (record.sessionId) {
       await prisma.refreshToken.updateMany({ where: { sessionId: record.sessionId }, data: { isRevoked: true } });
       await prisma.session.updateMany({ where: { id: record.sessionId }, data: { isActive: false } });
@@ -230,15 +249,13 @@ export async function rotateRefreshToken(rawToken: string): Promise<{ accessToke
 
   await assertUserCanAuthenticate(record.user);
 
-  const claimed = await prisma.refreshToken.updateMany({
+  // Successor first: a second tab that finds the old token revoked must also find what replaced it,
+  // or wasJustRotated() would take it for theft and end the session.
+  const newRefreshToken = await createRefreshToken(record.userId, record.sessionId);
+  await prisma.refreshToken.updateMany({
     where: { id: record.id, isRevoked: false },
     data: { isRevoked: true },
   });
-  if (claimed.count !== 1) {
-    throw new AuthError(401, 'Refresh token already used', 'REFRESH_TOKEN_REUSED');
-  }
-
-  const newRefreshToken = await createRefreshToken(record.userId, record.sessionId);
   return { accessToken: issueAccessTokenForUser(record.user), newRefreshToken };
 }
 

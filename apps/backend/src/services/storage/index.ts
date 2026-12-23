@@ -7,7 +7,7 @@ import { getR2Storage } from './r2-storage';
 
 let adapter: StorageAdapter | null = null;
 
-export function getStorageAdapter(subDir = ''): StorageAdapter {
+export function getStorageAdapter(): StorageAdapter {
   if (adapter) return adapter;
 
   switch (env.STORAGE_TYPE) {
@@ -26,7 +26,7 @@ export function getStorageAdapter(subDir = ''): StorageAdapter {
       if (process.env.R2_ACCOUNT_ID || env.R2_ACCOUNT_ID) {
         adapter = getR2Storage();
       } else {
-        adapter = new LocalStorageAdapter(subDir);
+        adapter = new LocalStorageAdapter();
       }
       break;
   }
@@ -35,7 +35,7 @@ export function getStorageAdapter(subDir = ''): StorageAdapter {
 }
 
 export function getPdfStorage(): StorageAdapter {
-  return getStorageAdapter('pdfs');
+  return getStorageAdapter();
 }
 
 export { StorageAdapter } from './storage-adapter';

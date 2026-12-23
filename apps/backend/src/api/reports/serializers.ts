@@ -4,7 +4,6 @@ import type {
   StudentReportDto,
   ClassReportDto,
   OrganizationReportDto,
-  DownloadReportDto,
 } from './dto';
 
 export function serializeReportJob(job: any): ReportJobDto {
@@ -24,7 +23,7 @@ export function serializeAssignmentReport(data: any): AssignmentReportDto {
     title: data.title ?? '',
     totalStudents: data.totalStudents ?? 0,
     submittedCount: data.submittedCount ?? 0,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     gradeDistribution: data.gradeDistribution ?? {},
     questionAnalysis: data.questionAnalysis ?? [],
   };
@@ -35,7 +34,7 @@ export function serializeStudentReport(data: any): StudentReportDto {
     studentId: data.studentId,
     name: data.name ?? '',
     totalAssignments: data.totalAssignments ?? 0,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     growthTrend: data.growthTrend ?? 'STABLE',
     topicMastery: data.topicMastery ?? [],
     recommendations: data.recommendations ?? [],
@@ -47,7 +46,7 @@ export function serializeClassReport(data: any): ClassReportDto {
     classId: data.classId,
     className: data.className ?? '',
     totalStudents: data.totalStudents ?? 0,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     gradeDistribution: data.gradeDistribution ?? {},
     topPerformers: data.topPerformers ?? [],
     atRiskStudents: data.atRiskStudents ?? [],
@@ -62,17 +61,8 @@ export function serializeOrganizationReport(data: any): OrganizationReportDto {
     totalTeachers: data.totalTeachers ?? 0,
     totalStudents: data.totalStudents ?? 0,
     totalAssignments: data.totalAssignments ?? 0,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     aiUsageTokens: data.aiUsageTokens ?? 0,
     aiUsageCost: data.aiUsageCost ?? 0,
-  };
-}
-
-export function serializeDownloadReport(data: any): DownloadReportDto {
-  return {
-    reportId: data.reportId ?? data.id,
-    url: data.url,
-    format: data.format ?? 'pdf',
-    generatedAt: data.generatedAt ?? data.createdAt,
   };
 }

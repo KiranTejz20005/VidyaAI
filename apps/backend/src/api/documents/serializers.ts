@@ -18,7 +18,8 @@ export function serializeDocument(doc: PrismaDocument): DocumentResponseDto {
   return {
     id: doc.id,
     filename: doc.filename,
-    fileUrl: doc.fileUrl,
+    // Where the file is kept is internal; nobody can open it by this value.
+    fileUrl: '',
     fileType: doc.fileType,
     fileSize: doc.fileSize,
     status: doc.status,

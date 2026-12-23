@@ -105,6 +105,13 @@ export class DailyLimitService {
     };
   }
 
+  /** Gives back one use, for a request that failed through no fault of the user. */
+  async refund(userId: string, role: string, type: 'quiz' | 'paper' | 'assignment'): Promise<void> {
+    if (!Number.isFinite(this.getLimit(role, type))) return;
+    const key = this.getRedisKey(userId, type);
+    if ((await this.getUsageCount(key)) > 0) await this.redis.decr(key);
+  }
+
   /**
    * Check if user has exceeded daily limit (read-only, no increment).
    */

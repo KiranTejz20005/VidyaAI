@@ -1,5 +1,5 @@
 import prisma from '../config/prisma';
-import { NotFoundError } from '../api/common/errors';
+import { ForbiddenError, NotFoundError, ValidationError } from '../api/common/errors';
 
 type PostLike = { authorId: string; visibility: string; organizationId: string | null };
 
@@ -163,7 +163,7 @@ export class CommunityService {
   ) {
     const validOrgId = await CommunityService.getValidOrgId(organizationId);
     if (!validOrgId) {
-      throw new Error('Organization is required to create a community group.');
+      throw new ValidationError('Organization is required to create a community group.');
     }
     return prisma.communityGroup.create({
       data: {
@@ -193,7 +193,7 @@ export class CommunityService {
       throw new NotFoundError('Group not found');
     }
     if (group.type === 'INVITE_ONLY' || group.type === 'PRIVATE') {
-      throw new Error('This group requires an invitation to join.');
+      throw new ForbiddenError('This group requires an invitation to join.');
     }
 
     return prisma.groupMember.upsert({
@@ -261,10 +261,10 @@ export class CommunityService {
    */
   static async inviteToGroup(groupId: string, ownerId: string, inviteeIdentifier: string) {
     const group = await prisma.communityGroup.findUnique({ where: { id: groupId } });
-    if (!group) throw new Error('Group not found');
-    if (group.ownerId !== ownerId) throw new Error('Only the group owner can invite members');
+    if (!group) throw new NotFoundError('Group not found');
+    if (group.ownerId !== ownerId) throw new ForbiddenError('Only the group owner can invite members');
     // Fail closed: never invite into org-less groups (would resolve users globally).
-    if (!group.organizationId) throw new Error('Group not found');
+    if (!group.organizationId) throw new NotFoundError('Group not found');
 
     // Find the user to invite (by email or ID) — only within the group's own organization
     const userToInvite = await prisma.user.findFirst({
@@ -277,7 +277,7 @@ export class CommunityService {
       }
     });
 
-    if (!userToInvite) throw new Error('User not found');
+    if (!userToInvite) throw new NotFoundError('User not found');
 
     return prisma.groupMember.upsert({
       where: {
@@ -346,14 +346,14 @@ export class CommunityService {
 
   static async kickMember(groupId: string, requesterId: string, memberId: string) {
     const group = await prisma.communityGroup.findUnique({ where: { id: groupId } });
-    if (!group) throw new Error('Group not found');
-    if (group.ownerId !== requesterId) throw new Error('Only the group owner can remove members');
-    if (memberId === requesterId) throw new Error('Owner cannot remove themselves');
+    if (!group) throw new NotFoundError('Group not found');
+    if (group.ownerId !== requesterId) throw new ForbiddenError('Only the group owner can remove members');
+    if (memberId === requesterId) throw new ValidationError('Owner cannot remove themselves');
 
     const membership = await prisma.groupMember.findUnique({
       where: { groupId_userId: { groupId, userId: memberId } }
     });
-    if (!membership) throw new Error('Member not found in group');
+    if (!membership) throw new NotFoundError('Member not found in group');
 
     await prisma.groupMember.delete({
       where: { groupId_userId: { groupId, userId: memberId } }
@@ -510,7 +510,7 @@ export class CommunityService {
 
   static async getGroupMessages(groupId: string, userId: string, limit = 50, cursor?: string) {
     const hasAccess = await this.checkGroupAccess(groupId, userId);
-    if (!hasAccess) throw new Error('Unauthorized');
+    if (!hasAccess) throw new NotFoundError('Group not found');
 
     const messages = await prisma.message.findMany({
       where: { conversationId: groupId },
@@ -527,7 +527,7 @@ export class CommunityService {
 
   static async sendGroupMessage(groupId: string, userId: string, content: string, attachments: any[] = []) {
     const hasAccess = await this.checkGroupAccess(groupId, userId);
-    if (!hasAccess) throw new Error('Unauthorized');
+    if (!hasAccess) throw new NotFoundError('Group not found');
 
     const message = await prisma.message.create({
       data: {

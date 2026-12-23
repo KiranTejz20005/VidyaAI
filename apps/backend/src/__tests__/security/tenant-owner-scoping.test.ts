@@ -10,12 +10,13 @@ const prismaMock = vi.hoisted(() => ({
   group: { findFirst: vi.fn(), update: vi.fn(), create: vi.fn(), count: vi.fn() },
   class: { findFirst: vi.fn() },
   classStudent: { count: vi.fn() },
-  groupStudent: { deleteMany: vi.fn(), delete: vi.fn(), create: vi.fn(), createMany: vi.fn() },
+  groupStudent: { findFirst: vi.fn(), deleteMany: vi.fn(), delete: vi.fn(), create: vi.fn(), createMany: vi.fn() },
   communityGroup: { create: vi.fn() },
   groupMember: { create: vi.fn(), createMany: vi.fn() },
   user: { count: vi.fn(), findMany: vi.fn() },
   leaveApplication: { findFirst: vi.fn(), update: vi.fn() },
-  attendanceRecord: { findMany: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
+  attendanceRecord: { findMany: vi.fn(), findFirst: vi.fn(), upsert: vi.fn(), deleteMany: vi.fn() },
+  $transaction: vi.fn(),
   assessment: { findMany: vi.fn() },
 }));
 
@@ -185,11 +186,12 @@ describe('library files', () => {
 describe('academic groups', () => {
   it('removing a student id that belongs to another group is a 404', async () => {
     prismaMock.group.findFirst.mockResolvedValue({ id: 'g1' });
-    prismaMock.groupStudent.deleteMany.mockResolvedValue({ count: 0 });
+    prismaMock.groupStudent.findFirst.mockResolvedValue(null);
     const res = makeRes();
     await Group.deleteStudent(reqFor('TEACHER', { params: { id: 'g1', studentId: 'foreign-student' } }), res);
     expect(res.statusCode).toBe(404);
-    expect(prismaMock.groupStudent.deleteMany).toHaveBeenCalledWith({ where: { id: 'foreign-student', groupId: 'g1' } });
+    expect(prismaMock.groupStudent.findFirst.mock.calls[0][0].where).toEqual({ id: 'foreign-student', groupId: 'g1' });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
     expect(prismaMock.groupStudent.delete).not.toHaveBeenCalled();
   });
 
@@ -256,38 +258,39 @@ describe('attendance and leave', () => {
   });
 
   it('marking attendance for a student outside the organization is rejected before any write', async () => {
-    prismaMock.user.count.mockResolvedValue(0);
+    const today = new Date().toISOString().slice(0, 10);
     const res = makeRes();
-    // markAttendance resolves a class first; provide the minimum prisma surface it needs.
-    (prismaMock as any).class.findFirst.mockResolvedValue({ id: 'c1' });
+    prismaMock.class.findFirst.mockResolvedValue({ students: [{ name: 'Own', email: 'own@a.in', rollNo: '1' }] });
+    prismaMock.user.findMany.mockResolvedValue([{ id: 'own-student', email: 'own@a.in', firstName: 'Own', lastName: 'Pupil' }]);
     await Attendance.markAttendance(
       reqFor('TEACHER', {
-        body: { classId: 'c1', date: '2026-01-05', attendance: [{ studentId: 'foreign-student', status: 'PRESENT' }] },
+        body: { classId: 'c1', date: today, attendance: [{ studentId: 'foreign-student', status: 'PRESENT' }] },
       }),
       res,
     );
     expect(res.statusCode).toBe(404);
-    expect(prismaMock.user.count).toHaveBeenCalledWith({ where: { id: { in: ['foreign-student'] }, organizationId: ORG_A } });
+    expect(prismaMock.class.findFirst.mock.calls[0][0].where).toEqual({ id: 'c1', organizationId: ORG_A });
+    expect(prismaMock.user.findMany.mock.calls[0][0].where).toMatchObject({ organizationId: ORG_A, role: 'STUDENT' });
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 
   it('the teacher attendance route never updates or creates records for foreign students', async () => {
     const layer = (teacherRouter as any).stack.find((l: any) => l.route?.path === '/attendance' && l.route.methods.post);
     const handler = layer.route.stack[layer.route.stack.length - 1].handle;
-    prismaMock.class.findFirst.mockResolvedValue({ id: 'c1' });
-    prismaMock.user.count.mockResolvedValue(0);
+    prismaMock.class.findFirst.mockResolvedValue({ students: [{ name: 'Own', email: 'own@a.in', rollNo: '1' }] });
+    prismaMock.user.findMany.mockResolvedValue([]);
     const today = new Date();
     const date = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
     const res = makeRes();
     await handler(
-      reqFor('TEACHER', { body: { date, subject: 'Maths', records: [{ studentId: 'foreign-student', status: 'PRESENT' }] } }),
+      reqFor('TEACHER', { body: { classId: 'c1', date, subject: 'Maths', records: [{ studentId: 'foreign-student', status: 'PRESENT' }] } }),
       res,
       vi.fn(),
     );
     // asyncHandler does not return the handler promise; wait for the response.
     await vi.waitFor(() => expect(res.statusCode).toBe(404));
-    expect(prismaMock.attendanceRecord.findFirst).not.toHaveBeenCalled();
-    expect(prismaMock.attendanceRecord.update).not.toHaveBeenCalled();
-    expect(prismaMock.attendanceRecord.create).not.toHaveBeenCalled();
+    expect(prismaMock.attendanceRecord.upsert).not.toHaveBeenCalled();
+    expect(prismaMock.$transaction).not.toHaveBeenCalled();
   });
 });
 

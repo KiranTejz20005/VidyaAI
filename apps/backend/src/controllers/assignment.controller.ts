@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import { z } from 'zod';
 import { createAssignmentSchema } from '../validators/assignment.validator';
 import {
   createAssignment,
@@ -17,7 +18,9 @@ import { getPaper } from '../services/paper.service';
 import { redactPaperForStudent } from './paper.controller';
 import { buildCanonicalGenerationState } from '../services/canonical-metadata.service';
 import { v4 as uuidv4 } from 'uuid';
-import { workflowEngine } from '../workflows/workflow-engine';
+import { transitionAssignment } from '../services/assignment-workflow.service';
+import { IN_PROGRESS_JOB_STATUSES, LOCKED_ASSIGNMENT_STATUSES } from '../services/generation-lifecycle.service';
+import { ConflictError } from '../api/common/errors';
 
 import fs from 'fs';
 import { getStorageAdapter } from '../services/storage';
@@ -171,23 +174,12 @@ export async function generateAssignmentHandler(req: Request, res: Response): Pr
     assertFacultyOwnsAssignment(req, assignment);
     logger.debug(`[generateHandler] Assignment found: status=${assignment.status} title="${assignment.title}"`);
 
-    if (!force && ['GENERATING'].includes(assignment.status)) {
-      logger.warn(`[generateHandler] Generation already in progress (status=${assignment.status}) — returning 409`);
-      sendError(res, 'Generation already in progress', 409);
+    if (LOCKED_ASSIGNMENT_STATUSES.includes(assignment.status)) {
+      sendError(res, 'This paper has been submitted for approval or published and can no longer be regenerated', 409);
       return;
     }
     if (assignment.status === 'PARTIALLY_GENERATED') {
       logger.debug(`[generateHandler] Assignment has partial generation — allowing regeneration`);
-    }
-
-    const activeId = (assignment as any).activeGenerationJobId ? String((assignment as any).activeGenerationJobId) : '';
-    if (activeId) {
-      const activeJob = await prisma.generationJob.findUnique({ where: { id: activeId } });
-      if (!force && activeJob && ['queued', 'extracting_content', 'topic_preprocessing', 'generation_planning', 'batch_generating', 'validating', 'answer_key_generating', 'pdf_composing', 'persisting', 'pdf-generating'].includes(activeJob.status)) {
-        logger.warn(`[generateHandler] Active GenerationJob in progress (${activeJob.id}, status=${activeJob.status}) — returning 409`);
-        sendError(res, 'Generation already in progress', 409);
-        return;
-      }
     }
 
     logger.debug(`[generateHandler] Enqueuing generation...`);
@@ -199,13 +191,14 @@ export async function generateAssignmentHandler(req: Request, res: Response): Pr
     const requestId = (req.headers['x-request-id'] as string) || uuidv4();
 
     try {
-      const result = await enqueueGeneration(id, userId, organizationId);
+      // claimGeneration() decides under a row lock whether another job is live.
+      const result = await enqueueGeneration(id, userId, organizationId, { force });
       jobId = result.jobId;
       position = result.position;
       jobRecordId = result.jobRecordId;
       generationSeq = result.generationSeq;
     } catch (err: any) {
-      if (err.message.includes('already in progress')) {
+      if (err instanceof ConflictError) {
         res.status(409).json({ success: false, error: err.message });
         return;
       }
@@ -256,7 +249,7 @@ const ASSIGNMENT_STATUSES = [
 
 export async function listAssignmentsHandler(req: Request, res: Response): Promise<void> {
   const page = Math.max(1, Number(req.query.page) || 1);
-  const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 10));
+  const limit = Math.min(100, Math.max(1, Number(req.query.limit) || 10));
   const rawStatus = (req.query.status as string) || '';
   const status = (typeof rawStatus === 'string' && ASSIGNMENT_STATUSES.includes(rawStatus as (typeof ASSIGNMENT_STATUSES)[number]))
       ? (rawStatus as any)
@@ -264,8 +257,14 @@ export async function listAssignmentsHandler(req: Request, res: Response): Promi
 
   const listFilter = assignmentListFilter(req);
   // Students never see unpublished (draft / in-review) assignments, matching getAssignmentHandler.
-  const statusIn = isStudentRole(req.user?.role) ? [...PUBLISHED_STATUSES] : undefined;
-  const result = await listAssignments(page, limit, status, listFilter.organizationId, listFilter.createdById, statusIn);
+  const visibleTo = isStudentRole(req.user?.role)
+    ? studentVisibleAssignmentWhere({
+        id: getRequestUserId(req),
+        email: await getStudentEmail(req, getRequestUserId(req)),
+        organizationId: requireRequestOrgId(req),
+      })
+    : undefined;
+  const result = await listAssignments(page, limit, status, listFilter.organizationId, listFilter.createdById, visibleTo);
 
   res.status(200).json({
     success: true,
@@ -326,7 +325,7 @@ export async function deleteAssignmentHandler(req: Request, res: Response): Prom
     const activeId = (assignment as any).activeGenerationJobId ? String((assignment as any).activeGenerationJobId) : '';
     const activeJob = activeId ? await prisma.generationJob.findUnique({ where: { id: activeId } }) : null;
 
-    if (activeJob && ['queued', 'extracting_content', 'topic_preprocessing', 'generation_planning', 'batch_generating', 'validating', 'answer_key_generating', 'pdf_composing', 'persisting', 'pdf-generating'].includes(activeJob.status)) {
+    if (activeJob && IN_PROGRESS_JOB_STATUSES.includes(activeJob.status)) {
       sendError(res, 'Cannot delete assignment while generation is in progress', 409);
       return;
     }
@@ -357,8 +356,9 @@ import {
   assertFacultyOwnsAssignment,
   assertCanViewAssignment,
   assignmentListFilter,
+  getStudentEmail,
   handleAccessError,
-  PUBLISHED_STATUSES,
+  studentVisibleAssignmentWhere,
 } from '../security/assignment-access';
 
 export async function submitAssignmentForApproval(req: Request, res: Response): Promise<void> {
@@ -366,14 +366,7 @@ export async function submitAssignmentForApproval(req: Request, res: Response): 
     const assignment = await loadAssignmentForRequest(req, req.params.id);
     assertFacultyOwnsAssignment(req, assignment);
   
-  if (!workflowEngine.canTransition(assignment.status as any, 'PENDING_APPROVAL')) {
-    return sendError(res, `Cannot transition from ${assignment.status} to PENDING_APPROVAL`, 409);
-  }
-
-  await prisma.assignment.update({
-    where: { id: req.params.id },
-    data: { status: 'PENDING_APPROVAL' }
-  });
+  await transitionAssignment(assignment, 'PENDING_APPROVAL', { reviewComments: null });
 
   const orgAdmins = await prisma.user.findMany({
     where: { 
@@ -397,7 +390,7 @@ export async function submitAssignmentForApproval(req: Request, res: Response): 
     });
   }
 
-  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_SUBMITTED', entity: 'Assignment', entityId: assignment.id, userId: req.user?.id, ipAddress: req.ip });
+  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_SUBMITTED', entity: 'Assignment', entityId: assignment.id, organizationId: assignment.organizationId, userId: req.user?.id, ipAddress: req.ip });
   sendSuccess(res, null, 200, 'Assignment submitted for approval');
   } catch (err) {
     if (handleAccessError(res, err)) return;
@@ -409,16 +402,9 @@ export async function approveAssignment(req: Request, res: Response): Promise<vo
   try {
     const assignment = await loadAssignmentForRequest(req, req.params.id);
   
-  if (!workflowEngine.canTransition(assignment.status as any, 'APPROVED')) {
-    return sendError(res, `Cannot transition from ${assignment.status} to APPROVED`, 409);
-  }
+  await transitionAssignment(assignment, 'APPROVED', { approvedBy: req.user?.id, approvedAt: new Date() });
 
-  await prisma.assignment.update({
-    where: { id: req.params.id },
-    data: { status: 'APPROVED', approvedBy: req.user?.id, approvedAt: new Date() }
-  });
-
-  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_APPROVED', entity: 'Assignment', entityId: assignment.id, userId: req.user?.id, ipAddress: req.ip });
+  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_APPROVED', entity: 'Assignment', entityId: assignment.id, organizationId: assignment.organizationId, userId: req.user?.id, ipAddress: req.ip });
   sendSuccess(res, null, 200, 'Assignment approved');
   } catch (err) {
     if (handleAccessError(res, err)) return;
@@ -431,16 +417,13 @@ export async function rejectAssignment(req: Request, res: Response): Promise<voi
     const { comments } = req.body;
     const assignment = await loadAssignmentForRequest(req, req.params.id);
   
-  if (!workflowEngine.canTransition(assignment.status as any, 'REJECTED')) {
-    return sendError(res, `Cannot transition from ${assignment.status} to REJECTED`, 409);
-  }
-
-  await prisma.assignment.update({
-    where: { id: req.params.id },
-    data: { status: 'REJECTED', rejectedBy: req.user?.id, rejectedAt: new Date(), reviewComments: comments }
+  await transitionAssignment(assignment, 'REJECTED', {
+    rejectedBy: req.user?.id,
+    rejectedAt: new Date(),
+    reviewComments: comments,
   });
 
-  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_REJECTED', entity: 'Assignment', entityId: assignment.id, userId: req.user?.id, ipAddress: req.ip, metadata: { comments } });
+  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_REJECTED', entity: 'Assignment', entityId: assignment.id, organizationId: assignment.organizationId, userId: req.user?.id, ipAddress: req.ip, metadata: { comments } });
   sendSuccess(res, null, 200, 'Assignment rejected');
   } catch (err) {
     if (handleAccessError(res, err)) return;
@@ -452,16 +435,9 @@ export async function publishAssignment(req: Request, res: Response): Promise<vo
   try {
     const assignment = await loadAssignmentForRequest(req, req.params.id);
   
-  if (!workflowEngine.canTransition(assignment.status as any, 'PUBLISHED')) {
-    return sendError(res, `Cannot transition from ${assignment.status} to PUBLISHED`, 409);
-  }
+  await transitionAssignment(assignment, 'PUBLISHED', { publishedAt: new Date() });
 
-  await prisma.assignment.update({
-    where: { id: req.params.id },
-    data: { status: 'PUBLISHED', publishedAt: new Date() }
-  });
-
-  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_PUBLISHED', entity: 'Assignment', entityId: assignment.id, userId: req.user?.id, ipAddress: req.ip });
+  await AuditService.logAuditEvent({ action: 'ASSIGNMENT_PUBLISHED', entity: 'Assignment', entityId: assignment.id, organizationId: assignment.organizationId, userId: req.user?.id, ipAddress: req.ip });
   sendSuccess(res, null, 200, 'Assignment published successfully');
   } catch (err) {
     if (handleAccessError(res, err)) return;
@@ -498,6 +474,13 @@ export async function getAssignmentHistoryHandler(req: Request, res: Response): 
   }
 }
 
+const updateAssignmentSchema = z.object({
+  title: z.string().trim().min(1, 'Title is required').max(300).optional(),
+  description: z.string().max(10_000).nullish(),
+  subject: z.string().trim().min(1, 'Subject is required').max(200).optional(),
+  dueDate: z.coerce.date({ errorMap: () => ({ message: 'Due date is not a valid date' }) }).optional(),
+});
+
 export async function updateAssignmentHandler(req: Request, res: Response): Promise<void> {
   try {
     const assignment = await loadAssignmentForRequest(req, req.params.id);
@@ -509,15 +492,20 @@ export async function updateAssignmentHandler(req: Request, res: Response): Prom
       return;
     }
 
-    const { title, description, subject, dueDate } = req.body;
-    
+    const parsed = updateAssignmentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      sendError(res, parsed.error.issues[0]?.message ?? 'Invalid assignment details', 400);
+      return;
+    }
+    const { title, description, subject, dueDate } = parsed.data;
+
     const updated = await prisma.assignment.update({
       where: { id: req.params.id },
       data: {
         title: title ?? undefined,
         description: description ?? undefined,
         subject: subject ?? undefined,
-        dueDate: dueDate ? new Date(dueDate) : undefined
+        dueDate,
       }
     });
 

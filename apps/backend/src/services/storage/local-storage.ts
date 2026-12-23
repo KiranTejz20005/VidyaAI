@@ -30,6 +30,15 @@ export class LocalStorageAdapter implements StorageAdapter {
     return resolved;
   }
 
+  /** The file's location, then `pdfs/`, where some earlier runs stored the same keys. */
+  private candidates(key: string): string[] {
+    try {
+      return [this.fullPath(key), this.fullPath(`pdfs/${key}`)];
+    } catch {
+      return [];
+    }
+  }
+
   async save(key: string, data: Buffer | Uint8Array, _contentType: string): Promise<string> {
     const fp = this.fullPath(key);
     await fs.mkdir(path.dirname(fp), { recursive: true });
@@ -38,34 +47,32 @@ export class LocalStorageAdapter implements StorageAdapter {
   }
 
   async get(key: string): Promise<Buffer | null> {
-    try {
-      return await fs.readFile(this.fullPath(key));
-    } catch {
-      return null;
+    for (const candidate of this.candidates(key)) {
+      try {
+        return await fs.readFile(candidate);
+      } catch {
+        // Try the next location.
+      }
     }
+    return null;
   }
 
   async delete(key: string): Promise<void> {
-    let fp: string;
-    try {
-      fp = this.fullPath(key);
-    } catch {
-      return;
-    }
-    try {
-      await fs.unlink(fp);
-    } catch {
-      // Already removed.
+    for (const candidate of this.candidates(key)) {
+      await fs.unlink(candidate).catch(() => undefined);
     }
   }
 
   async exists(key: string): Promise<boolean> {
-    try {
-      await fs.access(this.fullPath(key));
-      return true;
-    } catch {
-      return false;
+    for (const candidate of this.candidates(key)) {
+      try {
+        await fs.access(candidate);
+        return true;
+      } catch {
+        // Try the next location.
+      }
     }
+    return false;
   }
 
   getPublicUrl(key: string): string {

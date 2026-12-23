@@ -13,12 +13,24 @@ export interface AuditLogPayload {
 }
 
 export class AuditService {
+  /**
+   * Organization administrators only see entries of their own organization, so an entry without one
+   * is invisible to them. When a caller does not say, the acting user's organization is used.
+   */
+  private static async organizationOf(userId?: string, organizationId?: string | null): Promise<string | null> {
+    if (organizationId !== undefined || !userId) return organizationId ?? null;
+    const user = await prisma.user
+      .findUnique({ where: { id: userId }, select: { organizationId: true } })
+      .catch(() => null);
+    return user?.organizationId ?? null;
+  }
+
   static async logAuditEvent(payload: AuditLogPayload): Promise<void> {
     try {
       await prisma.auditLog.create({
         data: {
           userId: payload.userId || null,
-          organizationId: payload.organizationId || null,
+          organizationId: await this.organizationOf(payload.userId, payload.organizationId),
           action: payload.action,
           entity: payload.entity || null,
           entityId: payload.entityId || null,
@@ -53,6 +65,7 @@ export class AuditService {
 
   static async logAction(data: {
     userId?: string;
+    organizationId?: string;
     action: string;
     ipAddress?: string;
     userAgent?: string;
@@ -62,6 +75,7 @@ export class AuditService {
       return await prisma.auditLog.create({
         data: {
           userId: data.userId || null,
+          organizationId: await this.organizationOf(data.userId, data.organizationId),
           action: data.action,
           ipAddress: data.ipAddress || '127.0.0.1',
           userAgent: data.userAgent || 'unknown',

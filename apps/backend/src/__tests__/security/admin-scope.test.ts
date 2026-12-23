@@ -323,6 +323,33 @@ describe('admin user management: privilege escalation', () => {
     expect(m.prisma.user.update).not.toHaveBeenCalled();
   });
 
+  it('a SUPER_ADMIN without a selected organization can manage somebody who belongs to none', async () => {
+    m.prisma.user.findUnique.mockResolvedValue({ id: 'u', role: 'TEACHER', status: 'ACTIVE', organizationId: null });
+    m.prisma.user.update.mockResolvedValue({ id: 'u' });
+    for (const [fn, body] of [
+      [AdminController.resetPassword, {}],
+      [AdminController.suspendUser, { suspend: true }],
+    ] as const) {
+      const res = makeRes();
+      await fn(makeReq(superNoOrg, { params: { id: 'u' }, body }), res);
+      expect(res.statusCode).toBe(200);
+    }
+    expect(m.prisma.user.update).toHaveBeenCalledTimes(2);
+    expect(m.revokeAllUserSessions).toHaveBeenCalledTimes(2);
+  });
+
+  it('an ADMIN without an organization, or with another one, still cannot', async () => {
+    m.prisma.user.findUnique.mockResolvedValue({ id: 'u', role: 'TEACHER', status: 'ACTIVE', organizationId: null });
+    for (const caller of [adminNoOrg, adminA]) {
+      for (const fn of [AdminController.resetPassword, AdminController.suspendUser, AdminController.updateUser]) {
+        const res = makeRes();
+        await fn(makeReq(caller, { params: { id: 'u' }, body: {} }), res);
+        expect(res.statusCode).toBeGreaterThanOrEqual(400);
+      }
+    }
+    expect(m.prisma.user.update).not.toHaveBeenCalled();
+  });
+
   it('an ADMIN cannot assign SUPER_ADMIN (any casing/alias) on create or update', async () => {
     const res = makeRes();
     await AdminController.createUser(makeReq(adminA, { body: { role: 'SUPER_ADMIN', email: 'e@a.edu' } }), res);

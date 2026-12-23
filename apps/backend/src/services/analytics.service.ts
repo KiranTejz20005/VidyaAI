@@ -1,18 +1,13 @@
 import prisma from '../config/prisma';
-import { env } from '../config/env';
-import OpenAI from 'openai';
-import { getOrSet, CacheTTL } from '../api/common/cache';
+import { aiList, aiText, writeTeachingContent } from './ai/teaching-content';
+import { getOrSet, invalidateCache, CacheTTL } from '../api/common/cache';
+import { averagePercentage } from '../utils/score';
 
-let nvidiaClient: OpenAI | null = null;
-function getNvidia(): OpenAI {
-  if (!nvidiaClient) {
-    nvidiaClient = new OpenAI({
-      apiKey: env.NVIDIA_API_KEY || 'dummy-key',
-      baseURL: 'https://integrate.api.nvidia.com/v1',
-    });
-  }
-  return nvidiaClient;
-}
+/** Students only ever see figures built from published results; staff see everything graded so far. */
+export type PerformanceView = 'staff' | 'student';
+
+const performanceKey = (studentId: string, organizationId: string | undefined, view: PerformanceView) =>
+  `analytics:student:${organizationId ?? 'platform'}:${view}:${studentId}`;
 
 /** Upper bound on rows loaded for in-memory aggregation. */
 const MAX_AGGREGATION_ROWS = 5000;
@@ -23,16 +18,28 @@ export class AnalyticsService {
    * and is part of the cache key, so cached results never cross tenants.
    * Callers must authorize access to `studentId` before calling.
    */
-  static async getStudentPerformance(studentId: string, organizationId?: string) {
-    return getOrSet(`analytics:student:${organizationId ?? 'platform'}:${studentId}`, async () => {
-      return AnalyticsService.computeStudentPerformance(studentId, organizationId);
+  static async getStudentPerformance(studentId: string, organizationId?: string, view: PerformanceView = 'staff') {
+    return getOrSet(performanceKey(studentId, organizationId, view), async () => {
+      return AnalyticsService.computeStudentPerformance(studentId, organizationId, view);
     }, CacheTTL.SHORT);
   }
 
-  private static async computeStudentPerformance(studentId: string, organizationId?: string) {
+  /** Call after any change to a student's marks or to whether they are published. */
+  static async invalidateStudentPerformance(studentId: string, organizationId: string): Promise<void> {
+    const keys = [organizationId, undefined].flatMap((org) =>
+      (['staff', 'student'] as const).map((view) => performanceKey(studentId, org, view)),
+    );
+    await Promise.all(keys.map((key) => invalidateCache(key).catch(() => undefined)));
+  }
+
+  private static async computeStudentPerformance(studentId: string, organizationId: string | undefined, view: PerformanceView) {
     // Find submissions and evaluations
     const submissions = await prisma.studentSubmission.findMany({
-      where: { studentId, ...(organizationId ? { organizationId } : {}) },
+      where: {
+        studentId,
+        ...(organizationId ? { organizationId } : {}),
+        ...(view === 'student' ? { status: 'RESULT_PUBLISHED' as const } : {}),
+      },
       include: {
         evaluations: true,
       },
@@ -43,7 +50,7 @@ export class AnalyticsService {
     const scores = submissions
       .map(s => {
         const evaluation = s.evaluations[0];
-        if (!evaluation) return null;
+        if (!evaluation || evaluation.totalMarks <= 0) return null;
         return {
           assignmentId: s.assignmentId,
           score: evaluation.score,
@@ -54,9 +61,7 @@ export class AnalyticsService {
       })
       .filter((v): v is NonNullable<typeof v> => v !== null);
 
-    const averageScore = scores.length > 0
-      ? scores.reduce((sum, s) => sum + s.percentage, 0) / scores.length
-      : 0;
+    const averageScore = averagePercentage(scores);
 
     // Compute topic mastery from RubricCriteria grades
     const topicScores: Record<string, { totalEarned: number; totalMax: number }> = {};
@@ -66,12 +71,12 @@ export class AnalyticsService {
       if (evalObj && typeof evalObj.criteriaGrades === 'object' && Array.isArray(evalObj.criteriaGrades)) {
         const grades = evalObj.criteriaGrades as any[];
         grades.forEach(g => {
-          const name = g.name || 'General';
+          const name = g.criterionName || g.name || 'General';
           if (!topicScores[name]) {
             topicScores[name] = { totalEarned: 0, totalMax: 0 };
           }
           // If criteria has maxMarks, otherwise default to 10
-          const max = g.maxMarks || 10;
+          const max = g.maxScore || g.maxMarks || 10;
           topicScores[name].totalEarned += g.score || 0;
           topicScores[name].totalMax += max;
         });
@@ -144,11 +149,9 @@ export class AnalyticsService {
 
     const evaluations = submissions
       .flatMap(s => s.evaluations)
-      .filter((e): e is NonNullable<typeof e> => e !== null);
+      .filter((e) => e.totalMarks > 0);
 
-    const averageScore = evaluations.length > 0
-      ? (evaluations.reduce((sum, e) => sum + (e.score / e.totalMarks) * 100, 0) / evaluations.length)
-      : 0;
+    const averageScore = averagePercentage(evaluations);
 
     // Compute distribution
     const distribution = { A: 0, B: 0, C: 0, D: 0, F: 0 };
@@ -169,7 +172,7 @@ export class AnalyticsService {
 
     submissions.forEach(sub => {
       const ev = sub.evaluations[0];
-      if (ev && studentScores[sub.studentId]) {
+      if (ev && ev.totalMarks > 0 && studentScores[sub.studentId]) {
         studentScores[sub.studentId].totalPct += (ev.score / ev.totalMarks) * 100;
         studentScores[sub.studentId].count++;
       }
@@ -200,13 +203,11 @@ export class AnalyticsService {
 
   static async generateAIRecommendations(targetId: string, type: 'STUDENT' | 'CLASS', organizationId?: string) {
     let promptText = '';
-    let fallbackTopics: string[] = [];
 
     if (type === 'STUDENT') {
       const stats = await AnalyticsService.getStudentPerformance(targetId, organizationId);
-      fallbackTopics = stats.weakAreas;
       promptText = `You are an expert educational tutor. Review the following student analytics performance:
-  - Average score percentage: ${stats.averageScore.toFixed(1)}%
+  - Average score percentage: ${stats.averageScore === null ? 'nothing graded yet' : `${stats.averageScore.toFixed(1)}%`}
   - Performance trend: ${stats.growthTrend}
   - Topic mastery scores: ${JSON.stringify(stats.topicMastery)}
   - Weak areas: ${stats.weakAreas.join(', ') || 'None'}
@@ -219,7 +220,7 @@ export class AnalyticsService {
     } else {
       const stats = await AnalyticsService.getGroupPerformance(targetId, organizationId);
       promptText = `You are an expert curriculum supervisor. Review the following class-wide analytics performance:
-  - Average score: ${stats.averageScore.toFixed(1)}%
+  - Average score: ${stats.averageScore === null ? 'nothing graded yet' : `${stats.averageScore.toFixed(1)}%`}
   - Grade distribution: ${JSON.stringify(stats.distribution)}
   - Top performing students: ${JSON.stringify(stats.topStudents)}
   
@@ -230,39 +231,15 @@ export class AnalyticsService {
   }`;
     }
 
-    let finalContent = 'Please review key concepts and practice weak areas.';
-    let suggested: string[] = [];
+    const advice = await writeTeachingContent({ intent: 'GenerateRecommendations', taskInstructions: promptText }, ['recommendations']);
 
-    try {
-      const response = await getNvidia().chat.completions.create({
-        model: 'meta/llama-3.1-8b-instruct',
-        messages: [
-          { role: 'system', content: 'You are an educational AI analytics agent. Always return valid JSON only.' },
-          { role: 'user', content: promptText },
-        ],
-        temperature: 0.2,
-        max_tokens: 1500,
-      });
-
-      const text = response.choices[0]?.message?.content || '{}';
-      const parsed = JSON.parse(text.replace(/```json|```/gi, '').trim());
-      finalContent = parsed.recommendations || finalContent;
-      suggested = parsed.suggestedTopics || [];
-    } catch {
-      // Fallback recommendation built only from the measured weak areas.
-      finalContent = `### Revision Plan
-  Review topics where scores fall below 65%. Practice active recall and space repetition exercises.`;
-      suggested = fallbackTopics;
-    }
-
-    // Save to DB
     const rec = await prisma.aIRecommendation.create({
       data: {
         studentId: type === 'STUDENT' ? targetId : null,
         groupId: type === 'CLASS' ? targetId : null,
         type,
-        content: finalContent,
-        suggestedTopics: suggested,
+        content: aiText(advice.recommendations),
+        suggestedTopics: aiList(advice.suggestedTopics),
         organizationId: organizationId ?? null,
       },
     });
@@ -337,7 +314,6 @@ export class AnalyticsService {
       }
     });
 
-    // Dynamic department performance mocks
     const departments = await prisma.department.findMany({
       where: organizationId ? { organizationId } : {},
       select: { id: true, name: true },
@@ -432,7 +408,7 @@ export class AnalyticsService {
         departmentId: d.id,
         name: d.name,
         papersCount: stats.papers,
-        averageScore: stats.scoreCount > 0 ? Math.round(stats.totalScore / stats.scoreCount) : 0
+        averageScore: stats.scoreCount > 0 ? Math.round(stats.totalScore / stats.scoreCount) : null
       };
     });
 
@@ -472,13 +448,11 @@ export class AnalyticsService {
       where: organizationId ? { organizationId, status: 'PUBLISHED' } : { status: 'PUBLISHED' },
     });
 
-    let globalTotalScore = 0;
-    let globalScoreCount = 0;
-    Object.values(deptStats).forEach(s => {
-      globalTotalScore += s.totalScore;
-      globalScoreCount += s.scoreCount;
-    });
-    const avgAssessmentScore = globalScoreCount > 0 ? Math.round(globalTotalScore / globalScoreCount) : 0;
+    // Over all graded work, including that of teachers who are in no department.
+    const overallAverage = averagePercentage(
+      allAssignments.flatMap((a) => a.submissions.flatMap((s) => s.evaluations.slice(0, 1))),
+    );
+    const avgAssessmentScore = overallAverage === null ? null : Math.round(overallAverage);
 
     const facultyEngagedCount = Object.keys(authorCounts).length;
     const facultyEngagement = totalTeachers > 0 ? Math.round((facultyEngagedCount / totalTeachers) * 100) : 0;

@@ -1,6 +1,16 @@
 import { AccessToken } from 'livekit-server-sdk';
 import prisma from '../config/prisma';
+import { AppError } from '../api/common/errors';
 import { logger } from '../utils/logger';
+
+function livekitSetting(name: 'LIVEKIT_API_KEY' | 'LIVEKIT_API_SECRET' | 'LIVEKIT_URL'): string {
+  const value = process.env[name]?.trim();
+  if (!value) {
+    logger.error(`[VoiceService] ${name} is not set`);
+    throw new AppError('Voice rooms are not set up on this server.', 503, 'VOICE_NOT_CONFIGURED');
+  }
+  return value;
+}
 
 /** Prisma fragment confining a query to the caller's tenant (empty only for a platform-wide SUPER_ADMIN). */
 export type VoiceOrgScope = { organizationId?: string };
@@ -85,6 +95,12 @@ export class VoiceService {
     return room;
   }
 
+  /** The name other people in the room see. */
+  static async displayName(userId: string): Promise<string> {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { firstName: true, lastName: true } });
+    return [user?.firstName, user?.lastName].filter(Boolean).join(' ') || 'Member';
+  }
+
   static async joinRoom(roomId: string, userId: string, scope: VoiceOrgScope) {
     try {
       // Verify room exists in the caller's tenant and is active
@@ -133,10 +149,9 @@ export class VoiceService {
   }
 
   static generateToken(roomName: string, participantName: string, participantIdentity: string): Promise<string> {
+    const apiKey = livekitSetting('LIVEKIT_API_KEY');
+    const apiSecret = livekitSetting('LIVEKIT_API_SECRET');
     try {
-      const apiKey = process.env.LIVEKIT_API_KEY || 'devkey';
-      const apiSecret = process.env.LIVEKIT_API_SECRET || 'secret';
-
       const at = new AccessToken(apiKey, apiSecret, {
         identity: participantIdentity,
         name: participantName,
@@ -150,6 +165,6 @@ export class VoiceService {
   }
 
   static getLiveKitUrl(): string {
-    return process.env.LIVEKIT_URL || 'wss://vidyaai-2i2x11ot.livekit.cloud';
+    return livekitSetting('LIVEKIT_URL');
   }
 }

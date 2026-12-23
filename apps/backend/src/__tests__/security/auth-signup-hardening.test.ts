@@ -171,12 +171,13 @@ describe('GET /auth/public-organizations', () => {
     expect(h.orgFindMany).not.toHaveBeenCalled();
   });
 
-  it('is rate limited', async () => {
+  it('is rate limited, with room for a whole school behind one address', async () => {
     const app = makeApp();
-    let last = 200;
-    for (let i = 0; i < 35; i++) last = (await request(app).get('/auth/public-organizations')).status;
-    expect(last).toBe(429);
-  });
+    const status = async () => (await request(app).get('/auth/public-organizations')).status;
+    for (let i = 0; i < 599; i++) await status();
+    expect(await status()).toBe(200);
+    expect(await status()).toBe(429);
+  }, 30_000);
 });
 
 describe('Google sign-in', () => {

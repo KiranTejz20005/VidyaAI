@@ -17,7 +17,7 @@ export const getAssignedClasses = async (req: Request, res: Response): Promise<v
   }
   const organizationId = requestOrgId(req);
 
-  const classes = await ClassInsightService.getAssignedClasses(organizationId, userId);
+  const classes = await ClassInsightService.getAssignedClasses(organizationId);
   sendSuccess(res, classes, { message: 'Assigned classes retrieved' });
 };
 

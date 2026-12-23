@@ -42,7 +42,8 @@ export interface TeacherPerformanceResponseDto {
   totalAssignments: number;
   activeClasses: number;
   totalStudents: number;
-  averageClassScore: number;
+  /** Null until something has been graded. */
+  averageClassScore: number | null;
   gradingCompletionRate: number;
   recentActivity: Record<string, unknown>[];
 }

@@ -23,7 +23,7 @@ export function serializeDashboard(stats: any): DashboardStatsDto {
 export function serializeAssignmentAnalytics(data: any): AssignmentAnalyticsDto {
   return {
     totalAssignments: data.totalAssignments ?? 0,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     submissionRate: data.submissionRate ?? 0,
     gradeDistribution: data.gradeDistribution ?? {},
   };
@@ -32,7 +32,7 @@ export function serializeAssignmentAnalytics(data: any): AssignmentAnalyticsDto 
 export function serializeQuizAnalytics(data: any): QuizAnalyticsDto {
   return {
     totalQuizzes: data.totalQuizzes ?? 0,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     completionRate: data.completionRate ?? 0,
     questionDistribution: data.questionDistribution ?? {},
   };
@@ -41,7 +41,7 @@ export function serializeQuizAnalytics(data: any): QuizAnalyticsDto {
 export function serializeStudentPerformance(data: any): StudentPerformanceDto {
   return {
     studentId: data.studentId,
-    averageScore: data.averageScore ?? 0,
+    averageScore: data.averageScore ?? null,
     totalSubmissions: data.totalSubmissions ?? data.scoresHistory?.length ?? 0,
     growthTrend: data.growthTrend ?? 'STABLE',
     topicMastery: data.topicMastery ?? [],
@@ -54,7 +54,7 @@ export function serializeTeacherPerformance(data: any): TeacherPerformanceDto {
     teacherId: data.teacherId ?? data.id,
     name: data.name ?? '',
     totalAssignments: data.totalAssignments ?? 0,
-    averageClassScore: data.averageClassScore ?? 0,
+    averageClassScore: data.averageClassScore ?? null,
     papersGenerated: data.papersGenerated ?? 0,
   };
 }

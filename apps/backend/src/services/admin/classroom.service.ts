@@ -13,6 +13,24 @@ export class ClassroomService {
     });
   }
 
+  /** Idempotent: a class with the same grade, section and year is left as it is. */
+  static async bulkCreate(data: { startGrade: number; endGrade: number; sections: string[]; academicYear?: string; organizationId: string }) {
+    const academicYear = data.academicYear || new Date().getFullYear().toString();
+    const existing = await prisma.class.findMany({
+      where: { organizationId: data.organizationId, academicYear },
+      select: { grade: true, section: true },
+    });
+    const taken = new Set(existing.map((c) => `${c.grade}|${c.section}`.toLowerCase()));
+    const rows: Array<{ grade: string; section: string; academicYear: string; organizationId: string }> = [];
+    for (let grade = data.startGrade; grade <= data.endGrade; grade++) {
+      for (const section of new Set(data.sections)) {
+        if (taken.has(`${grade}|${section}`.toLowerCase())) continue;
+        rows.push({ grade: String(grade), section, academicYear, organizationId: data.organizationId });
+      }
+    }
+    return prisma.class.createManyAndReturn({ data: rows });
+  }
+
   static async getClassrooms(organizationId?: string) {
     const classes = await prisma.class.findMany({
       where: organizationId ? { organizationId } : {},
