@@ -38,12 +38,12 @@ const securityHeaders = [
       "font-src 'self' data: https://fonts.gstatic.com https://fonts.googleapis.com https://cdn.fontshare.com",
       `connect-src 'self' https: wss:${devOnly("http://localhost:* http://127.0.0.1:* ws://localhost:* ws://127.0.0.1:*")}`,
       "worker-src 'self' blob:",
-      "frame-src 'self' https://accounts.google.com",
+      "frame-src 'self' blob: https://accounts.google.com",
       "frame-ancestors 'none'",
       ...(isDev ? [] : ["upgrade-insecure-requests"]),
     ].join("; "),
   },
-  { key: "Permissions-Policy", value: "camera=(), microphone=(), geolocation=()" },
+  { key: "Permissions-Policy", value: "camera=(), microphone=(self), geolocation=()" },
 ];
 
 const nextConfig: NextConfig = {

@@ -1,12 +1,13 @@
 'use client';
 
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { motion } from 'framer-motion';
 import { Sparkles, CheckCircle, AlertCircle, ImageOff, Check, X, Eye, History, Clock, Award } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { Button, AiThinking, useConfirm } from '@/design-system';
 import { apiClient } from '@/services/api.client';
+import { optionLetter } from '@/lib/quiz-options';
 import { QuizGeneratorForm, type QuizFormData } from '@/components/generate/QuizGeneratorForm';
 import { QuizHistory } from '@/components/generate/QuizHistory';
 
@@ -31,6 +32,8 @@ export interface Quiz {
   timeTakenSeconds?: number;
   attempts: Record<number, string>; // question index -> option letter
   isSubmitted: boolean;
+  /** A repeat of an earlier quiz; it is stored as a new session when it is handed in. */
+  isRetake?: boolean;
   score?: number;
   timestamp: number;
 }
@@ -89,6 +92,9 @@ export default function GeneratePage() {
 
   const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
+  const [isSaving, setIsSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [historyError, setHistoryError] = useState<string | null>(null);
   
   // History State
   const [history, setHistory] = useState<HistoryQuiz[]>([]);
@@ -128,8 +134,9 @@ export default function GeneratePage() {
     try {
       const res = await apiClient.get<{ success: boolean; data: ApiQuizSession[] }>('/generate/history');
       setHistory(res.data.data.map(mapSessionToHistory));
-    } catch {
-      setHistory([]);
+      setHistoryError(null);
+    } catch (err) {
+      setHistoryError(err instanceof Error && err.message ? err.message : 'Your quiz history could not be loaded.');
     } finally {
       setHistoryLoading(false);
     }
@@ -138,98 +145,62 @@ export default function GeneratePage() {
   // Load history on mount
   useEffect(() => { void loadHistory(); }, [loadHistory]);
 
-  // Save a completed quiz session to database
-  const persistSession = async (quiz: Quiz, score: number, timeTaken: number): Promise<string | null> => {
+  const submittingRef = useRef(false);
+
+  /** The server marks the answers. A failed save keeps the answers on screen so it can be tried again. */
+  const submitQuizData = async (quiz: Quiz) => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setIsSaving(true);
+    setSaveError(null);
+    const timeTakenSeconds = Math.max(1, quiz.timeLimitSeconds - quiz.timeRemainingSeconds);
     try {
-      const res = await apiClient.post<{ success: boolean; data: { id: string } }>('/generate/session', {
-        topic: quiz.topic,
-        subject: quiz.subject,
-        difficulty: formData.difficulty,
-        bloomLevel: formData.bloom_level,
-        timeLimitSeconds: quiz.timeLimitSeconds,
-        timeTakenSeconds: timeTaken,
-        score,
-        attempts: quiz.attempts,
-        questions: quiz.questions,
-      });
-      return res.data.data.id;
-    } catch {
-      return null;
+      const res = quiz.isRetake
+        ? await apiClient.post<{ data: ApiQuizSession }>('/generate/session', {
+            topic: quiz.topic,
+            subject: quiz.subject,
+            difficulty: quiz.questions[0]?.difficulty,
+            bloomLevel: quiz.questions[0]?.bloomLevel,
+            timeLimitSeconds: quiz.timeLimitSeconds,
+            timeTakenSeconds,
+            attempts: quiz.attempts,
+            questions: quiz.questions,
+          })
+        : await apiClient.put<{ data: ApiQuizSession }>(`/generate/session/${quiz.id}`, {
+            timeTakenSeconds,
+            attempts: quiz.attempts,
+          });
+      const { score } = res.data.data;
+      setActiveQuiz((prev) => (prev ? { ...prev, isSubmitted: true, score, timeTakenSeconds } : null));
+      toast.success(`Quiz completed. Score: ${score}/${quiz.questions.length}`);
+      void loadHistory();
+    } catch (err) {
+      const message = err instanceof Error && err.message ? err.message : 'The quiz could not be saved.';
+      setSaveError(message);
+      toast.error(message);
+    } finally {
+      submittingRef.current = false;
+      setIsSaving(false);
     }
   };
 
-  const submitQuizData = (quiz: Quiz) => {
-    // Calculate score
-    let score = 0;
-    quiz.questions.forEach((q, idx) => {
-      const attempt = quiz.attempts[idx];
-      if (attempt === q.answer) {
-        score++;
-      }
-    });
+  const quizRunning = Boolean(activeQuiz && !activeQuiz.isSubmitted && activeQuiz.timeRemainingSeconds > 0);
+  const timeIsUp = Boolean(activeQuiz && !activeQuiz.isSubmitted && activeQuiz.timeRemainingSeconds <= 0);
 
-    const timeTaken = quiz.timeLimitSeconds - quiz.timeRemainingSeconds;
-
-    // Build optimistic history entry for immediate UI update
-    const historyQuiz: HistoryQuiz = {
-      id: quiz.id,
-      topic: quiz.topic,
-      subject: quiz.subject,
-      difficulty: formData.difficulty,
-      bloomLevel: formData.bloom_level,
-      questions: quiz.questions,
-      timeLimitSeconds: quiz.timeLimitSeconds,
-      timeTakenSeconds: timeTaken,
-      attempts: quiz.attempts,
-      score,
-      timestamp: Date.now()
-    };
-
-    // Optimistic UI update, then persist to DB
-    setHistory(prev => [historyQuiz, ...prev.filter(h => h.id !== quiz.id)]);
-    
-    // Update the existing session via PUT
-    apiClient.put(`/generate/session/${quiz.id}`, {
-      score,
-      timeTakenSeconds: timeTaken,
-      attempts: quiz.attempts
-    }).then(() => void loadHistory()).catch(() => toast.error('Failed to update score'));
-
-    setActiveQuiz(prev => prev ? { ...prev, isSubmitted: true, score, timeTakenSeconds: timeTaken } : null);
-    toast.success(`Quiz Completed! You scored ${score}/${quiz.questions.length}`);
-  };
-
-  const handleAutoSubmit = (quiz: Quiz) => {
-    toast.error("Time is up! Quiz submitted automatically.");
-    submitQuizData(quiz);
-  };
-
-  // Timer Effect
   useEffect(() => {
-    if (!activeQuiz || activeQuiz.isSubmitted) return;
-
+    if (!quizRunning) return;
     const timer = setInterval(() => {
-      setActiveQuiz(prev => {
-        if (!prev) return null;
-        if (prev.timeRemainingSeconds <= 1) {
-          clearInterval(timer);
-          // Auto submit
-          handleAutoSubmit(prev);
-          return {
-            ...prev,
-            timeRemainingSeconds: 0,
-            isSubmitted: true
-          };
-        }
-        return {
-          ...prev,
-          timeRemainingSeconds: prev.timeRemainingSeconds - 1
-        };
-      });
+      setActiveQuiz((prev) => (prev ? { ...prev, timeRemainingSeconds: Math.max(0, prev.timeRemainingSeconds - 1) } : null));
     }, 1000);
-
     return () => clearInterval(timer);
-  }, [activeQuiz?.id, activeQuiz?.isSubmitted]);
+  }, [quizRunning, activeQuiz?.id]);
+
+  // Submit once when the time runs out, with the answers as they are at that moment.
+  useEffect(() => {
+    if (!timeIsUp || !activeQuiz) return;
+    toast('Time is up. Submitting your answers.');
+    void submitQuizData(activeQuiz);
+  }, [timeIsUp]);
 
   const handleSubmitQuiz = async () => {
     if (!activeQuiz) return;
@@ -244,7 +215,7 @@ export default function GeneratePage() {
         return;
       }
     }
-    submitQuizData(activeQuiz);
+    await submitQuizData(activeQuiz);
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -298,7 +269,7 @@ export default function GeneratePage() {
     } catch (err) {
       let message = err instanceof Error ? err.message : 'Generation failed';
       if (message.includes('API key') || message.includes('401') || message.includes('providers [')) {
-        message = 'AI service configuration error: Valid API key missing or unauthorized. Please check your backend .env configuration.';
+        message = 'The AI service is not set up correctly. Please tell your administrator.';
       }
       setGenerationError(message);
       if (message.toLowerCase().includes('daily quiz limit') || message.toLowerCase().includes('limit exceeded') || message.toLowerCase().includes('per day')) {
@@ -306,7 +277,7 @@ export default function GeneratePage() {
       } else if (message.includes('image') || message.includes('png') || message.includes('jpg')) {
         toast.error('Image references detected. Please use text-only content.');
       } else if (message.includes('API key') || message.includes('configuration error')) {
-        toast.error('AI service unavailable. Please check your API key configuration.');
+        toast.error('The AI service is unavailable right now.');
       } else if (message.includes('30 seconds') || message.includes('slow down')) {
         toast.error('Please wait a moment before generating another quiz.');
       } else {
@@ -317,20 +288,14 @@ export default function GeneratePage() {
     }
   };
 
-  const getOptionLetter = (optionText: string, index: number): string => {
-    const match = optionText.trim().match(/^([A-Da-d])\s*[\.\)]/);
-    if (match) {
-      return match[1].toUpperCase();
-    }
-    return String.fromCharCode(65 + index); // Fallback
-  };
+  const getOptionLetter = optionLetter;
 
   const cleanOptionText = (optionText: string): string => {
     return optionText;
   };
 
   const handleSelectOption = (qIdx: number, letter: string) => {
-    if (!activeQuiz || activeQuiz.isSubmitted) return;
+    if (!activeQuiz || activeQuiz.isSubmitted || activeQuiz.timeRemainingSeconds <= 0) return;
     setActiveQuiz(prev => {
       if (!prev) return null;
       return {
@@ -364,8 +329,10 @@ export default function GeneratePage() {
       timeRemainingSeconds: timeLimit,
       attempts: {},
       isSubmitted: false,
+      isRetake: true,
       timestamp: Date.now()
     };
+    setSaveError(null);
     setActiveQuiz(newQuiz);
     setActiveTab('generate');
     setRevealedAnswers({});
@@ -516,10 +483,17 @@ export default function GeneratePage() {
                       variant="primary"
                       size="sm"
                       onClick={() => void handleSubmitQuiz()}
+                      loading={isSaving}
+                      disabled={isSaving}
                       style={{ borderRadius: 'var(--radius-full, 999px)', fontWeight: 700 }}
                     >
-                      Submit Quiz
+                      {saveError ? 'Try again' : 'Submit Quiz'}
                     </Button>
+                    {saveError && (
+                      <span role="alert" style={{ fontSize: 12, color: 'var(--error)', fontWeight: 600 }}>
+                        Not saved: {saveError}
+                      </span>
+                    )}
                   </div>
                 ) : (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
@@ -723,6 +697,7 @@ export default function GeneratePage() {
           <QuizHistory
             history={history}
             historyLoading={historyLoading}
+            historyError={historyError}
             loadHistory={loadHistory}
             handleClearHistory={handleClearHistory}
             expandedHistoryId={expandedHistoryId}

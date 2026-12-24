@@ -15,6 +15,7 @@ import {
   Area,
 } from 'recharts';
 import { NativeSelect } from '@/components/ui/native-select';
+import { ErrorState } from '@/design-system';
 
 export default function ClassInsightsPage() {
   const {
@@ -39,6 +40,10 @@ export default function ClassInsightsPage() {
         </div>
       </div>
     );
+  }
+
+  if (error && classes.length === 0) {
+    return <ErrorState message={error} onRetry={() => window.location.reload()} />;
   }
 
   if (classes.length === 0) {
@@ -127,7 +132,7 @@ export default function ClassInsightsPage() {
               },
               {
                 title: 'AVERAGE GRADE',
-                value: `${dashboardData.overview.averageGrade.toFixed(1)}%`,
+                value: dashboardData.overview.averageGrade === null ? '—' : `${dashboardData.overview.averageGrade.toFixed(1)}%`,
                 sub: `${dashboardData.overview.atRiskCount} at-risk students`,
                 icon: TrendingUp,
                 color: 'text-[#e05934]',

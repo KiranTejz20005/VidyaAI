@@ -6,6 +6,7 @@ import {
   deleteNote 
 } from '../services/notes.service';
 import { getRequestOrgId, getRequestUserId } from '../security/request-context';
+import { AppError } from '../api/common/errors';
 
 export const generateNotes = async (req: Request, res: Response): Promise<void> => {
   try {
@@ -27,6 +28,7 @@ export const generateNotes = async (req: Request, res: Response): Promise<void> 
 
     res.status(201).json({ success: true, data: note });
   } catch (error) {
+    if (error instanceof AppError) throw error;
     res.status(500).json({ success: false, error: 'Failed to generate notes' });
   }
 };

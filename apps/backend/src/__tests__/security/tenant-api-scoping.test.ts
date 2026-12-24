@@ -6,9 +6,10 @@ const prismaMock = vi.hoisted(() => ({
   assignmentGradingConfig: { upsert: vi.fn() },
   generatedPaper: { findFirst: vi.fn() },
   generationJob: { findFirst: vi.fn(), create: vi.fn() },
-  user: { findFirst: vi.fn() },
+  user: { findFirst: vi.fn(), findUnique: vi.fn() },
   class: { findFirst: vi.fn() },
   organization: { findUnique: vi.fn() },
+  submissionEvaluation: { aggregate: vi.fn() },
   knowledgeDocument: { findFirst: vi.fn() },
   knowledgeChunk: { findFirst: vi.fn(), findMany: vi.fn() },
   chunkQualityMetrics: { findMany: vi.fn(), findUnique: vi.fn(), count: vi.fn() },
@@ -54,6 +55,7 @@ import { getPaper } from '../../services/paper.service';
 import { listAssignments } from '../../services/assignment.service';
 import { listAssignmentsHandler } from '../../controllers/assignment.controller';
 import * as Reports from '../../api/reports/controller';
+import * as Papers from '../../api/question-paper/controller';
 import * as Knowledge from '../../api/knowledge/controller';
 import * as Orgs from '../../api/organizations/controller';
 import { OrganizationService } from '../../services/admin/organization.service';
@@ -103,7 +105,16 @@ describe('paper lookup by id stays inside the authorized assignment', () => {
   });
 });
 
+/** Every status any branch of the student visibility rule can match. */
+const studentStatuses = (where: any): string[] => {
+  const rule = [where, ...(where.AND ? [where.AND].flat() : [])].find((w) => Array.isArray(w.OR));
+  expect(rule, 'student visibility rule must be applied').toBeTruthy();
+  return rule.OR.flatMap((branch: any) => branch.status.in);
+};
+
 describe('assignment list for students', () => {
+  beforeEach(() => prismaMock.user.findUnique.mockResolvedValue({ email: 'pupil@school.in' }));
+
   it('only published statuses are returned to a student, even when asking for DRAFT', async () => {
     prismaMock.assignment.findMany.mockResolvedValue([]);
     prismaMock.assignment.count.mockResolvedValue(0);
@@ -111,7 +122,9 @@ describe('assignment list for students', () => {
     await listAssignmentsHandler(reqFor('STUDENT', { query: { status: 'DRAFT' } }, STUDENT), res);
     const where = prismaMock.assignment.findMany.mock.calls[0][0].where;
     expect(where.organizationId).toBe(ORG_A);
-    expect(where.status).toEqual({ in: [] });
+    // The requested status only narrows the student rule, whose branches never include DRAFT.
+    expect(where.status).toBe('DRAFT');
+    expect(studentStatuses(where)).not.toContain('DRAFT');
   });
 
   it('a student listing without a status filter is restricted to the published allow-list', async () => {
@@ -119,9 +132,9 @@ describe('assignment list for students', () => {
     prismaMock.assignment.count.mockResolvedValue(0);
     await listAssignmentsHandler(reqFor('STUDENT', {}, STUDENT), makeRes());
     const where = prismaMock.assignment.findMany.mock.calls[0][0].where;
-    expect(where.status.in).toEqual(expect.arrayContaining(['PUBLISHED']));
-    expect(where.status.in).not.toContain('DRAFT');
-    expect(where.status.in).not.toContain('PENDING_APPROVAL');
+    expect(studentStatuses(where)).toContain('PUBLISHED');
+    expect(studentStatuses(where)).not.toContain('DRAFT');
+    expect(studentStatuses(where)).not.toContain('PENDING_APPROVAL');
   });
 
   it('staff are not restricted by the student allow-list', async () => {
@@ -186,6 +199,40 @@ describe('/api/v1/reports', () => {
     await Reports.generateAssignmentReport(reqFor('TEACHER', { body: { assignmentId: 'foreign' } }), res);
     expect(res.statusCode).toBe(404);
     expect(prismaMock.generationJob.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('/api/v1/reports: figures and unfinished parts', () => {
+  it('the organization average comes from the marks awarded, and is empty until there are any', async () => {
+    prismaMock.organization.findUnique.mockResolvedValue({ id: ORG_A, name: 'A' });
+    const report = async (score: number | null, totalMarks: number | null) => {
+      prismaMock.submissionEvaluation.aggregate.mockResolvedValue({ _sum: { score, totalMarks } });
+      const res = makeRes();
+      await Reports.getOrganizationReport(reqFor('ADMIN', { params: { orgId: ORG_A } }, ADMIN), res);
+      return res.body.data.averageScore;
+    };
+    expect(await report(61, 90)).toBe(67.8);
+    expect(await report(null, null)).toBeNull();
+    expect(prismaMock.submissionEvaluation.aggregate.mock.calls[0][0].where).toMatchObject({ submission: { organizationId: ORG_A } });
+  });
+
+  it('report files answer 501 instead of leaving a job that never finishes or a dead link', async () => {
+    prismaMock.assignment.findFirst.mockResolvedValue({ id: 'mine' });
+    prismaMock.generationJob.findFirst.mockResolvedValue({ id: 'j' });
+    const g = makeRes();
+    await Reports.generateAssignmentReport(reqFor('TEACHER', { body: { assignmentId: 'mine' } }), g);
+    const d = makeRes();
+    await Reports.downloadReport(reqFor('ADMIN', { params: { reportId: 'j' } }, ADMIN), d);
+    expect([g.statusCode, d.statusCode]).toEqual([501, 501]);
+    expect(prismaMock.generationJob.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('/api/v1/papers/generate', () => {
+  it('a teacher can only regenerate the paper of an assignment they created', async () => {
+    prismaMock.assignment.findFirst.mockResolvedValue(null);
+    await expect(Papers.generatePaper(reqFor('TEACHER', { body: { assignmentId: 'x' } }), makeRes())).rejects.toMatchObject({ statusCode: 404 });
+    expect(prismaMock.assignment.findFirst.mock.calls[0][0].where).toEqual({ id: 'x', organizationId: ORG_A, createdById: TEACHER });
   });
 });
 

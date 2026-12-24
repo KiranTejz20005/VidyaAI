@@ -2,6 +2,7 @@ import { Request, Response, NextFunction } from 'express';
 import { getRedisClient } from '../config/redis';
 import { logger } from '../utils/logger';
 import { v4 as uuidv4 } from 'uuid';
+import { PAPER_COOLDOWN_SECONDS, clearPaperCooldown, paperCooldownKey } from '../services/generation-cooldown';
 
 // Atomic rate-limit check using a Lua script to avoid TOCTOU race conditions.
 const CHECK_LIMIT_SCRIPT = `
@@ -66,8 +67,7 @@ export const paperGenerationRateLimiter = async (
   }
 
   // 2. Cooldown system (1 paper generation every 2 minutes per user)
-  const cooldownKey = `cooldown:paper:user:${userId}`;
-  const cooldownAllowed = await checkAndSetCooldown(cooldownKey, 120);
+  const cooldownAllowed = await checkAndSetCooldown(paperCooldownKey(userId), PAPER_COOLDOWN_SECONDS);
   if (!cooldownAllowed) {
     logger.warn({
       action: 'Rate Limit Triggered',
@@ -87,12 +87,7 @@ export const paperGenerationRateLimiter = async (
 
   // Clear the cooldown if the request fails so the user can retry
   res.on('finish', () => {
-    if (res.statusCode >= 400) {
-      const redis = getRedisClient();
-      redis.del(cooldownKey).catch((err) => {
-        logger.error(err, 'Failed to clear cooldown key after failed request');
-      });
-    }
+    if (res.statusCode >= 400) void clearPaperCooldown(userId);
   });
 
 
@@ -298,12 +293,13 @@ export const globalIpRateLimiter = async (
   const ipKey = `limit:global:ip:${ip}:minute`;
   
   try {
-    const ipCheck = await checkLimit(ipKey, 600, 60);
+    // A school shares one address: 600 a minute ran out with about 60 pupils opening an exam together.
+    const ipCheck = await checkLimit(ipKey, 6000, 60);
     if (!ipCheck.allowed) {
       logger.warn({
         action: 'Global Rate Limit Triggered',
         ip,
-        limitType: 'IP_GLOBAL_600RPM',
+        limitType: 'IP_GLOBAL_6000RPM',
       });
       res.setHeader('Retry-After', '60');
       res.status(429).json({ success: false, error: 'Too many requests. Global IP rate limit exceeded.', retryAfter: 60 });

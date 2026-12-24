@@ -1,87 +1,71 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { api } from '@/lib/api';
-import {
-  Calendar,
-  Trophy,
-  Zap,
-  Calculator,
-  BookOpen,
-  Users,
-  TrendingUp,
-  Sparkles,
-  ArrowRight,
-  Flame,
-  CheckCircle2,
-  Clock,
-  Target,
-  ArrowUpRight,
-} from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
+import {
+  ArrowRight, ArrowUpRight, BookOpen, Calendar, CheckCircle2, ClipboardCheck, Flame, Sparkles, Target, TrendingUp, Trophy, Users,
+} from 'lucide-react';
+import { api } from '@/lib/api';
+import { greeting, inDays, insightText, type DashboardInsight } from '@/lib/student-dashboard';
+import { ErrorState } from '@/design-system/ErrorState';
 import { Skeleton } from '@/design-system/LoadingState';
 import { PageHeader } from '@/design-system/PageHeader';
-import { ErrorState } from '@/design-system/ErrorState';
-import { Button } from '@/components/ui/button';
+import { LinkButton } from './_components/LinkButton';
+import { StatCard } from './_components/StatCard';
 
 interface DashboardData {
-  user: { firstName: string; lastName?: string };
-  weeklyGoalProgress: number;
+  user: { firstName: string };
   nextTest: { title: string; daysLeft: number } | null;
   monthlyAttendance: number;
-  attendanceTrend: string;
+  /** Empty when last month has no records to compare with. */
+  attendanceTrend: '' | 'Improving' | 'Declining' | 'Stable';
+  attendanceRecorded: boolean;
   globalRank: { current: number; total: number };
-  activeAssignments: any[];
-  upcomingTests: any[];
-  aiInsight: any;
+  activeAssignments: { id: string; title: string; subject: string; teacher: string; progress: number; dueDateStatus: string }[];
+  upcomingTests: { id: string; dateStr: string; title: string }[];
+  aiInsight: DashboardInsight | null;
   currentStreak: number;
+  pendingSubmissions: number;
+  completedItems: number;
 }
 
-// ── SVG Micro Bar Chart ──
-function MetricBars({ values, color = '#e05934' }: { values: number[]; color?: string }) {
-  const max = Math.max(...values, 1);
-  return (
-    <div className="flex h-8 w-12 shrink-0 items-end justify-between gap-1">
-      {values.map((v, i) => {
-        const height = max > 0 && v > 0 ? Math.max(15, Math.round((v / max) * 100)) : 10;
-        return (
-          <span
-            key={i}
-            style={{ height: `${height}%`, backgroundColor: color }}
-            className="w-1.5 rounded-t-xs transition duration-200 opacity-80 hover:opacity-100"
-          />
-        );
-      })}
-    </div>
-  );
-}
+const QUICK_LINKS = [
+  { href: '/student/practice', title: 'Practice quizzes', note: 'Test yourself', icon: BookOpen, tone: 'bg-orange-50 text-orange-700' },
+  { href: '/student/mastery', title: 'Topic mastery', note: 'Strong and weak topics', icon: Target, tone: 'bg-indigo-50 text-indigo-700' },
+  { href: '/student/community', title: 'Community', note: 'Groups and discussions', icon: Users, tone: 'bg-emerald-50 text-emerald-700' },
+  { href: '/student/results', title: 'Results', note: 'Released marks', icon: TrendingUp, tone: 'bg-blue-50 text-blue-700' },
+];
+
+const TREND_HINTS: Record<string, string> = {
+  Improving: 'Better than last month',
+  Declining: 'Lower than last month',
+  Stable: 'About the same as last month',
+};
+
+const card = 'rounded-2xl border border-neutral-200/90 bg-white p-6 shadow-xs';
 
 export default function StudentDashboard() {
-  const [data, setData] = useState<DashboardData | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [dash, setDash] = useState<DashboardData | null>(null);
   const [error, setError] = useState<string | null>(null);
 
-  const fetchDashboard = async () => {
+  const load = useCallback(async () => {
+    setError(null);
     try {
-      setLoading(true);
-      setError(null);
-      const dashRes = await api.get('/student/dashboard');
-      if (dashRes.data?.success) setData(dashRes.data.data);
-    } catch (err: any) {
-      setError(err?.message || 'Failed to load dashboard');
-      console.error(err);
-    } finally {
-      setLoading(false);
+      const res = await api.get<{ data: DashboardData }>('/student/dashboard');
+      setDash(res.data.data);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : 'Your dashboard could not be loaded.');
     }
-  };
-
-  useEffect(() => {
-    fetchDashboard();
   }, []);
 
-  if (loading) {
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  if (error) return <ErrorState message={error} onRetry={() => void load()} />;
+  if (!dash) {
     return (
-      <div role="status" aria-busy="true" aria-label="Loading dashboard" className="flex flex-col gap-6 p-4 md:p-8 max-w-[1600px] mx-auto">
+      <div role="status" aria-busy="true" aria-label="Loading dashboard" className="mx-auto flex max-w-[1600px] flex-col gap-6 p-4 md:p-8">
         <Skeleton height={32} width="min(320px, 70%)" radius={12} />
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           {[1, 2, 3, 4].map((i) => (
@@ -92,383 +76,173 @@ export default function StudentDashboard() {
       </div>
     );
   }
-  if (error) return <ErrorState message={error} onRetry={fetchDashboard} />;
 
-  const dash = data || {
-    user: { firstName: 'Student' },
-    weeklyGoalProgress: 0,
-    nextTest: null,
-    monthlyAttendance: 0,
-    attendanceTrend: '',
-    globalRank: { current: 0, total: 0 },
-    activeAssignments: [],
-    upcomingTests: [],
-    aiInsight: null,
-    currentStreak: 0,
-  };
-
-  const todayFormatted = new Date().toLocaleDateString('en-US', {
-    weekday: 'long',
-    month: 'short',
-    day: '2-digit',
-    year: 'numeric',
-  });
-
-  const streak = dash.currentStreak || 0;
-  const attendance = dash.monthlyAttendance || 0;
-  const weeklyProgress = dash.weeklyGoalProgress || 0;
-  const rank = dash.globalRank?.current || 0;
-  const totalRank = dash.globalRank?.total || 0;
+  const today = new Date().toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' });
+  const insight = insightText(dash.aiInsight);
+  const rank = dash.globalRank;
 
   return (
-    <div className="flex flex-col gap-6 p-4 md:p-8 max-w-[1600px] mx-auto text-slate-900 font-sans">
-      {/* ── 1. Header Greeting Section (Exact Admin Layout) ── */}
+    <div className="mx-auto flex max-w-[1600px] flex-col gap-6 p-4 md:p-8">
       <PageHeader
-        title={`Good Morning, ${dash.user.firstName} ${dash.user.lastName || ''}`.trim()}
-        subtitle={`${todayFormatted} • ${weeklyProgress}% weekly goals completed${dash.nextTest ? ` • Next test in ${dash.nextTest.daysLeft} days` : ''}`}
+        title={`${greeting()}, ${dash.user.firstName}`}
+        subtitle={`${today}${dash.nextTest ? ` · ${dash.nextTest.title} is due ${inDays(dash.nextTest.daysLeft)}` : ''}`}
         actions={
           <>
-            <Link href="/student/tutor/default" className="ds-focus rounded-xl">
-              <Button
-                type="button"
-                variant="outline"
-                className="ds-press min-h-10 rounded-xl px-3.5 text-xs font-semibold border-neutral-200 bg-white text-neutral-700 hover:bg-neutral-50 shadow-xs"
-              >
-                <BookOpen className="size-4 mr-1.5 text-indigo-600" aria-hidden />
-                AI Tutor
-              </Button>
-            </Link>
-            <Link href="/student/practice" className="ds-focus rounded-xl">
-              <Button
-                type="button"
-                className="ds-press min-h-10 rounded-xl px-4 text-xs font-semibold bg-[#e05934] hover:bg-[#c94a2a] text-white shadow-xs"
-              >
-                <Sparkles className="size-4 mr-1" aria-hidden />
-                Start Practice Quiz
-              </Button>
-            </Link>
+            <LinkButton href="/student/tutor" variant="secondary" icon={<BookOpen className="size-4" aria-hidden />}>
+              AI tutor
+            </LinkButton>
+            <LinkButton href="/student/practice" icon={<Sparkles className="size-4" aria-hidden />}>
+              Practise
+            </LinkButton>
           </>
         }
       />
 
-      {/* ── 2. Top 4 Metric Cards (Clean, exact Admin layout) ── */}
-      <section className="ds-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Card 1: Attendance */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Monthly Attendance
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Calendar className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900 tabular-nums">
-                {attendance}%
-              </p>
-              <p className="mt-1 text-xs font-medium text-neutral-500 flex items-center gap-1">
-                {attendance > 0 ? (
-                  <>
-                    <TrendingUp className="size-3.5 text-emerald-600" />
-                    <span className="text-emerald-600">{dash.attendanceTrend || 'On Track'}</span>
-                  </>
-                ) : (
-                  <span>No sessions recorded</span>
-                )}
-              </p>
-            </div>
-            <MetricBars
-              values={attendance > 0 ? [Math.max(10, attendance - 15), Math.max(10, attendance - 10), attendance, attendance] : [0, 0, 0, 0]}
-              color="#10b981"
-            />
-          </div>
-        </article>
-
-        {/* Card 2: Class Standing */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Class Standing
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Trophy className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900 tabular-nums">
-                {rank > 0 ? `#${rank}` : '—'}
-              </p>
-              <p className="mt-1 text-xs font-medium text-neutral-500">
-                {totalRank > 0 ? `Out of ${totalRank} students` : 'Cohort rank pending'}
-              </p>
-            </div>
-            <MetricBars
-              values={rank > 0 ? [rank + 2, rank + 1, rank, rank] : [0, 0, 0, 0]}
-              color="#f59e0b"
-            />
-          </div>
-        </article>
-
-        {/* Card 3: Study Streak */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Study Streak
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Flame className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900 tabular-nums">
-                {streak} {streak === 1 ? 'Day' : 'Days'}
-              </p>
-              <p className="mt-1 text-xs font-medium text-neutral-500 flex items-center gap-1">
-                {streak > 0 ? (
-                  <span className="text-orange-600 font-semibold">🔥 Active Streak</span>
-                ) : (
-                  <span>Take a quiz to start</span>
-                )}
-              </p>
-            </div>
-            <MetricBars
-              values={streak > 0 ? [Math.max(1, streak - 2), Math.max(1, streak - 1), streak, streak] : [0, 0, 0, 0]}
-              color="#e05934"
-            />
-          </div>
-        </article>
-
-        {/* Card 4: Weekly Mastery */}
-        <article className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
-          <div className="flex items-start justify-between gap-3">
-            <h2 className="text-xs font-semibold uppercase tracking-wider text-neutral-500">
-              Weekly Mastery
-            </h2>
-            <div className="flex size-7 items-center justify-center rounded-lg bg-neutral-100 text-neutral-600">
-              <Target className="size-4" />
-            </div>
-          </div>
-          <div className="flex items-end justify-between gap-2">
-            <div>
-              <p className="text-2xl font-bold tracking-tight text-neutral-900 tabular-nums">
-                {weeklyProgress}%
-              </p>
-              <p className="mt-1 text-xs font-medium text-neutral-500 flex items-center gap-1">
-                <CheckCircle2 className="size-3.5 text-neutral-400" /> Target: 85%
-              </p>
-            </div>
-            <MetricBars
-              values={weeklyProgress > 0 ? [Math.max(10, weeklyProgress - 20), Math.max(10, weeklyProgress - 10), weeklyProgress, weeklyProgress] : [0, 0, 0, 0]}
-              color="#6366f1"
-            />
-          </div>
-        </article>
+      <section aria-label="Summary" className="ds-stagger grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <StatCard
+          label="Attendance this month"
+          value={dash.attendanceRecorded ? `${dash.monthlyAttendance}%` : '–'}
+          hint={dash.attendanceRecorded ? TREND_HINTS[dash.attendanceTrend] ?? 'No records last month to compare' : 'Nothing recorded yet'}
+          icon={<Calendar className="size-4" />}
+        />
+        <StatCard
+          label="School rank"
+          value={rank.current > 0 ? `#${rank.current}` : '–'}
+          hint={rank.current > 0 ? `Out of ${rank.total} ranked students` : 'Ranked after your first released result'}
+          icon={<Trophy className="size-4" />}
+        />
+        <StatCard
+          label="Study streak"
+          value={`${dash.currentStreak} ${dash.currentStreak === 1 ? 'day' : 'days'}`}
+          hint={dash.currentStreak > 0 ? 'Days in a row' : 'Study today to start one'}
+          icon={<Flame className="size-4" />}
+        />
+        <StatCard
+          label="Results released"
+          value={dash.completedItems}
+          hint={dash.pendingSubmissions > 0 ? `${dash.pendingSubmissions} still being marked` : 'Nothing waiting to be marked'}
+          icon={<ClipboardCheck className="size-4" />}
+        />
       </section>
 
-      {/* ── 3. Main Dashboard Body (Left & Right Columns) ── */}
-      <div className="ds-stagger grid grid-cols-1 lg:grid-cols-3 gap-6">
-        {/* Left Column (Span 2) */}
-        <div className="lg:col-span-2 space-y-6">
-          {/* Active Assignments Card */}
-          <div className="bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs">
-            <div className="flex items-center justify-between mb-5">
-              <div>
-                <h2 className="text-base font-semibold text-neutral-900">Active Coursework & Tasks</h2>
-                <p className="text-xs text-neutral-500">Pending assignments and submission deadlines</p>
-              </div>
-              <Link
-                href="/student/assessments"
-                className="flex items-center gap-1 text-xs font-bold text-[#e05934] hover:underline"
-              >
-                <span>View All</span>
-                <ArrowUpRight className="w-3.5 h-3.5" />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
+        <div className="flex flex-col gap-6 lg:col-span-2">
+          <section className={card}>
+            <div className="mb-5 flex items-center justify-between gap-3">
+              <h2 className="text-base font-semibold text-neutral-900">Work to hand in</h2>
+              <Link href="/student/assessments" className="ds-focus inline-flex min-h-10 items-center gap-1 text-xs font-bold text-(--brand) hover:underline">
+                View all <ArrowUpRight className="size-3.5" aria-hidden />
               </Link>
             </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              {dash.activeAssignments && dash.activeAssignments.length > 0 ? (
-                dash.activeAssignments.slice(0, 4).map((assignment, idx) => (
-                  <div
-                    key={assignment.id || idx}
-                    className="flex flex-col justify-between p-4 rounded-xl border border-neutral-200/90 bg-white hover:border-neutral-300 transition shadow-2xs group"
-                  >
-                    <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <div className="w-8 h-8 rounded-lg bg-neutral-100 flex items-center justify-center text-neutral-700">
-                          {idx % 2 === 0 ? <Zap className="w-4 h-4 text-amber-500" /> : <Calculator className="w-4 h-4 text-indigo-500" />}
-                        </div>
-                        <span
-                          className={`text-[11px] font-extrabold uppercase px-2 py-0.5 rounded-full border ${
-                            assignment.dueDateStatus === 'DUE TODAY'
-                              ? 'bg-red-50 text-red-600 border-red-200'
-                              : 'bg-neutral-100 text-neutral-600 border-neutral-200'
-                          }`}
-                        >
-                          {assignment.dueDateStatus || 'UPCOMING'}
+            {dash.activeAssignments.length > 0 ? (
+              <ul className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                {dash.activeAssignments.map((assignment) => (
+                  <li key={assignment.id}>
+                    <Link
+                      href={`/assignments/${assignment.id}`}
+                      className="ds-focus flex h-full flex-col gap-3 rounded-xl border border-neutral-200/90 p-4 transition-colors hover:border-neutral-400"
+                    >
+                      <span
+                        className={`self-start rounded-full border px-2 py-0.5 text-xs font-bold ${
+                          assignment.dueDateStatus === 'DUE TODAY'
+                            ? 'border-red-200 bg-red-50 text-red-700'
+                            : 'border-neutral-200 bg-neutral-100 text-neutral-700'
+                        }`}
+                      >
+                        {assignment.dueDateStatus === 'DUE TODAY' ? 'Due today' : `Due ${assignment.dueDateStatus.toLowerCase()}`}
+                      </span>
+                      <span>
+                        <span className="line-clamp-2 block text-sm font-bold text-neutral-900">{assignment.title}</span>
+                        <span className="mt-0.5 block text-xs font-medium text-neutral-500">
+                          {assignment.subject} &middot; {assignment.teacher}
                         </span>
-                      </div>
+                      </span>
+                      {/* The API only knows whether an attempt was opened, so no percentage is shown. */}
+                      <span className="mt-auto text-xs font-semibold text-neutral-700">
+                        {assignment.progress > 0 ? 'Started. Continue' : 'Not started'}
+                      </span>
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <div className="rounded-xl border border-dashed border-neutral-200 py-10 text-center">
+                <CheckCircle2 className="mx-auto mb-2 size-8 text-emerald-600" aria-hidden />
+                <p className="text-sm font-semibold text-neutral-700">Nothing to hand in right now</p>
+              </div>
+            )}
+          </section>
 
-                      <h3 className="text-sm font-bold text-neutral-900 group-hover:text-[#e05934] transition-colors mb-1 line-clamp-1">
-                        {assignment.title}
-                      </h3>
-                      <p className="text-xs text-neutral-500 mb-4 font-medium">
-                        {assignment.subject} {assignment.teacher ? `• ${assignment.teacher}` : ''}
-                      </p>
-                    </div>
-
-                    <div>
-                      <div className="flex justify-between items-center text-xs font-semibold text-neutral-700 mb-1.5">
-                        <span>Progress</span>
-                        <span>{assignment.progress || 0}%</span>
-                      </div>
-                      <div className="w-full h-1.5 bg-neutral-100 rounded-full overflow-hidden">
-                        <div
-                          className="h-full bg-neutral-900 rounded-full transition-[width,height] duration-300"
-                          style={{ width: `${assignment.progress || 0}%` }}
-                        />
-                      </div>
-                    </div>
-                  </div>
-                ))
-              ) : (
-                <div className="col-span-2 text-center py-10 border border-dashed border-neutral-200 rounded-xl">
-                  <CheckCircle2 className="w-8 h-8 text-emerald-500 mx-auto mb-2" />
-                  <p className="text-sm font-semibold text-neutral-700">All caught up!</p>
-                  <p className="text-xs text-neutral-400 mt-0.5">No pending active assignments right now.</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Quick Access Tiles */}
-          <div className="bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs">
-            <h2 className="text-base font-semibold text-neutral-900 mb-4">Academic Quick Links</h2>
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <nav aria-label="Quick links" className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+            {QUICK_LINKS.map(({ href, title, note, icon: Icon, tone }) => (
               <Link
-                href="/student/practice"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-orange-200 hover:bg-orange-50/20 transition text-center group"
+                key={href}
+                href={href}
+                className="ds-focus flex flex-col items-center rounded-2xl border border-neutral-200/90 bg-white p-4 text-center shadow-xs transition-colors hover:border-neutral-400"
               >
-                <div className="w-10 h-10 rounded-xl bg-orange-50 text-[#e05934] flex items-center justify-center mb-2">
-                  <BookOpen className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-neutral-800">Practice Quiz</span>
-                <span className="text-[11px] text-neutral-400 mt-0.5">Self Assessment</span>
+                <span className={`mb-2 flex size-10 items-center justify-center rounded-xl ${tone}`} aria-hidden>
+                  <Icon className="size-5" />
+                </span>
+                <span className="text-xs font-bold text-neutral-800">{title}</span>
+                <span className="mt-0.5 text-xs text-neutral-500">{note}</span>
               </Link>
-
-              <Link
-                href="/student/mastery"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-indigo-200 hover:bg-indigo-50/20 transition text-center group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-indigo-50 text-indigo-600 flex items-center justify-center mb-2">
-                  <Target className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-neutral-800">Topic Mastery</span>
-                <span className="text-[11px] text-neutral-400 mt-0.5">Outcome Analytics</span>
-              </Link>
-
-              <Link
-                href="/student/community"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-emerald-200 hover:bg-emerald-50/20 transition text-center group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-emerald-50 text-emerald-600 flex items-center justify-center mb-2">
-                  <Users className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-neutral-800">Peer Hub</span>
-                <span className="text-[11px] text-neutral-400 mt-0.5">Study Groups</span>
-              </Link>
-
-              <Link
-                href="/student/results"
-                className="flex flex-col items-center justify-center p-4 rounded-xl border border-neutral-200 hover:border-blue-200 hover:bg-blue-50/20 transition text-center group"
-              >
-                <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center mb-2">
-                  <TrendingUp className="w-5 h-5" />
-                </div>
-                <span className="text-xs font-bold text-neutral-800">Exam Results</span>
-                <span className="text-[11px] text-neutral-400 mt-0.5">Report Cards</span>
-              </Link>
-            </div>
-          </div>
+            ))}
+          </nav>
         </div>
 
-        {/* Right Column (Span 1) */}
-        <div className="space-y-6">
-          {/* Upcoming Tests & Exams */}
-          <div className="bg-white rounded-2xl border border-neutral-200/90 p-6 shadow-xs flex flex-col justify-between">
-            <div>
-              <div className="flex items-center justify-between mb-4">
-                <h2 className="text-base font-semibold text-neutral-900">Upcoming Tests</h2>
-                <Clock className="w-4 h-4 text-neutral-400" />
-              </div>
-
-              <div className="space-y-3.5 mb-6">
-                {dash.upcomingTests && dash.upcomingTests.length > 0 ? (
-                  dash.upcomingTests.map((test, idx) => (
-                    <div
-                      key={test.id || idx}
-                      className="flex items-center gap-3.5 p-3 rounded-xl border border-neutral-100 bg-neutral-50/50"
-                    >
-                      <div className="w-12 h-12 rounded-xl bg-white border border-neutral-200 flex flex-col items-center justify-center shrink-0 shadow-2xs">
-                        <span className="text-[11px] font-bold text-neutral-400 uppercase leading-tight">
-                          {test.dateStr ? test.dateStr.split('\n')[0] : 'AUG'}
+        <div className="flex flex-col gap-6">
+          <section className={card}>
+            <h2 className="mb-4 text-base font-semibold text-neutral-900">Next deadlines</h2>
+            {dash.upcomingTests.length > 0 ? (
+              <ul className="mb-5 flex flex-col gap-3">
+                {dash.upcomingTests.map((test) => {
+                  const [month, day] = test.dateStr.split('\n');
+                  return (
+                    <li key={test.id}>
+                      <Link
+                        href={`/assignments/${test.id}`}
+                        className="ds-focus flex items-center gap-3.5 rounded-xl border border-neutral-200/90 p-3 transition-colors hover:border-neutral-400"
+                      >
+                        <span className="flex size-12 shrink-0 flex-col items-center justify-center rounded-xl border border-neutral-200">
+                          <span className="text-xs leading-tight font-bold text-neutral-500">{month}</span>
+                          <span className="text-base leading-tight font-extrabold text-neutral-900">{day}</span>
                         </span>
-                        <span className="text-base font-extrabold text-neutral-900 leading-tight">
-                          {test.dateStr ? test.dateStr.split('\n')[1] : '30'}
-                        </span>
-                      </div>
-                      <div className="min-w-0">
-                        <h4 className="text-sm font-bold text-neutral-900 truncate">
-                          {test.title}
-                        </h4>
-                        <p className="text-xs text-neutral-500 font-medium truncate mt-0.5">
-                          {test.time ? `Due ${test.time}` : 'Due date set'}
-                        </p>
-                      </div>
-                    </div>
-                  ))
-                ) : (
-                  <div className="text-center py-6 text-neutral-400 text-xs">
-                    No scheduled exams for the next 7 days.
-                  </div>
-                )}
-              </div>
-            </div>
+                        <span className="min-w-0 truncate text-sm font-bold text-neutral-900">{test.title}</span>
+                      </Link>
+                    </li>
+                  );
+                })}
+              </ul>
+            ) : (
+              <p className="mb-5 py-4 text-sm text-neutral-500">No upcoming deadlines.</p>
+            )}
+            <LinkButton href="/student/assessments" variant="secondary" className="w-full">
+              See all assessments
+            </LinkButton>
+          </section>
 
-            <Link
-              href="/student/assessments"
-              className="w-full py-2.5 rounded-xl border border-neutral-200 hover:bg-neutral-50 text-neutral-700 text-xs font-bold text-center transition-colors shadow-2xs block"
-            >
-              View Full Exam Schedule
-            </Link>
-          </div>
-
-          {/* AI Learning Insight Card */}
-          <div className="bg-neutral-900 text-white rounded-2xl p-6 shadow-sm relative overflow-hidden">
-            <div className="flex items-center gap-2 text-amber-400 text-xs font-bold uppercase tracking-wider mb-3">
-              <Sparkles className="w-4 h-4 fill-amber-400" />
-              <span>Personalized AI Guidance</span>
-            </div>
-            <p className="text-neutral-300 text-sm leading-relaxed mb-6 font-normal">
-              {dash.aiInsight?.recommendedTopic ? (
+          <section className="rounded-2xl bg-neutral-900 p-6 text-white shadow-sm">
+            <h2 className="mb-3 flex items-center gap-2 text-sm font-bold text-amber-300">
+              <Sparkles className="size-4" aria-hidden /> What to study next
+            </h2>
+            <p className="mb-6 text-sm leading-relaxed text-neutral-200">
+              {insight ? (
                 <>
-                  Based on your recent <strong className="text-white">{dash.aiInsight.performanceArea || 'coursework'}</strong> performance, we recommend reviewing <strong className="text-amber-300 border-b border-amber-400/50 pb-0.5 font-semibold">{dash.aiInsight.recommendedTopic}</strong> prior to the upcoming assessment.
+                  {insight.before}
+                  <strong className="font-semibold text-white">{insight.topic}</strong>
+                  {insight.after}
                 </>
               ) : (
-                'Review your recent topics and practice quizzes to receive personalized AI recommendations and study plans.'
+                'Finish a practice quiz to see which topics need work.'
               )}
             </p>
             <Link
-              href="/student/practice"
-              className="inline-flex items-center justify-between w-full px-4 py-2.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-neutral-700 text-white text-xs font-bold transition-colors"
+              href="/student/study-plan"
+              className="ds-focus flex min-h-11 items-center justify-between rounded-xl border border-neutral-700 bg-neutral-800 px-4 text-xs font-bold transition-colors hover:bg-neutral-700"
             >
-              <span>Launch Recommended Practice</span>
-              <ArrowRight className="w-4 h-4 text-amber-400" />
+              Open my study plan <ArrowRight className="size-4 text-amber-300" aria-hidden />
             </Link>
-          </div>
+          </section>
         </div>
       </div>
     </div>

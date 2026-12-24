@@ -33,10 +33,9 @@ export class QuizAnalyticsService {
 
     const averageConfidence = totalConfidence / totalQuestions;
 
-    // Simulated Mastery Update
-    // In a real application, we evaluate right/wrong answers.
-    // For this demonstration, we'll increment mastery based on the number of questions answered.
-    const newMasteryLevel = Math.min(100, session.masteryLevel + (totalQuestions * 2));
+    // Mastery is the share of questions the server marked correct.
+    const attempts = Array.isArray(session.attempts) ? (session.attempts as Array<{ isCorrect?: boolean } | null>) : [];
+    const newMasteryLevel = Math.round((attempts.filter((a) => a?.isCorrect === true).length / totalQuestions) * 100);
 
     await prisma.quizSession.update({
       where: { id: sessionId },

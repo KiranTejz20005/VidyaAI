@@ -14,63 +14,7 @@ export const listNotifications = async (req: Request, res: Response): Promise<vo
   const userId = getRequestUserId(req);
   const { page, limit } = parsePagination(req);
 
-  let total = await prisma.notification.count({ where: { userId } });
-
-  // Auto-create persistent database notifications in PostgreSQL if user has 0 notifications
-  if (total === 0 && userId) {
-    const user = await prisma.user.findUnique({
-      where: { id: userId },
-      select: { organizationId: true },
-    });
-
-    if (user?.organizationId) {
-      await prisma.notification.createMany({
-        data: [
-          {
-            userId,
-            organizationId: user.organizationId,
-            title: 'Attendance Alert',
-            message: 'Attendance submission required for Data Structures (Sec A).',
-            type: 'alert',
-            isRead: false,
-          },
-          {
-            userId,
-            organizationId: user.organizationId,
-            title: 'Assessment Generated',
-            message: 'Mid-Term Question Paper successfully generated.',
-            type: 'assignment',
-            isRead: false,
-          },
-          {
-            userId,
-            organizationId: user.organizationId,
-            title: 'Resource Center',
-            message: 'New curriculum textbook indexed into PGVector database.',
-            type: 'doc',
-            isRead: false,
-          },
-          {
-            userId,
-            organizationId: user.organizationId,
-            title: 'Outcome Mapping',
-            message: 'CO-PO Weightages approved by Academic Committee.',
-            type: 'team',
-            isRead: true,
-          },
-          {
-            userId,
-            organizationId: user.organizationId,
-            title: 'System Update',
-            message: 'VidyaAI Automated Grader & AI Copilot updated to v2.4.',
-            type: 'deploy',
-            isRead: true,
-          },
-        ],
-      });
-      total = 5;
-    }
-  }
+  const total = await prisma.notification.count({ where: { userId } });
 
   const notifications = await prisma.notification.findMany({
     where: { userId },
@@ -140,12 +84,15 @@ export const savePreferences = async (req: Request, res: Response): Promise<void
   const userId = getRequestUserId(req);
   const { emailNotifications, pushNotifications, digestFrequency, types } = req.body;
 
-  const prefs = { emailNotifications, pushNotifications, digestFrequency, types };
+  // `preferences` also holds the user's other settings (theme, class, roll number), so merge into it.
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { preferences: true } });
+  const current = user?.preferences && typeof user.preferences === 'object' && !Array.isArray(user.preferences) ? user.preferences : {};
+  const changes = Object.fromEntries(
+    Object.entries({ emailNotifications, pushNotifications, digestFrequency, types }).filter(([, value]) => value !== undefined),
+  );
+  const prefs = { ...current, ...changes };
 
-  await prisma.user.update({
-    where: { id: userId },
-    data: { preferences: prefs as any },
-  });
+  await prisma.user.update({ where: { id: userId }, data: { preferences: prefs } });
 
   sendSuccess(res, { data: serializePreferences(prefs), message: 'Preferences saved' });
 };

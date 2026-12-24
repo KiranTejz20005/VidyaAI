@@ -1,7 +1,9 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
+import toast from 'react-hot-toast';
+import { getDashboardRoute } from '@/utils/navigation';
 import { Bell, ChevronDown, Menu, LogOut, Settings, ArrowLeft, Building2 } from 'lucide-react';
 import { useSidebarStore } from '@/store/sidebar.store';
 import { useAuthStore } from '@/store/auth.store';
@@ -12,7 +14,6 @@ import Link from 'next/link';
 
 export function Topbar() {
   const pathname = usePathname();
-  const router = useRouter();
   const { user, logout } = useAuthStore();
   const { items: notificationItems, fetchNotifications } = useNotificationStore();
   const unreadNotificationCount = notificationItems.filter((i) => i.isUnread).length;
@@ -54,12 +55,10 @@ export function Topbar() {
     setIsSwitching(false);
     setIsOrgSwitcherOpen(false);
     if (success) {
-      const state = useAuthStore.getState();
-      if (state.user?.role === 'SUPER_ADMIN') {
-        router.push('/super-admin');
-      } else {
-        router.push('/dashboard');
-      }
+      // A full load drops everything the stores still hold for the previous organization.
+      window.location.assign(getDashboardRoute(user?.role ?? ''));
+    } else {
+      toast.error('Could not switch organization');
     }
   };
 
@@ -150,7 +149,9 @@ export function Topbar() {
                   e.stopPropagation();
                   setIsOrgSwitcherOpen(!isOrgSwitcherOpen);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-100 text-xs font-semibold text-neutral-700 hover:bg-neutral-200 transition-colors border border-neutral-200/60"
+                aria-label="Switch organization"
+                aria-expanded={isOrgSwitcherOpen}
+                className="ds-focus flex min-h-10 items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-100 text-xs font-semibold text-neutral-700 hover:bg-neutral-200 transition-colors border border-neutral-200/60"
               >
                 <Building2 className="w-3.5 h-3.5 text-neutral-500" />
                 <span className="hidden sm:inline max-w-[100px] truncate">
@@ -191,7 +192,8 @@ export function Topbar() {
           )}
 
           {/* Notifications Bell Pill Button */}
-          <div className="relative">
+          {/* On phones the panel is placed against the header, so it spans the screen. */}
+          <div className="sm:relative">
             <button
               onClick={(e) => {
                 e.stopPropagation();
@@ -199,7 +201,8 @@ export function Topbar() {
               }}
               className="ds-press ds-focus w-10 h-10 rounded-full bg-neutral-50 border border-neutral-200/80 flex items-center justify-center text-neutral-600 hover:bg-neutral-100 hover:text-neutral-900 transition-colors relative"
               title="Notifications"
-              aria-label="Notifications"
+              aria-label={unreadNotificationCount > 0 ? `Notifications, ${unreadNotificationCount} unread` : 'Notifications'}
+              aria-expanded={isNotificationOpen}
             >
               <Bell className="w-4 h-4" />
               {unreadNotificationCount > 0 && (
@@ -212,7 +215,7 @@ export function Topbar() {
             {isNotificationOpen && (
               <div
                 onClick={(e) => e.stopPropagation()}
-                className="absolute right-0 mt-2 w-80 sm:w-96 z-50"
+                className="absolute inset-x-3 top-full z-50 sm:left-auto sm:right-0 sm:mt-2 sm:w-96"
               >
                 <Notification2 onClose={() => setIsNotificationOpen(false)} />
               </div>
@@ -228,6 +231,7 @@ export function Topbar() {
               }}
               className="relative p-0.5 rounded-full border border-neutral-200/80 hover:border-neutral-300 hover:ring-2 hover:ring-neutral-200/60 transition-colors cursor-pointer group"
               aria-label="User Profile Menu"
+              aria-expanded={isDropdownOpen}
               title={displayName}
             >
               <div className="relative shrink-0">
@@ -243,7 +247,6 @@ export function Topbar() {
                     userInitials || 'U'
                   )}
                 </div>
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
               </div>
             </button>
 
@@ -258,7 +261,7 @@ export function Topbar() {
                     {displayName}
                   </p>
                   <p className="text-[11px] text-neutral-400 truncate">
-                    {user?.email || 'user@vidyaai.com'}
+                    {user?.email}
                   </p>
                   {user?.role && (
                     <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">

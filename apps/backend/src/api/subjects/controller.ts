@@ -5,11 +5,12 @@ import { parsePagination, buildPagination } from '../common/pagination';
 import { sendSuccess, sendCreated } from '../common/response';
 import { ApiError } from '../common/errors';
 import { serializeSubject, serializeSubjectSyllabus } from './serializers';
+import { ROSTER_OWNER } from '../../services/learning-intelligence.service';
 import type { CreateSubjectDto, UpdateSubjectDto } from './dto';
 
 /** Loads a subject (class group) only when it belongs to the caller's tenant. */
 async function findSubjectInOrg(req: Request, id: string) {
-  const subject = await prisma.classGroup.findFirst({ where: { id, ...orgScope(req) } });
+  const subject = await prisma.classGroup.findFirst({ where: { id, userId: { not: ROSTER_OWNER }, ...orgScope(req) } });
   if (!subject) throw ApiError.notFound('Subject not found');
   return subject;
 }
@@ -18,7 +19,7 @@ export async function listSubjects(req: Request, res: Response): Promise<void> {
   const { page, limit, sort, order, search } = parsePagination(req);
   const orgId = requireRequestOrgId(req);
 
-  const where: any = { organizationId: orgId };
+  const where: any = { organizationId: orgId, userId: { not: ROSTER_OWNER } };
   if (search) {
     where.OR = [
       { name: { contains: search, mode: 'insensitive' } },

@@ -53,6 +53,9 @@ export interface EvaluationDto {
   score: number;
   totalMarks: number;
   generalFeedback: string;
+  /** Send back as `expectedVersion` when editing marks, so two graders cannot overwrite each other. */
+  version?: number;
+  reviewStatus?: string;
   criteriaGrades: CriteriaGradeDto[];
   answerRegions?: any[];
   questions?: any[];

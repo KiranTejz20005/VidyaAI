@@ -5,6 +5,17 @@ import { logger } from '../utils/logger';
 
 const dailyLimitService = new DailyLimitService(getRedisClient());
 
+type LimitedAction = 'quiz' | 'paper' | 'assignment';
+
+/** A server or AI-provider failure must not use up one of the few daily attempts. */
+function refundOnServerError(req: Request, res: Response, type: LimitedAction): void {
+  const { id, role } = req.user!;
+  res.on('finish', () => {
+    if (res.statusCode < 500) return;
+    dailyLimitService.refund(id, role, type).catch((err) => logger.warn({ err, type }, '[DailyLimit] Could not refund a failed request'));
+  });
+}
+
 /**
  * Middleware to check daily limits for quiz generation
  */
@@ -42,6 +53,7 @@ export const checkQuizDailyLimit = async (req: Request, res: Response, next: Nex
       return;
     }
 
+    refundOnServerError(req, res, 'quiz');
     next();
   } catch (error) {
     logger.error(error, '[DailyLimit] Error checking quiz limit');
@@ -86,6 +98,7 @@ export const checkPaperDailyLimit = async (req: Request, res: Response, next: Ne
       return;
     }
 
+    refundOnServerError(req, res, 'paper');
     next();
   } catch (error) {
     logger.error(error, '[DailyLimit] Error checking paper limit');
@@ -130,6 +143,7 @@ export const checkAssignmentDailyLimit = async (req: Request, res: Response, nex
       return;
     }
 
+    refundOnServerError(req, res, 'assignment');
     next();
   } catch (error) {
     logger.error(error, '[DailyLimit] Error checking assignment limit');

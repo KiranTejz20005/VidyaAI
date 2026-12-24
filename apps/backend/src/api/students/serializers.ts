@@ -32,7 +32,7 @@ export function serializeStudentProgress(data: Record<string, unknown>): Student
     studentId: data.studentId as string,
     overallProgress: data.overallProgress as number,
     completionRate: data.completionRate as number,
-    averageScore: data.averageScore as number,
+    averageScore: data.averageScore as number | null,
     totalAssignments: data.totalAssignments as number,
     completedAssignments: data.completedAssignments as number,
     timeSpent: data.timeSpent as number,
@@ -43,7 +43,7 @@ export function serializeStudentProgress(data: Record<string, unknown>): Student
 export function serializeStudentPerformance(data: Record<string, unknown>): StudentPerformanceResponseDto {
   return {
     studentId: data.studentId as string,
-    overallAverage: data.overallAverage as number,
+    overallAverage: data.overallAverage as number | null,
     recentTrend: data.recentTrend as number[],
     subjectBreakdown: data.subjectBreakdown as Record<string, unknown>[],
     strengths: data.strengths as string[],

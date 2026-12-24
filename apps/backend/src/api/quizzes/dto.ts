@@ -59,20 +59,6 @@ export interface GenerateQuizDto {
   organizationId?: string;
 }
 
-export interface ShareQuizDto {
-  sessionId: string;
-  recipientEmail?: string;
-  expiresInHours?: number;
-}
-
-export interface SharedQuizDto {
-  id: string;
-  sessionId: string;
-  shareToken: string;
-  expiresAt: string;
-  session: QuizSessionDto;
-}
-
 export interface AdaptiveQuizStartDto {
   topic: string;
   subject: string;

@@ -7,8 +7,9 @@ import {
 } from 'lucide-react';
 import { ResourceTable } from '@/components/library/ResourceTable';
 import { UploadModal } from '@/components/library/UploadModal';
-import { LibraryResource, LibraryService } from '@/services/library.service';
-import toast from 'react-hot-toast';
+import { fetchLibraryResources, type LibraryResource } from '@/services/library.service';
+import { ErrorState } from '@/design-system';
+import { apiErrorMessage } from '@/lib/api-error';
 import { NativeSelect } from '@/components/ui/native-select';
 
 const SUBJECTS = ['All', 'Math', 'Science', 'English', 'History', 'Computer Science', 'Art', 'General'];
@@ -17,34 +18,38 @@ const RESOURCE_TYPES = ['All', 'Document', 'PDF', 'Video', 'Presentation', 'Imag
 export default function TeacherLibraryPage() {
   const [resources, setResources] = useState<LibraryResource[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
   const [isUploadOpen, setIsUploadOpen] = useState(false);
   const [search, setSearch] = useState('');
+  const [searchTerm, setSearchTerm] = useState('');
   const [subject, setSubject] = useState('All');
   const [resourceType, setResourceType] = useState('All');
 
   const fetchResources = useCallback(async () => {
     try {
       setLoading(true);
-      const data = await LibraryService.getResources({
+      setError(null);
+      const data = await fetchLibraryResources({
         subject: subject !== 'All' ? subject : undefined,
         resourceType: resourceType !== 'All' ? resourceType : undefined,
-        search: search.trim() || undefined,
+        search: searchTerm || undefined,
       });
       setResources(data);
-    } catch {
-      toast.error('Failed to load library resources');
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Failed to load library resources'));
     } finally {
       setLoading(false);
     }
-  }, [subject, resourceType, search]);
+  }, [subject, resourceType, searchTerm]);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setSearchTerm(search.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [search]);
 
   useEffect(() => {
     fetchResources();
   }, [fetchResources]);
-
-  const handleEdit = (resource: LibraryResource) => {
-    toast.success(`Resource editor opened for: ${resource.title}`);
-  };
 
   const resourceCount = resources.length;
   const docCount = resources.filter((r) => r.resourceType === 'Document' || r.resourceType === 'PDF').length;
@@ -107,7 +112,8 @@ export default function TeacherLibraryPage() {
         <div className="relative w-full sm:max-w-md">
           <Search className="w-4 h-4 text-neutral-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
           <input
-            type="text"
+            type="search"
+            aria-label="Search resources"
             placeholder="Search resources by title, keyword, or author..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
@@ -150,10 +156,11 @@ export default function TeacherLibraryPage() {
               <div key={i} className="skeleton h-14 rounded-xl" />
             ))}
           </div>
+        ) : error ? (
+          <ErrorState message={error} onRetry={fetchResources} />
         ) : (
           <ResourceTable
             resources={resources}
-            onEdit={handleEdit}
             onRefresh={fetchResources}
           />
         )}

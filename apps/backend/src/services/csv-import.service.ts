@@ -8,9 +8,12 @@ import { resolveAssignableRole } from './admin/user.service';
 import type { AdminActor } from './admin/admin-scope';
 import * as argon2 from 'argon2';
 import { generateTemporaryPassword } from '../security/credentials';
+import type { ImportedAccount } from './admin/roster-import.service';
 
 export interface CsvImportReport {
   created: number;
+  /** Handed to the administrator once, in the same form as the roster import. Never log it. */
+  accounts: ImportedAccount[];
   skipped: number;
   duplicates: number;
   invalidEmails: number;
@@ -20,6 +23,7 @@ export interface CsvImportReport {
 export const processCsvImport = async (filePath: string, organizationId: string, _createdById: string, actor: Pick<AdminActor, 'isSuperAdmin'>): Promise<CsvImportReport> => {
   const report: CsvImportReport = {
     created: 0,
+    accounts: [],
     skipped: 0,
     duplicates: 0,
     invalidEmails: 0,
@@ -41,6 +45,7 @@ export const processCsvImport = async (filePath: string, organizationId: string,
     const existingEmails = new Set(existingUsers.map(u => u.email.toLowerCase()));
 
     const usersToCreate: any[] = [];
+    const tempPasswords = new Map<string, string>();
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
@@ -80,7 +85,9 @@ export const processCsvImport = async (filePath: string, organizationId: string,
       }
 
       // Per-user temporary password (never a shared default like Welcome@123).
-      const passwordHash = await argon2.hash(generateTemporaryPassword());
+      const tempPassword = generateTemporaryPassword();
+      tempPasswords.set(email, tempPassword);
+      const passwordHash = await argon2.hash(tempPassword);
       usersToCreate.push({
         email,
         passwordHash,
@@ -99,15 +106,12 @@ export const processCsvImport = async (filePath: string, organizationId: string,
       for (let i = 0; i < usersToCreate.length; i += chunkSize) {
         const chunk = usersToCreate.slice(i, i + chunkSize);
         
-        await prisma.$transaction(async (tx) => {
-          await tx.user.createMany({
+        const createdUsers = await prisma.$transaction(async (tx) => {
+          // Returns only the rows it inserted: somebody who registered meanwhile keeps their own password.
+          const createdUsers = await tx.user.createManyAndReturn({
             data: chunk,
-            skipDuplicates: true
-          });
-          
-          const createdUsers = await tx.user.findMany({
-            where: { email: { in: chunk.map(u => u.email) } },
-            select: { id: true, role: true }
+            skipDuplicates: true,
+            select: { id: true, role: true, email: true, firstName: true, lastName: true },
           });
           
           const roles = await tx.role.findMany();
@@ -127,9 +131,17 @@ export const processCsvImport = async (filePath: string, organizationId: string,
               skipDuplicates: true
             });
           }
+          return createdUsers;
         });
         
-        report.created += chunk.length;
+        report.created += createdUsers.length;
+        for (const user of createdUsers) {
+          report.accounts.push({
+            name: `${user.firstName} ${user.lastName}`,
+            email: user.email,
+            tempPassword: tempPasswords.get(user.email) ?? '',
+          });
+        }
       }
     }
 

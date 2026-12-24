@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import path from 'path';
 import prisma from '../config/prisma';
+import { saveUploadedSubmission } from '../services/submission-file.service';
 import { evaluateSubmission, extractTextFromFile, overrideEvaluation } from '../services/grader.service';
 import { AuditService } from '../services/audit.service';
 import {
@@ -63,7 +64,14 @@ export const uploadQuestionPaper = async (req: Request, res: Response): Promise<
       return;
     }
 
-    const questionPaperText = await extractTextFromFile(file.path, file.mimetype);
+    let questionPaperText: string;
+    try {
+      questionPaperText = await extractTextFromFile(file.path, file.mimetype);
+    } catch (err) {
+      logger.warn({ err, assignmentId }, '[Grader:uploadQuestionPaper] unreadable file');
+      res.status(422).json({ success: false, error: 'No readable text was found in this question paper. Try a clearer scan or a PDF with text.' });
+      return;
+    }
     const relativeQpPath = `/uploads/${file.filename}`;
     const config = await prisma.assignmentGradingConfig.upsert({
       where: { assignmentId },
@@ -114,6 +122,8 @@ export const bulkAIEvaluation = async (req: Request, res: Response): Promise<voi
       where: {
         assignmentId,
         organizationId: orgId,
+        // Unsubmitted attempts have nothing to grade.
+        fileType: { notIn: ['DRAFT', 'NONE'] },
         status: { notIn: ['GRADED', 'RESULT_PUBLISHED', 'ARCHIVED'] },
       },
       select: { id: true },
@@ -155,7 +165,7 @@ export const getSubmissionEvaluation = async (req: Request, res: Response): Prom
     
     let studentText = '';
     if (evaluation?.submission) {
-      studentText = await extractTextFromFile(evaluation.submission.fileUrl, evaluation.submission.fileType);
+      studentText = await extractTextFromFile(evaluation.submission.fileUrl, evaluation.submission.fileType).catch(() => '');
     }
     
     const config = await prisma.assignmentGradingConfig.findUnique({
@@ -251,16 +261,7 @@ export const listSubmissions = async (req: Request, res: Response): Promise<void
     const userMap = new Map(users.map((u) => [u.id, u]));
     const submissionsWithUsers = submissions.map((sub) => {
       const user = userMap.get(sub.studentId);
-      let fileUrl = '';
-      if (typeof sub.fileUrl === 'string' && sub.fileUrl.trim()) {
-        const trimmed = sub.fileUrl.trim();
-        if (/^https?:\/\//i.test(trimmed)) {
-          fileUrl = trimmed;
-        } else {
-          const filename = path.basename(trimmed.replace(/\\/g, '/'));
-          fileUrl = filename ? `/uploads/${filename}` : trimmed;
-        }
-      }
+      const fileUrl = sub.fileUrl.trim() ? `/grading/submissions/${sub.id}/file` : '';
       return {
         ...sub,
         fileUrl,
@@ -296,7 +297,7 @@ export const uploadSubmission = async (req: Request, res: Response): Promise<voi
     for (const file of files) {
       const stem = path.basename(file.originalname, path.extname(file.originalname)).trim().toLowerCase();
       const studentId = `uploaded:${stem || file.filename}`;
-      const relativeFileUrl = `/uploads/${file.filename}`;
+      const relativeFileUrl = await saveUploadedSubmission(file, { assignmentId, studentId });
       const submission = await prisma.studentSubmission.upsert({
         where: { assignmentId_studentId: { assignmentId, studentId } },
         create: { assignmentId, studentId, organizationId: orgId, fileUrl: relativeFileUrl, fileType: file.mimetype, status: 'SUBMITTED' },

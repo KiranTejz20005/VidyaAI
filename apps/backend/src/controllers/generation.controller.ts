@@ -4,6 +4,8 @@ import { generateSingleQuestion, generateMultipleQuestions, GeneratedQuestion } 
 import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 import { v4 as uuidv4 } from 'uuid';
+import { LearningIntelligenceService } from '../services/learning-intelligence.service';
+import { scoreChoices } from '../utils/choice-answer';
 import { StreakService } from '../services/streak.service';
 import { processUploadedFiles } from '../services/document-extractor.service';
 
@@ -184,7 +186,6 @@ export const saveQuizSession = async (req: Request, res: Response): Promise<void
       bloomLevel,
       timeLimitSeconds,
       timeTakenSeconds,
-      score,
       attempts,
       questions,
     } = req.body;
@@ -209,9 +210,11 @@ export const saveQuizSession = async (req: Request, res: Response): Promise<void
         timeLimitSeconds: Number(timeLimitSeconds) || questions.length * 60,
         timeTakenSeconds: Number(timeTakenSeconds) || 0,
         totalQuestions: questions.length,
-        score: Number(score) || 0,
+        // Marked here from the questions, never taken from the browser.
+        score: scoreChoices(questions, attempts),
         attempts: attempts || {},
         userId,
+        organizationId: req.user?.organizationId ?? null,
         questions: {
           create: questions.map((q: any, idx: number) => ({
             questionIndex: idx,
@@ -293,10 +296,11 @@ export const updateQuizSession = async (req: Request, res: Response): Promise<vo
       res.status(401).json({ success: false, error: 'Authentication required' });
       return;
     }
-    const { score, timeTakenSeconds, attempts } = req.body;
+    const { timeTakenSeconds, attempts } = req.body;
 
     const session = await prisma.quizSession.findUnique({
       where: { id },
+      include: { questions: { orderBy: { questionIndex: 'asc' } } },
     });
 
     if (!session || session.userId !== userId) {
@@ -304,15 +308,28 @@ export const updateQuizSession = async (req: Request, res: Response): Promise<vo
       return;
     }
 
+    const answers = attempts && typeof attempts === 'object' ? attempts : session.attempts;
+    const score = scoreChoices(session.questions, answers);
+    const seconds = Number(timeTakenSeconds);
+    const finished = Number.isFinite(seconds);
+
     const updatedSession = await prisma.quizSession.update({
       where: { id },
       data: {
-        score: score !== undefined ? Number(score) : session.score,
-        timeTakenSeconds: timeTakenSeconds !== undefined ? Number(timeTakenSeconds) : session.timeTakenSeconds,
-        attempts: attempts || session.attempts,
+        score,
+        // A finished session always has a duration: history and analytics use it to tell the two apart.
+        ...(finished ? { timeTakenSeconds: Math.max(1, Math.round(seconds)) } : {}),
+        attempts: answers,
       },
-      include: { questions: true },
+      include: { questions: { orderBy: { questionIndex: 'asc' } } },
     });
+
+    if (finished && session.questions.length > 0) {
+      const percentage = (score / session.questions.length) * 100;
+      await LearningIntelligenceService.recordPracticeResult(userId, session.topic, percentage).catch((err) =>
+        logger.warn({ err, sessionId: id }, 'Quiz saved, but the mastery profile was not updated'),
+      );
+    }
 
     res.json({ success: true, data: updatedSession });
   } catch (error) {

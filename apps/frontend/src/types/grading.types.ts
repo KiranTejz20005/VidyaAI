@@ -31,12 +31,12 @@ export interface Submission {
   studentName?: string;
   fileUrl: string;
   fileType: string;
-  status: 'PENDING' | 'GRADED' | 'FAILED';
+  status: 'SUBMITTED' | 'UNDER_REVIEW' | 'GRADED' | 'RESULT_PUBLISHED';
   submittedAt: string;
   evaluatedAt?: string;
   score?: number;
   totalMarks?: number;
-  evaluations?: Array<{ score: number; totalMarks?: number }>;
+  evaluations?: Array<{ score: number; totalMarks?: number; aiConfidence?: number | null; isOverridden?: boolean }>;
 }
 
 export interface CriteriaGrade {
@@ -62,6 +62,21 @@ export interface Evaluation {
   studentText?: string;
   /** Staff-only: criteria of the rubric attached to the assignment. */
   rubricCriteria?: Array<{ id: string; name: string; maxMarks: number }>;
+}
+
+/** What GET /grading/submissions/:id/evaluation returns to staff. */
+export interface EvaluationDetail extends Evaluation {
+  /** Send back as `expectedVersion` when editing marks. */
+  version?: number;
+  reviewStatus?: string;
+  isOverridden?: boolean;
+  /** The AI's own items, one per question. Teacher edits live in `criteriaGrades`. */
+  questions?: Array<Record<string, unknown>>;
+  answerRegions?: unknown;
+  pages?: unknown;
+  submission?: { id: string; fileUrl: string; fileType: string };
+  /** Why `studentText` is empty, when the submitted file could not be read. */
+  studentTextError?: string;
 }
 
 export interface GradeOverrideData {

@@ -37,7 +37,10 @@ import {
 } from 'recharts';
 import { format } from 'date-fns';
 import toast from 'react-hot-toast';
-import { Button, Dialog, Input, Select } from '@/design-system';
+import { Button, Dialog, ErrorState, Input, Select } from '@/design-system';
+import { CredentialsDialog, type CredentialsReport } from '@/components/admin/CredentialsDialog';
+import { readCredential, serverMessage } from '@/lib/admin-accounts';
+import { formatDuration, formatMs } from '@/lib/admin-format';
 
 interface SuperAdminDashboardData {
   totalOrganizations: number;
@@ -60,7 +63,7 @@ interface SuperAdminDashboardData {
   };
   aiModelMetrics: Array<{
     model: string;
-    avgLatencyMs: number;
+    avgLatencyMs: number | null;
     status: string;
     sharePercent: number;
   }>;
@@ -88,10 +91,10 @@ interface SuperAdminDashboardData {
     action: string;
     entity?: string;
     user: string;
-    userEmail: string;
+    userEmail: string | null;
     userRole: string;
     organization: string;
-    ipAddress: string;
+    ipAddress: string | null;
     createdAt: string;
   }>;
 }
@@ -99,6 +102,9 @@ interface SuperAdminDashboardData {
 export default function SuperAdminDashboard() {
   const [data, setData] = useState<SuperAdminDashboardData | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  // New temporary passwords, held only while the one-time dialog is open.
+  const [credentials, setCredentials] = useState<CredentialsReport | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeChartTab, setActiveChartTab] = useState<'ai' | 'users' | 'assessments'>('ai');
 
@@ -124,9 +130,10 @@ export default function SuperAdminDashboard() {
       const res = await api.get('/super-admin/dashboard/stats');
       if (res.data?.success) {
         setData(res.data.data);
+        setLoadError(null);
       }
-    } catch (err: any) {
-      console.error('Failed to load dashboard metrics:', err);
+    } catch (err) {
+      setLoadError(serverMessage(err, 'The dashboard could not be loaded.'));
     } finally {
       setLoading(false);
       setIsRefreshing(false);
@@ -152,14 +159,19 @@ export default function SuperAdminDashboard() {
     }
     try {
       setIsCreatingOrg(true);
-      await api.post('/super-admin/organizations', {
+      const res = await api.post('/super-admin/organizations', {
         name: orgName.trim(),
         code: orgCode.trim().toUpperCase(),
         email: orgEmail.trim() || undefined,
         adminEmail: orgAdminEmail.trim() || undefined,
         plan: orgPlan,
       });
-      toast.success(`Organization "${orgName}" provisioned successfully!`);
+      const credential = readCredential(res.data, { name: `${orgName.trim()} admin`, email: orgAdminEmail });
+      if (credential) {
+        setCredentials({ title: 'Organization and admin account created', accounts: [credential] });
+      } else {
+        toast.success(`${orgName.trim()} created`);
+      }
       setIsProvisionModalOpen(false);
       setOrgName('');
       setOrgCode('');
@@ -167,7 +179,7 @@ export default function SuperAdminDashboard() {
       setOrgAdminEmail('');
       loadData();
     } catch (err: any) {
-      toast.error(err?.response?.data?.error || 'Failed to create organization');
+      toast.error(serverMessage(err, 'The organization could not be created.'));
     } finally {
       setIsCreatingOrg(false);
     }
@@ -191,17 +203,16 @@ export default function SuperAdminDashboard() {
       setBroadcastTitle('');
       setBroadcastMessage('');
     } catch (err: any) {
-      toast.error('Failed to send broadcast');
+      toast.error(serverMessage(err, 'The announcement could not be sent.'));
     } finally {
       setIsBroadcasting(false);
     }
   };
 
-  const formatUptime = (sec: number) => {
-    if (sec < 3600) return `${Math.max(1, Math.round(sec / 60))}m`;
-    if (sec < 86400) return `${Math.round(sec / 3600)}h`;
-    return `${Math.round(sec / 86400)}d`;
-  };
+  const measuredLatencies = (data?.aiModelMetrics ?? [])
+    .map((m) => m.avgLatencyMs)
+    .filter((ms): ms is number => typeof ms === 'number' && ms > 0);
+
   const stats = data || {
     totalOrganizations: 0,
     activeOrganizations: 0,
@@ -244,8 +255,25 @@ export default function SuperAdminDashboard() {
     );
   }
 
+  if (!data) {
+    return (
+      <ErrorState
+        message={loadError ?? 'The dashboard could not be loaded.'}
+        onRetry={() => {
+          setLoading(true);
+          void loadData();
+        }}
+      />
+    );
+  }
+
   return (
     <div className="max-w-[1600px] mx-auto text-slate-900 font-sans flex flex-col gap-6 pb-16">
+      {loadError && (
+        <p role="status" className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2.5 text-xs font-medium text-amber-800">
+          These figures could not be refreshed: {loadError}
+        </p>
+      )}
       {/* ── 1. Top Command Center Hero (Clean Light Aesthetic) ── */}
       <div className="relative overflow-hidden rounded-3xl bg-white border border-neutral-200/90 p-6 md:p-8 text-neutral-900 shadow-xs">
         <div className="relative z-10 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
@@ -253,7 +281,7 @@ export default function SuperAdminDashboard() {
             <div className="flex items-center gap-2.5 mb-2.5">
               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-[11px] font-bold tracking-wide uppercase">
                 <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                API online • up {formatUptime(stats.processUptimeSeconds)}
+                API online • up {formatDuration(stats.processUptimeSeconds)}
               </span>
               {stats.aiModelMetrics.length > 0 && (
                 <span className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-neutral-100 text-neutral-700 text-[11px] font-medium border border-neutral-200">
@@ -267,7 +295,7 @@ export default function SuperAdminDashboard() {
               Super Admin Control Plane
             </h1>
             <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1 max-w-2xl">
-              Global multi-tenant governance, AI model gateway orchestration, security telemetry, and cross-organization identity management.
+              Organizations, accounts, AI usage and audit activity across the platform.
             </p>
           </div>
 
@@ -325,9 +353,9 @@ export default function SuperAdminDashboard() {
           <div className="flex items-center gap-2.5 p-3 rounded-2xl bg-neutral-50/80 border border-neutral-200/60">
             <Zap className="w-4 h-4 text-amber-600 shrink-0" />
             <div>
-              <div className="text-[11px] text-neutral-400 uppercase font-bold">Live Sessions</div>
+              <div className="text-[11px] text-neutral-400 uppercase font-bold">Sessions</div>
               <div className="font-extrabold text-neutral-900 text-sm">
-                {stats.activeSessions} <span className="text-[11px] text-emerald-600 font-medium">Active Now</span>
+                {stats.activeSessions} <span className="text-[11px] text-neutral-500 font-medium">not signed out</span>
               </div>
             </div>
           </div>
@@ -387,7 +415,7 @@ export default function SuperAdminDashboard() {
             color: 'text-purple-600',
             bg: 'bg-purple-50',
             border: 'border-purple-100',
-            badge: stats.aiModelMetrics.length ? `${Math.round(stats.aiModelMetrics.reduce((a, m) => a + m.avgLatencyMs, 0) / stats.aiModelMetrics.length)}ms avg` : 'No AI traffic yet',
+            badge: measuredLatencies.length ? `${formatMs(measuredLatencies.reduce((a, ms) => a + ms, 0) / measuredLatencies.length)} avg` : 'No AI traffic yet',
             badgeColor: 'text-purple-700 bg-purple-50',
           },
           {
@@ -403,7 +431,7 @@ export default function SuperAdminDashboard() {
           },
           {
             title: 'API UPTIME',
-            value: formatUptime(stats.processUptimeSeconds),
+            value: formatDuration(stats.processUptimeSeconds),
             sub: 'Since last restart',
             icon: Database,
             color: 'text-indigo-600',
@@ -420,7 +448,7 @@ export default function SuperAdminDashboard() {
             color: 'text-rose-600',
             bg: 'bg-rose-50',
             border: 'border-rose-100',
-            badge: 'Verified',
+            badge: '24h',
             badgeColor: 'text-rose-700 bg-rose-50',
           },
         ].map((kpi, idx) => {
@@ -469,7 +497,7 @@ export default function SuperAdminDashboard() {
                 Multi-Tenant Activity & AI Throughput
               </h2>
               <p className="text-xs text-neutral-500 font-medium mt-0.5">
-                Real-time query volume, concurrent user sessions, and assessment generation trends
+                AI activity, active users and assessments over the last 7 days
               </p>
             </div>
 
@@ -623,7 +651,7 @@ export default function SuperAdminDashboard() {
                 <p className="text-xs text-neutral-500 font-medium">Model load distribution & latency</p>
               </div>
               <Link
-                href="/super-admin/ai"
+                href="/super-admin/providers"
                 className="p-1.5 rounded-lg border border-neutral-200 hover:bg-neutral-50 text-neutral-600"
                 title="Configure Models"
               >
@@ -654,7 +682,7 @@ export default function SuperAdminDashboard() {
                   </div>
 
                   <div className="flex items-center justify-between text-[11px] text-neutral-500">
-                    <span>Avg Latency: <strong className="text-neutral-800">{model.avgLatencyMs}ms</strong></span>
+                    <span>Avg Latency: <strong className="text-neutral-800">{formatMs(model.avgLatencyMs || null)}</strong></span>
                     <span>Load: <strong className="text-neutral-800">{model.sharePercent}%</strong></span>
                   </div>
 
@@ -670,9 +698,9 @@ export default function SuperAdminDashboard() {
           </div>
 
           <div className="pt-4 mt-4 border-t border-neutral-100 flex items-center justify-between">
-            <span className="text-xs font-semibold text-neutral-500">Fallback Failover Active</span>
+            <span className="text-xs text-neutral-500">Since the API last restarted</span>
             <Link
-              href="/super-admin/ai"
+              href="/super-admin/providers"
               className="text-xs font-bold text-[#e05934] hover:underline flex items-center gap-1"
             >
               Model Gateway <ArrowRight className="w-3 h-3" />
@@ -692,7 +720,7 @@ export default function SuperAdminDashboard() {
                   Institutional Tenants & Organizations
                 </h3>
                 <p className="text-xs text-neutral-500 font-medium">
-                  Active educational institutions, seat allocation, and environment health
+                  Recently added institutions
                 </p>
               </div>
               <Link
@@ -774,7 +802,7 @@ export default function SuperAdminDashboard() {
           </div>
 
           <div className="pt-4 mt-2 border-t border-neutral-100 flex items-center justify-between text-xs">
-            <span className="text-neutral-500 font-medium">Multi-tenant database isolation active</span>
+            <span className="text-neutral-500 font-medium">Newest organizations first</span>
             <Link
               href="/super-admin/organizations"
               className="font-bold text-[#e05934] hover:underline flex items-center gap-1"
@@ -790,7 +818,7 @@ export default function SuperAdminDashboard() {
             <div className="flex items-center justify-between pb-4 mb-4 border-b border-neutral-100">
               <div>
                 <h3 className="text-base font-extrabold text-neutral-900">Security & Audit Stream</h3>
-                <p className="text-xs text-neutral-500 font-medium">Real-time tamper-evident event log</p>
+                <p className="text-xs text-neutral-500 font-medium">Latest recorded events</p>
               </div>
               <Link
                 href="/super-admin/audit"
@@ -821,9 +849,11 @@ export default function SuperAdminDashboard() {
 
                     <div className="flex items-center justify-between text-[11px] text-neutral-500">
                       <span className="truncate">{log.user} ({log.userRole})</span>
-                      <span className="font-mono text-[10px] text-neutral-400 bg-neutral-200/60 px-1.5 py-0.5 rounded">
-                        {log.ipAddress}
-                      </span>
+                      {log.ipAddress && (
+                        <span className="font-mono text-[11px] text-neutral-500 bg-neutral-200/60 px-1.5 py-0.5 rounded">
+                          {log.ipAddress}
+                        </span>
+                      )}
                     </div>
                   </div>
                 ))
@@ -832,7 +862,7 @@ export default function SuperAdminDashboard() {
           </div>
 
           <div className="pt-4 mt-4 border-t border-neutral-100 flex items-center justify-between">
-            <span className="text-xs text-neutral-500 font-medium">256-bit Hash Protected</span>
+            <span className="text-xs text-neutral-500 font-medium">Refreshes every 15 seconds</span>
             <Link
               href="/super-admin/audit"
               className="text-xs font-bold text-[#e05934] hover:underline flex items-center gap-1"
@@ -864,8 +894,8 @@ export default function SuperAdminDashboard() {
           },
           {
             title: 'AI Gateway',
-            sub: 'Models, tokens, rate limits',
-            href: '/super-admin/ai',
+            sub: 'Providers, spend, latency',
+            href: '/super-admin/providers',
             icon: Cpu,
             color: 'text-[#e05934]',
             bg: 'bg-orange-50',
@@ -880,7 +910,7 @@ export default function SuperAdminDashboard() {
           },
           {
             title: 'System Health',
-            sub: 'Latency, queues & pools',
+            sub: 'Database, cache, API process',
             href: '/super-admin/system-health',
             icon: Activity,
             color: 'text-emerald-600',
@@ -926,7 +956,7 @@ export default function SuperAdminDashboard() {
         title="Provision New Organization"
       >
         <p className="text-xs text-neutral-500 -mt-2 mb-4">
-          Instantly deploy an isolated educational institution environment
+          Adding an admin email also creates that account, with a temporary password shown once.
         </p>
         <form onSubmit={handleQuickProvision} className="space-y-4">
           <Input
@@ -956,9 +986,9 @@ export default function SuperAdminDashboard() {
               onChange={(e) => setOrgPlan(e.target.value)}
               options={[
                 { value: 'ENTERPRISE', label: 'Enterprise Tier' },
-                { value: 'GROWTH', label: 'Growth Tier' },
                 { value: 'PRO', label: 'Professional' },
                 { value: 'STARTER', label: 'Starter / Pilot' },
+                { value: 'FREE', label: 'Free' },
               ]}
             />
           </div>
@@ -985,11 +1015,13 @@ export default function SuperAdminDashboard() {
               Cancel
             </Button>
             <Button type="submit" variant="primary" size="sm" loading={isCreatingOrg}>
-              {isCreatingOrg ? 'Provisioning...' : 'Deploy Institution'}
+              {isCreatingOrg ? 'Creating...' : 'Create organization'}
             </Button>
           </div>
         </form>
       </Dialog>
+
+      <CredentialsDialog report={credentials} onClose={() => setCredentials(null)} />
 
       {/* ── 7. Global Broadcast Announcement Modal ── */}
       <Dialog
@@ -998,7 +1030,7 @@ export default function SuperAdminDashboard() {
         title="Broadcast System Announcement"
       >
         <p className="text-xs text-neutral-500 -mt-2 mb-4">
-          Send an instantaneous operational notice to all registered organization administrators
+          Sends an in-app notification to every organization admin
         </p>
         <form onSubmit={handleSendBroadcast} className="space-y-4">
           <Input

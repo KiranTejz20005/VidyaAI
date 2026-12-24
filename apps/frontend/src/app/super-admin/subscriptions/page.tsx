@@ -15,6 +15,7 @@ import { formatDate } from '@/utils/format';
 import { motion } from 'framer-motion';
 import { useConfirm } from '@/design-system/ConfirmDialog';
 import { EmptyState, ErrorState, Input } from '@/design-system';
+import { serverMessage } from '@/lib/admin-accounts';
 
 interface OrgSubscription {
   id: string;
@@ -25,6 +26,15 @@ interface OrgSubscription {
   status: string;
   expiresAt: string;
   createdAt: string;
+}
+
+/** The API nests the organization; older responses had flat organizationName/organizationCode fields. */
+function toRow(raw: OrgSubscription & { organization?: { name?: string; code?: string } | null }): OrgSubscription {
+  return {
+    ...raw,
+    organizationName: raw.organization?.name ?? raw.organizationName ?? 'Unknown organization',
+    organizationCode: raw.organization?.code ?? raw.organizationCode ?? '–',
+  };
 }
 
 const PLANS = ['FREE', 'STARTER', 'PRO', 'ENTERPRISE'] as const;
@@ -48,11 +58,10 @@ export default function SuperAdminSubscriptions() {
     try {
       setLoading(true);
       const res = await api.get('/admin/billing/subscriptions');
-      if (res.data?.success) setList(res.data.data || []);
+      if (res.data?.success) setList((res.data.data || []).map(toRow));
       setLoadError(null);
-    } catch {
-      setLoadError('Failed to load subscriptions');
-      toast.error('Failed to load subscriptions');
+    } catch (err) {
+      setLoadError(serverMessage(err, 'Failed to load subscriptions'));
     } finally {
       setLoading(false);
     }
@@ -65,13 +74,11 @@ export default function SuperAdminSubscriptions() {
   const handleChangePlan = async (orgId: string, orgName: string, newPlan: string) => {
     if (!(await askConfirm({ message: `Change ${orgName}'s tier to ${newPlan}?`, danger: false }))) return;
     try {
-      const res = await api.put(`/admin/billing/subscriptions/${orgId}`, { plan: newPlan });
-      if (res.data?.success) {
-        toast.success(`${orgName} upgraded to ${newPlan}`);
-        load();
-      }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || err.message || 'Plan change failed');
+      await api.put(`/super-admin/organizations/${orgId}/subscription`, { plan: newPlan });
+      toast.success(`${orgName} is now on ${newPlan}`);
+      void load();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The plan could not be changed.'));
     }
   };
 
@@ -95,7 +102,7 @@ export default function SuperAdminSubscriptions() {
             Subscription & License Tiers
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1">
-            Global institutional licensing, seat quotas, and plan modifications
+            The plan each organization is on. Organizations without a subscription record are not listed.
           </p>
         </div>
       </div>
@@ -187,7 +194,7 @@ export default function SuperAdminSubscriptions() {
           <EmptyState
             icon={<CreditCard className="w-10 h-10 text-neutral-300" />}
             title="No Subscriptions Found"
-            description={planFilter || search ? 'Try resetting your search query or tier filters.' : 'No active subscriptions registered.'}
+            description={planFilter || search ? 'Try resetting your search query or tier filters.' : 'No organization has a subscription record yet.'}
           />
         ) : (
           <div className="overflow-x-auto">
@@ -209,7 +216,7 @@ export default function SuperAdminSubscriptions() {
                     <tr key={sub.id} className="hover:bg-neutral-50/60 transition-colors">
                       <td className="py-3.5 px-6">
                         <Link
-                          href={`/super-admin/organizations`}
+                          href={`/super-admin/organizations/${sub.organizationId}`}
                           className="font-bold text-neutral-900 hover:text-[#e05934] transition-colors flex items-center gap-2"
                         >
                           <Building2 className="w-4 h-4 text-neutral-400" />
@@ -234,7 +241,7 @@ export default function SuperAdminSubscriptions() {
                         </span>
                       </td>
                       <td className="py-3.5 px-6 text-neutral-500 font-medium">
-                        {sub.expiresAt ? formatDate(sub.expiresAt) : 'Perpetual / Active'}
+                        {sub.expiresAt ? formatDate(sub.expiresAt) : 'No end date'}
                       </td>
                       <td className="py-3.5 px-6 text-right">
                         <div className="relative inline-block text-left group">
@@ -242,7 +249,7 @@ export default function SuperAdminSubscriptions() {
                             <span>Modify Tier</span>
                             <ChevronRight className="w-3.5 h-3.5" />
                           </button>
-                          <div className="absolute right-0 mt-1 w-36 bg-white border border-neutral-200 rounded-xl shadow-lg z-10 hidden group-hover:block py-1 text-left">
+                          <div className="absolute right-0 mt-1 w-36 bg-white border border-neutral-200 rounded-xl shadow-lg z-10 hidden group-hover:block group-focus-within:block py-1 text-left">
                             {PLANS.filter((p) => p !== sub.plan).map((plan) => (
                               <button
                                 key={plan}

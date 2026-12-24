@@ -3,7 +3,7 @@ import prisma from '../config/prisma';
 import { AnalyticsService } from '../services/analytics.service';
 import { getOrSet, CacheKeys, CacheTTL } from '../api/common/cache';
 import { AppError, NotFoundError, ValidationError } from '../api/common/errors';
-import { getRequestOrgId, orgScope, requireRequestOrgId } from '../security/request-context';
+import { getRequestOrgId, isStudentRole, orgScope, requireRequestOrgId } from '../security/request-context';
 import { assertStudentAccess } from '../api/learning/student-access';
 import { logger } from '../utils/logger';
 
@@ -29,9 +29,9 @@ export const getDashboardStats = async (req: Request, res: Response) => {
         where: { organizationId: orgId }
       });
 
-      // Pending reviews = this organization's student submissions not yet graded
+      // Handed in and waiting to be graded. Unfinished attempts and published results are not pending.
       const pendingReviews = await prisma.studentSubmission.count({
-        where: { organizationId: orgId, status: { not: 'GRADED' } }
+        where: { organizationId: orgId, status: { in: ['SUBMITTED', 'UNDER_REVIEW'] } }
       });
 
       const bloomDistribution = await prisma.questionBank.groupBy({
@@ -78,7 +78,11 @@ export const getStudentStats = async (req: Request, res: Response): Promise<void
   const { studentId } = req.params;
   await assertStudentAccess(req, studentId);
   try {
-    const stats = await AnalyticsService.getStudentPerformance(studentId, getRequestOrgId(req));
+    const stats = await AnalyticsService.getStudentPerformance(
+      studentId,
+      getRequestOrgId(req),
+      isStudentRole(req.user?.role) ? 'student' : 'staff',
+    );
     res.json({ success: true, data: stats });
   } catch (error) {
     logger.error({ err: error }, '[Analytics:getStudentStats] failed');

@@ -1,17 +1,5 @@
 import prisma from '../config/prisma';
-import { env } from '../config/env';
-import OpenAI from 'openai';
-
-let nvidiaClient: OpenAI | null = null;
-function getNvidia(): OpenAI {
-  if (!nvidiaClient) {
-    nvidiaClient = new OpenAI({
-      apiKey: env.NVIDIA_API_KEY || 'dummy-key',
-      baseURL: 'https://integrate.api.nvidia.com/v1',
-    });
-  }
-  return nvidiaClient;
-}
+import { aiList, aiText, writeTeachingContent } from './ai/teaching-content';
 
 export interface LessonCreateInput {
   title: string;
@@ -45,44 +33,7 @@ Output JSON format exactly like:
   "content": "Full detailed lesson plan body in beautifully styled markdown format"
 }`;
 
-  let objectivesVal = input.objectives;
-  let activitiesVal: string[] = [];
-  let assessmentsVal: string[] = [];
-  let contentVal = '';
-
-  try {
-    const response = await getNvidia().chat.completions.create({
-      model: 'meta/llama-3.1-8b-instruct',
-      messages: [
-        { role: 'system', content: 'You are an educational curriculum planner. Always output valid JSON.' },
-        { role: 'user', content: prompt },
-      ],
-      temperature: 0.3,
-      max_tokens: 2500,
-    });
-
-    const text = response.choices[0]?.message?.content || '{}';
-    const parsed = JSON.parse(text.replace(/```json|```/gi, '').trim());
-
-    objectivesVal = parsed.objectives || objectivesVal;
-    activitiesVal = parsed.activities || [];
-    assessmentsVal = parsed.assessments || [];
-    contentVal = parsed.content || 'Failed to generate curriculum body content.';
-  } catch (err) {
-    // Fallback static plan
-    contentVal = `## ${input.title} Lesson Plan
-### Topic Objectives:
-${input.objectives}
-
-### Activities
-- Group discussion on core concepts.
-- Practice worksheets.
-
-### Evaluation
-- Individual short quiz at the end of class.`;
-    activitiesVal = ['Group Discussion', 'Practice Worksheet'];
-    assessmentsVal = ['Short quiz'];
-  }
+  const plan = await writeTeachingContent({ intent: 'GenerateLessonPlan', taskInstructions: prompt }, ['content']);
 
   const lessonPlan = await prisma.lessonPlan.create({
     data: {
@@ -90,10 +41,10 @@ ${input.objectives}
       subject: input.subject,
       grade: input.grade,
       duration: input.duration,
-      objectives: objectivesVal,
-      activities: activitiesVal,
-      assessments: assessmentsVal,
-      content: contentVal,
+      objectives: aiText(plan.objectives) || input.objectives,
+      activities: aiList(plan.activities),
+      assessments: aiList(plan.assessments),
+      content: aiText(plan.content),
       userId: input.userId,
       organizationId: input.organizationId ?? null,
     },

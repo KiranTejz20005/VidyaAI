@@ -1,4 +1,5 @@
 import type { ReviewQueueItem, ReviewStatus } from '@/types/grading-review.types';
+import type { BulkEvaluateJob, BulkReviewBucket, BulkReviewStatusCounts } from '@/types/grading.types';
 
 /** Low-confidence reason codes -> human labels. Unknown codes are humanised, never dropped. */
 const REASON_LABELS: Record<string, string> = {
@@ -203,4 +204,91 @@ export function publishSummaryText(r: {
   if (r.alreadyPublished.length) parts.push(`${r.alreadyPublished.length} already published`);
   if (r.blocked.length) parts.push(`${r.blocked.length} blocked`);
   return parts.join(', ');
+}
+
+/** What /bulk-assessment/jobs returns. `submissions` is present only when one job is read. */
+export interface BulkJobResponse {
+  id: string;
+  assignmentId: string;
+  status: string;
+  progress: number;
+  counts: { total: number; succeeded: number; failed: number; awaitingReview: number };
+  error?: string | null;
+  createdAt: string;
+  completedAt?: string | null;
+  submissions?: Array<{ submissionId: string; status: string; reasonCodes?: unknown; error?: string | null }>;
+}
+
+const JOB_STATUSES: ReadonlyArray<BulkEvaluateJob['status']> = [
+  'queued',
+  'processing',
+  'cancelling',
+  'cancelled',
+  'completed',
+  'failed',
+];
+
+export function toBulkEvaluateJob(job: BulkJobResponse): BulkEvaluateJob {
+  const items = job.submissions ?? [];
+  const reasonCounts: Record<string, number> = {};
+  for (const item of items) {
+    for (const code of Array.isArray(item.reasonCodes) ? item.reasonCodes : []) {
+      reasonCounts[String(code)] = (reasonCounts[String(code)] ?? 0) + 1;
+    }
+  }
+  const errors = [...new Set([job.error, ...items.map((i) => i.error)].filter((e): e is string => Boolean(e)))];
+  const status = job.status.toLowerCase() as BulkEvaluateJob['status'];
+  return {
+    jobId: job.id,
+    assignmentId: job.assignmentId,
+    status: JOB_STATUSES.includes(status) ? status : 'processing',
+    progress: job.progress ?? 0,
+    total: job.counts.total,
+    // `succeeded` already includes the submissions that await review.
+    completed: job.counts.succeeded,
+    failed: job.counts.failed,
+    errors: errors.length > 0 ? errors : undefined,
+    reasonCounts,
+    createdAt: job.createdAt,
+    completedAt: job.completedAt ?? undefined,
+  };
+}
+
+export function isJobActive(status: BulkEvaluateJob['status']): boolean {
+  return status === 'queued' || status === 'processing' || status === 'cancelling';
+}
+
+/**
+ * Tile counts. A submission that is being graded, or whose grading failed, is still an ungraded row
+ * in the list, so those are taken out of "pending" rather than counted twice.
+ */
+export function bulkReviewCounts(buckets: readonly BulkReviewBucket[], job: BulkEvaluateJob | null): BulkReviewStatusCounts {
+  const count = (bucket: BulkReviewBucket) => buckets.filter((b) => b === bucket).length;
+  const ungraded = count('pending_processing');
+  const inFlight = job && isJobActive(job.status) ? Math.max(0, job.total - job.completed - job.failed) : 0;
+  const processing = Math.min(ungraded, inFlight);
+  const failed = Math.min(ungraded - processing, job?.failed ?? 0);
+  return {
+    total: buckets.length,
+    pendingProcessing: ungraded - processing - failed,
+    processing,
+    evaluated: count('evaluated'),
+    failed,
+    awaitingReview: count('awaiting_review'),
+    finalized: count('finalized'),
+  };
+}
+
+export function retryableSubmissionIds(job: Pick<BulkJobResponse, 'submissions'>): string[] {
+  return (job.submissions ?? [])
+    .filter((s) => s.status === 'FAILED' || s.status === 'CANCELLED')
+    .map((s) => s.submissionId);
+}
+
+/** The server's own words for a failed request, or `fallback`. */
+export function requestErrorMessage(err: unknown, fallback: string): string {
+  const data = (err as HttpErr & { response?: { data?: { message?: unknown } } })?.response?.data;
+  if (typeof data?.error === 'string') return data.error;
+  if (typeof data?.message === 'string') return data.message;
+  return err instanceof Error && err.message ? err.message : fallback;
 }

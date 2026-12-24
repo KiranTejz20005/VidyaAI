@@ -3,6 +3,7 @@ import { sendSuccess, sendError } from '../utils/api-response';
 import { requireRequestOrgId, getRequestUserId } from '../security/request-context';
 import { logger } from '../utils/logger';
 import prisma from '../config/prisma';
+import { saveKnowledgeFile } from '../services/submission-file.service';
 import { ingestionQueue } from '../queues/ingestion.queue';
 
 export class IngestionController {
@@ -25,7 +26,7 @@ export class IngestionController {
         const document = await prisma.knowledgeDocument.create({
           data: {
             filename: file.originalname,
-            fileUrl: file.path,
+            fileUrl: await saveKnowledgeFile(file, organizationId),
             organizationId,
             status: 'GENERATING',
           },

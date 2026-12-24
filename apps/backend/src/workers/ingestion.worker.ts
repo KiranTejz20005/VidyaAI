@@ -1,7 +1,8 @@
-import { Worker, Job } from 'bullmq';
+import { Worker, Job, UnrecoverableError } from 'bullmq';
 import { getBullRedisClient } from '../config/redis';
 import { INGESTION_QUEUE_NAME } from '../queues/ingestion.queue';
-import { ingestDocument } from '../services/rag.service';
+import { DocumentNotIndexableError, ingestDocument } from '../services/rag.service';
+import { SubmissionFileUnavailableError } from '../services/submission-file.service';
 import prisma from '../config/prisma';
 import path from 'path';
 import { logger } from '../utils/logger';
@@ -61,6 +62,9 @@ export function createIngestionWorker(): Worker<IngestionJobData> {
       logger.error(`Error ingesting document ${filename}: ${error}`);
       if (data.documentId) {
         await prisma.knowledgeDocument.update({ where: { id: data.documentId }, data: { status: 'FAILED' } }).catch((statusErr) => logger.error({ statusErr, documentId: data.documentId }, 'Failed to mark KnowledgeDocument FAILED'));
+      }
+      if (error instanceof DocumentNotIndexableError || error instanceof SubmissionFileUnavailableError) {
+        throw new UnrecoverableError(error.message);
       }
       throw error;
     }

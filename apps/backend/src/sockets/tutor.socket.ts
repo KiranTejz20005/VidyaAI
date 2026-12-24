@@ -1,3 +1,4 @@
+import { AppError } from '../api/common/errors';
 import type { Socket } from 'socket.io';
 import { AITutorService } from '../services/ai-tutor.service';
 import { StreakService } from '../services/streak.service';
@@ -142,7 +143,7 @@ export function registerTutorSocketHandlers(socket: TutorSocket): void {
       // Internal error details (provider/DB messages) are logged, never sent to the client.
       socket.emit('tutor:error', {
         requestId,
-        error: 'Tutor stream failed',
+        error: error instanceof AppError ? error.message : 'Tutor stream failed',
       });
     } finally {
       if (activeStreams.get(streamKey) === abortController) activeStreams.delete(streamKey);

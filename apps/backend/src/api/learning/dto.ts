@@ -34,7 +34,8 @@ export interface StudyPlanDto {
 
 export interface LearningInsightDto {
   studentId: string;
-  averageScore: number;
+  /** Null until something has been graded. */
+  averageScore: number | null;
   growthTrend: string;
   weakAreas: string[];
   recommendedFocus: string[];

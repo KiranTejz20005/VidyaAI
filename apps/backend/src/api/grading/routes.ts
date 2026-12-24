@@ -16,6 +16,7 @@ import {
   getBulkEvaluateJobStatus,
 } from './controller';
 import { uploadQuestionPaper, uploadSubmission } from '../../controllers/grader.controller';
+import { getSubmissionFile } from './submission-file.controller';
 import { uploadMiddleware } from '../../middlewares/upload.middleware';
 import {
   assignmentIdParamSchema,
@@ -84,6 +85,13 @@ router.post(
   gradePermission,
   validate(submissionIdParamSchema),
   asyncHandler(evaluateSubmissionById),
+);
+router.get(
+  '/submissions/:submissionId/file',
+  gradeStaff,
+  gradePermission,
+  validate(submissionIdParamSchema),
+  asyncHandler(getSubmissionFile),
 );
 router.get(
   '/submissions/:submissionId/evaluation',

@@ -86,8 +86,8 @@ export function QuizGeneratorForm({ formData, setFormData, onSubmit, loading }: 
         </div>
 
         <div className="input-group" style={{ marginTop: 14 }}>
-          <label className="label">Reference Context (Optional)</label>
-          <textarea rows={4} className="input" placeholder="Paste syllabus or reference material here... Avoid pasting images or file paths." value={formData.context} onChange={e => setFormData({...formData, context: e.target.value})} style={{ resize: 'none' }} />
+          <label className="label" htmlFor="quiz-context">Reference Context (Optional)</label>
+          <textarea id="quiz-context" rows={4} className="input" placeholder="Paste syllabus or reference material here... Avoid pasting images or file paths." value={formData.context} onChange={e => setFormData({...formData, context: e.target.value})} style={{ resize: 'none' }} />
         </div>
 
         <Button type="submit" variant="primary" loading={loading} icon={<Sparkles size={18} />} style={{ padding: 12, marginTop: 16, width: '100%' }}>

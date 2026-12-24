@@ -5,7 +5,6 @@ export interface AdditionalAnswerRegion {
   widthPercent: number;
   heightPercent: number;
   label?: string;
-  segmentTitle?: string;
 }
 
 export interface AnswerRegion {
@@ -16,104 +15,54 @@ export interface AnswerRegion {
   heightPercent: number; // 0 to 100
   label?: string;
   spansMultiplePages?: boolean;
-  continuationNote?: string;
   additionalRegions?: AdditionalAnswerRegion[];
 }
 
+export type QuestionStatus = 'answered' | 'unanswered' | 'partial' | 'incorrect' | 'unmatched';
+
 export interface QuestionItem {
   id: string;
-  number: string; // e.g. "1", "2", "11 a.", "11 b.", "11 (a)", "11 (b)"
-  mainNumber: string; // e.g. "1", "2", "11"
-  subPart?: string; // e.g. "a", "b"
+  number: string; // e.g. "1", "11 (a)"
   text: string;
-  maxMarks: number;
-  marksAwarded: number;
-  status: 'answered' | 'unanswered' | 'partial' | 'incorrect' | 'unmatched';
+  /** null when neither the grade nor the paper states a maximum. */
+  maxMarks: number | null;
+  /** null when the grader returned no mark for this question. */
+  marksAwarded: number | null;
+  status: QuestionStatus;
   aiFeedback: string;
   suggestedSolution?: string;
   studentAnswerText?: string;
-  orderInAnswerSheet?: number;
-  isOutOfOrder?: boolean;
   answerRegion?: AnswerRegion;
-  keyConcepts?: string[];
   section?: string;
-  questionType?: 'mcq' | 'short' | 'long' | 'diagram' | 'numerical';
-  criteriaBreakdown?: {
-    criterion: string;
-    marks: number;
-    maxMarks: number;
-  }[];
-}
-
-export interface OcrQuestion {
-  id: string;
-  number: string;
-  mainNumber: string;
-  subPart?: string;
-  text: string;
-  maxMarks: number;
-  section?: string;
-  type?: 'mcq' | 'short' | 'long' | 'diagram' | 'numerical';
-  keyConcepts?: string[];
-  confidence?: number;
-  rawSnippet?: string;
-}
-
-export interface OcrResultData {
-  rawOcrText: string;
-  examTitle: string;
-  subject: string;
-  grade: string;
-  totalMarks: number;
-  ocrEngine: string;
-  confidenceScore: number;
-  extractedQuestions: OcrQuestion[];
-  sections: { name: string; instructions?: string; totalMarks?: number }[];
-}
-
-export interface UnmatchedAnswerItem {
-  id: string;
-  label: string;
-  page: number;
-  topPercent: number;
-  leftPercent: number;
-  widthPercent: number;
-  heightPercent: number;
-  extractedText: string;
-  aiNote: string;
+  isMcq: boolean;
+  /** Set only when this question's mark is stored on its own and can be edited on its own. */
+  criterionId?: string;
 }
 
 export interface AnswerSheetPage {
   pageNumber: number;
   title: string;
-  imageType?: 'handwritten-canvas' | 'custom-image';
-  imageUrl?: string;
 }
 
 export interface AssessmentData {
-  id: string;
+  submissionId: string;
+  assignmentId: string;
   title: string;
   subject: string;
-  grade: string;
   studentName: string;
-  rollNumber: string;
-  school: string;
-  date: string;
-  totalMarksAwarded: number;
-  maxTotalMarks: number;
-  questionPaperFile: {
-    name: string;
-    size: string;
-    pages: number;
-  };
-  answerSheetFile: {
-    name: string;
-    size: string;
-    pages: number;
-  };
+  submittedAt?: string;
+  /** Stored total. It is not the sum of the questions when a rubric was used. */
+  score: number;
+  totalMarks: number;
+  generalFeedback: string;
+  /** Sent back when saving a mark, so two graders cannot overwrite each other. */
+  version: number | null;
+  isPublished: boolean;
+  isOverridden: boolean;
+  usesRubric: boolean;
   questions: QuestionItem[];
-  unmatchedAnswers: UnmatchedAnswerItem[];
+  /** Empty for work without page images (typed answers, Word files). */
   pages: AnswerSheetPage[];
-  ocrResult?: OcrResultData;
+  studentText?: string;
+  studentTextError?: string;
 }
-

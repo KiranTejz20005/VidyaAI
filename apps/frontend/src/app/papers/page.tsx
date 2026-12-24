@@ -27,19 +27,29 @@ import { useAssignments } from '@/hooks/useAssignments';
 import { deleteAssignment as deleteAssignmentRequest } from '@/services/assignment.service';
 import { api } from '@/lib/api';
 import type { Assignment } from '@/types/assignment.types';
+import { assignmentStatusLabel } from '@/lib/exam';
 import { useConfirm } from '@/design-system/ConfirmDialog';
 
+const BADGE_CLASS: Record<string, string> = {
+  GENERATING: 'badge-generating',
+  QUEUED: 'badge-queued',
+  COMPLETED: 'badge-completed',
+  PARTIALLY_GENERATED: 'badge-warning',
+  PENDING_APPROVAL: 'badge-pending',
+  APPROVED: 'badge-completed',
+  PUBLISHED: 'badge-completed',
+  ACTIVE: 'badge-completed',
+  REJECTED: 'badge-failed',
+  FAILED: 'badge-failed',
+};
+
+const FILTERS = ['All', 'DRAFT', 'GENERATING', 'COMPLETED', 'PARTIALLY_GENERATED', 'PENDING_APPROVAL', 'APPROVED', 'PUBLISHED', 'FAILED'];
+
+const hasPaper = (status: Assignment['status']): boolean =>
+  ['COMPLETED', 'PARTIALLY_GENERATED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'PUBLISHED', 'ACTIVE', 'ARCHIVED'].includes(status);
+
 function StatusBadge({ status }: { status: Assignment['status'] }) {
-  const config: Record<string, { cls: string; label: string }> = {
-    draft:               { cls: 'badge-draft',      label: 'Draft' },
-    queued:              { cls: 'badge-queued',     label: 'Queued' },
-    generating:          { cls: 'badge-generating', label: 'Generating' },
-    completed:           { cls: 'badge-completed',  label: 'Completed' },
-    failed:              { cls: 'badge-failed',     label: 'Failed' },
-    partially_generated: { cls: 'badge-warning',    label: 'Partially Generated' },
-  };
-  const { cls, label } = config[status] ?? config.draft;
-  return <span className={`badge ${cls}`}>{label}</span>;
+  return <span className={`badge ${BADGE_CLASS[status] ?? 'badge-draft'}`}>{assignmentStatusLabel(status)}</span>;
 }
 
 function CardMenu({
@@ -68,7 +78,7 @@ function CardMenu({
     return () => document.removeEventListener('mousedown', onClick);
   }, []);
 
-  const showPdf = assignment.status === 'COMPLETED' || assignment.status === 'PARTIALLY_GENERATED';
+  const showPdf = hasPaper(assignment.status);
 
   return (
     <div ref={ref} style={{ position: 'relative', flexShrink: 0 }}>
@@ -208,7 +218,7 @@ function EmptyState({ isFiltered, assignmentsCount }: { isFiltered: boolean; ass
       </p>
       {!(isFiltered && assignmentsCount > 0) && (
         <div className="empty-state-actions">
-          <Link href="/generate" className="btn btn-dark btn-pill">
+          <Link href="/assignments/create" className="btn btn-dark btn-pill">
             <span style={{ fontSize: 18, fontWeight: 500, lineHeight: 1 }}>+</span>
             Create Your First Assessment
           </Link>
@@ -218,6 +228,8 @@ function EmptyState({ isFiltered, assignmentsCount }: { isFiltered: boolean; ass
   );
 }
 
+const PAGE_SIZE = 24;
+
 export default function PapersPage() {
   const askConfirm = useConfirm();
   const [statusFilter, setStatusFilter] = useState('All');
@@ -225,7 +237,9 @@ export default function PapersPage() {
   const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
   const filterRef = useRef<HTMLDivElement>(null);
   const effectiveStatus = statusFilter === 'All' ? undefined : statusFilter;
-  const { assignments, isLoading, error, phase, reload } = useAssignments(1, effectiveStatus);
+  const [page, setPage] = useState(1);
+  const { assignments, totalCount, isLoading, error, phase, reload } = useAssignments(page, effectiveStatus, PAGE_SIZE);
+  const pageCount = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const router = useRouter();
   const [search, setSearch] = useState('');
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -250,7 +264,7 @@ export default function PapersPage() {
       status ?? assignments.find((a) => a.id === assignmentId)?.status;
     // Always navigate directly to paper page for completed/partial status
     // For draft/generating, show the detail page with generation progress
-    if (resolved === 'COMPLETED' || resolved === 'PARTIALLY_GENERATED') {
+    if (resolved && hasPaper(resolved)) {
       router.push(`/assignments/${assignmentId}/paper`);
     } else {
       // For non-completed statuses, still go to detail page to show generation progress
@@ -281,7 +295,8 @@ export default function PapersPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `paper-${assignmentId}.pdf`;
+      const title = assignments.find((x) => x.id === assignmentId)?.title;
+      a.download = `${(title || 'question_paper').replace(/\s+/g, '_')}.pdf`;
       document.body.appendChild(a);
       a.click();
       document.body.removeChild(a);
@@ -358,7 +373,7 @@ export default function PapersPage() {
             aria-expanded={filterOpen}
           >
             <Filter size={14} className="filter-icon" aria-hidden="true" />
-            <span>{statusFilter === 'All' ? 'All' : statusFilter.replace('_', ' ')}</span>
+            <span>{statusFilter === 'All' ? 'All' : assignmentStatusLabel(statusFilter)}</span>
             <ChevronDown size={14} className={`filter-chevron${filterOpen ? ' open' : ''}`} aria-hidden="true" />
           </button>
           <AnimatePresence>
@@ -370,17 +385,18 @@ export default function PapersPage() {
                 exit={{ opacity: 0, y: -6, scale: 0.98 }}
                 transition={{ duration: 0.14 }}
               >
-                {['All', 'draft', 'queued', 'generating', 'completed', 'partially_generated', 'failed'].map((status) => (
+                {FILTERS.map((status) => (
                   <button
                     key={status}
                     type="button"
                     className={`modern-filter-item${statusFilter === status ? ' active' : ''}`}
                     onClick={() => {
                       setStatusFilter(status);
+                      setPage(1);
                       setFilterOpen(false);
                     }}
                   >
-                    {status === 'All' ? 'All' : status.replace('_', ' ')}
+                    {status === 'All' ? 'All' : assignmentStatusLabel(status)}
                   </button>
                 ))}
               </motion.div>
@@ -390,7 +406,7 @@ export default function PapersPage() {
 
         <div className="search-wrap">
           <Search size={15} className="search-icon" aria-hidden="true" />
-          <input type="text" placeholder="Search Assessment" value={search} onChange={(e) => setSearch(e.target.value)} className="input search-input" aria-label="Search assessments" />
+          <input type="text" placeholder="Search this page" value={search} onChange={(e) => setSearch(e.target.value)} className="input search-input" aria-label="Search assessments" />
         </div>
       </div>
 
@@ -451,7 +467,7 @@ export default function PapersPage() {
               </thead>
               <tbody>
                 {filtered.map((p) => {
-                  const showPdf = p.status === 'COMPLETED' || p.status === 'PARTIALLY_GENERATED';
+                  const showPdf = hasPaper(p.status);
                   return (
                     <tr key={p.id} style={{ borderBottom: '1px solid #F3F4F6', fontSize: 14, transition: 'background 0.1s' }} onMouseEnter={(e) => (e.currentTarget.style.background = '#FAFAFA')} onMouseLeave={(e) => (e.currentTarget.style.background = 'transparent')}>
                       <td style={{ padding: '14px 16px', fontWeight: 600, color: 'var(--text-primary)' }}>{p.title}</td>
@@ -500,6 +516,18 @@ export default function PapersPage() {
             </table>
           </div>
         </div>
+      )}
+
+      {!isLoading && !error && pageCount > 1 && (
+        <nav aria-label="Pages" style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 16, marginTop: 24 }}>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={page <= 1} onClick={() => setPage((p) => p - 1)}>
+            Previous
+          </button>
+          <span style={{ fontSize: 13, color: 'var(--text-secondary)' }}>Page {page} of {pageCount}</span>
+          <button type="button" className="btn btn-secondary btn-sm" disabled={page >= pageCount} onClick={() => setPage((p) => p + 1)}>
+            Next
+          </button>
+        </nav>
       )}
     </div>
   );

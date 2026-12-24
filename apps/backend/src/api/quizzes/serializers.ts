@@ -31,10 +31,10 @@ export function serializeQuizSession(session: any): QuizSessionDto {
     score: session.score ?? undefined,
     totalQuestions: session.totalQuestions ?? (session.questions?.length ?? 0),
     answeredQuestions: session.answeredQuestions ?? 0,
-    timeSpent: session.timeSpent ?? undefined,
+    timeSpent: session.timeTakenSeconds || undefined,
     attempts: session.attempts ?? undefined,
     masteryLevel: session.masteryLevel ?? 0,
-    status: session.status ?? 'IN_PROGRESS',
+    status: session.timeTakenSeconds > 0 ? 'COMPLETED' : 'IN_PROGRESS',
     questions: (session.questions ?? []).map(serializeQuizQuestion),
     createdAt: session.createdAt?.toISOString() ?? new Date().toISOString(),
     updatedAt: session.updatedAt?.toISOString() ?? new Date().toISOString(),
@@ -50,7 +50,7 @@ export function serializeQuizHistory(session: any): QuizHistoryDto {
     score: session.score ?? undefined,
     totalQuestions: session.totalQuestions ?? (session.questions?.length ?? 0),
     masteryLevel: session.masteryLevel ?? 0,
-    status: session.status ?? 'IN_PROGRESS',
+    status: session.timeTakenSeconds > 0 ? 'COMPLETED' : 'IN_PROGRESS',
     createdAt: session.createdAt?.toISOString() ?? new Date().toISOString(),
   };
 }

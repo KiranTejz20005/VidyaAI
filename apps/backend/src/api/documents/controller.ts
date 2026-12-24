@@ -4,6 +4,8 @@ import { requireRequestOrgId } from '../../security/request-context';
 import { parsePagination, buildPagination } from '../common/pagination';
 import { sendSuccess, sendCreated, sendAccepted } from '../common/response';
 import { ApiError } from '../common/errors';
+import { deleteSubmissionFile, saveKnowledgeFile } from '../../services/submission-file.service';
+import { logger } from '../../utils/logger';
 import { ingestionQueue } from '../../queues/ingestion.queue';
 import { serializeDocument } from './serializers';
 
@@ -24,7 +26,7 @@ export async function uploadDocument(req: Request, res: Response): Promise<void>
   const document = await prisma.knowledgeDocument.create({
     data: {
       filename: file.originalname,
-      fileUrl: file.path,
+      fileUrl: await saveKnowledgeFile(file, orgId),
       organizationId: orgId,
     } as any,
   });
@@ -84,7 +86,8 @@ export async function deleteDocument(req: Request, res: Response): Promise<void>
 
   await findOwnDocument(req, id);
 
-  await prisma.knowledgeDocument.delete({ where: { id } });
+  const { fileUrl } = await prisma.knowledgeDocument.delete({ where: { id }, select: { fileUrl: true } });
+  await deleteSubmissionFile(fileUrl).catch((err) => logger.warn({ err, id }, 'Could not delete the stored document file'));
 
   sendSuccess(res, { data: { id }, message: 'Document deleted successfully' });
 }

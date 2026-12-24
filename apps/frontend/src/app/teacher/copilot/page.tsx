@@ -16,13 +16,16 @@ import {
   FileText,
   FileSignature,
   Paperclip,
-  Target,
 } from 'lucide-react';
 import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
 import { Input } from '@/design-system/Input';
-import { useLessonPlanner } from '@/hooks/useLessonPlanner';
+import { useConfirm } from '@/design-system/ConfirmDialog';
+import toast from 'react-hot-toast';
+import { useLessonPlanner, type LessonPlan } from '@/hooks/useLessonPlanner';
+import { apiErrorMessage } from '@/lib/api-error';
+import { MATERIAL_ACCEPT, isIndexableMaterial, uploadMaterial, waitForMaterial } from '@/lib/teacher-material';
 import {
   Attachments,
   AttachmentList,
@@ -30,23 +33,10 @@ import {
   AttachmentTrigger,
   AttachmentMeta,
 } from '@/components/ui/Attachments';
-import {
-  ChainOfThought,
-  ChainOfThoughtTrigger,
-  ChainOfThoughtContent,
-  ChainOfThoughtStep,
-  ChainOfThoughtStepTitle,
-  ChainOfThoughtStepContent,
-} from '@/components/ui/ChainOfThought';
-import {
-  Reasoning,
-  ReasoningTrigger,
-  ReasoningContent,
-} from '@/components/ui/Reasoning';
-import { TextShimmer } from '@/components/ui/TextShimmer';
 import { FeedbackCard } from '@/components/ui/FeedbackCard';
 
 export default function CopilotPage() {
+  const askConfirm = useConfirm();
   const {
     plans,
     loading,
@@ -66,6 +56,8 @@ export default function CopilotPage() {
   const [duration, setDuration] = useState('60');
   const [outcomes, setOutcomes] = useState('');
   const [attachments, setAttachments] = useState<AttachmentMeta[]>([]);
+  const [indexing, setIndexing] = useState(false);
+  const busy = isGenerating || indexing;
 
   // UI State
   const [view, setView] = useState<'GENERATOR' | 'HISTORY' | 'EDITOR'>('GENERATOR');
@@ -81,8 +73,64 @@ export default function CopilotPage() {
     }
   };
 
+  const handleDeletePlan = async (plan: LessonPlan) => {
+    const ok = await askConfirm({
+      title: 'Delete lesson plan',
+      message: `Delete "${plan.title}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (ok) await deletePlan(plan.id);
+  };
+
+  /** Adds the attached files to the school's knowledge base, which plan generation searches. */
+  const indexAttachments = async (): Promise<boolean> => {
+    const files = attachments.map((a) => a.file).filter((f): f is File => f instanceof File);
+    if (files.length === 0) return true;
+
+    const unreadable = files.filter((f) => !isIndexableMaterial(f.name));
+    if (unreadable.length > 0) {
+      toast.error(`These files cannot be read: ${unreadable.map((f) => f.name).join(', ')}. Use PDF, Word (.docx), text or image files.`);
+      return false;
+    }
+
+    setIndexing(true);
+    try {
+      const results = await Promise.all(
+        files.map(async (file) => {
+          try {
+            const material = await uploadMaterial(file);
+            return { name: file.name, outcome: await waitForMaterial(material.id), reason: '' };
+          } catch (err) {
+            return { name: file.name, outcome: 'FAILED' as const, reason: apiErrorMessage(err, '') };
+          }
+        }),
+      );
+      // Uploaded files are stored now; keeping them attached would upload them again next time.
+      setAttachments((prev) => prev.filter((a) => results.some((r) => r.name === a.name && r.outcome === 'FAILED')));
+
+      const failed = results.filter((r) => r.outcome === 'FAILED');
+      const pending = results.filter((r) => r.outcome === 'PENDING');
+      if (failed.length > 0) {
+        toast.error(`Could not read ${failed.map((r) => (r.reason ? `${r.name} (${r.reason})` : r.name)).join(', ')}. Remove it or try another file.`);
+        return false;
+      }
+      if (pending.length > 0) {
+        return askConfirm({
+          title: 'Files are still being processed',
+          message: `${pending.map((r) => r.name).join(', ')} may not be used in this plan yet. Generate anyway?`,
+          confirmLabel: 'Generate anyway',
+        });
+      }
+      return true;
+    } finally {
+      setIndexing(false);
+    }
+  };
+
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!(await indexAttachments())) return;
     const plan = await generatePlan(subject, topic, duration, outcomes);
     if (plan) {
       setView('EDITOR');
@@ -144,7 +192,7 @@ export default function CopilotPage() {
             {title}
           </h3>
           {!isEditing && (
-            <Button variant="outline" size="sm" onClick={startEditing} className="opacity-0 group-hover:opacity-100 transition-opacity">
+            <Button variant="outline" size="sm" onClick={startEditing} aria-label={`Edit ${title}`}>
               Edit
             </Button>
           )}
@@ -153,6 +201,7 @@ export default function CopilotPage() {
         {isEditing ? (
           <div className="space-y-4">
             <textarea
+              aria-label={title}
               value={editValue}
               onChange={e => setEditValue(e.target.value)}
               className="w-full p-4 border border-orange-200 rounded-lg text-sm bg-orange-50/10 font-sans focus:outline-none focus:ring-2 focus:ring-[#e05934]"
@@ -252,7 +301,8 @@ export default function CopilotPage() {
                   size="sm"
                   variant="outline"
                   className="text-red-600 hover:bg-red-50 hover:border-red-200"
-                  onClick={() => deletePlan(p.id)}
+                  aria-label={`Delete ${p.title}`}
+                  onClick={() => handleDeletePlan(p)}
                 >
                   <Trash2 className="w-4 h-4" />
                 </Button>
@@ -292,24 +342,23 @@ export default function CopilotPage() {
         </div>
 
         {/* Lesson Plan viewer */}
-        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-8 md:p-12">
+        <div className="bg-white rounded-2xl shadow-sm border border-slate-200 p-5 sm:p-8 md:p-12">
           {/* Header */}
           <div className="border-b-2 border-slate-800 pb-8 mb-8">
-            <div className="flex justify-between items-start mb-6">
+            <div className="flex flex-wrap justify-between items-start gap-4 mb-6">
               <div>
                 <h1 className="text-3xl font-extrabold text-slate-900 mb-2">{activePlan.title}</h1>
                 <p className="text-lg text-slate-600 font-medium">{activePlan.subject} • {activePlan.duration} Mins</p>
               </div>
-              <div className="text-right text-sm text-slate-500 space-y-1">
+              <div className="text-sm text-slate-500 space-y-1 sm:text-right">
                 <p className="font-semibold text-slate-800">VidyaAI LMS</p>
                 <p>Generated: {new Date(activePlan.createdAt).toLocaleDateString()}</p>
-                <p>Status: Approved</p>
               </div>
             </div>
             <div className="flex flex-wrap items-center justify-between gap-4">
               <div className="flex gap-3">
                 <span className="px-3 py-1 bg-indigo-50 text-indigo-700 rounded-full text-xs font-bold border border-indigo-100">AI Generated</span>
-                <span className="px-3 py-1 bg-emerald-50 text-emerald-700 rounded-full text-xs font-bold border border-emerald-100">Classroom Ready</span>
+                <span className="px-3 py-1 bg-amber-50 text-amber-800 rounded-full text-xs font-bold border border-amber-200">Review before use</span>
               </div>
             </div>
           </div>
@@ -343,60 +392,65 @@ export default function CopilotPage() {
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
       {/* Configuration Panel with Attachments */}
       <div className="lg:col-span-1">
-        <Card className="p-6 sticky top-24 border-indigo-100 shadow-indigo-900/5">
+        <Card className="p-6 lg:sticky lg:top-24 border-indigo-100 shadow-indigo-900/5">
           <div className="flex items-center gap-3 mb-6">
             <div className="w-10 h-10 rounded-xl bg-[#e05934] flex items-center justify-center text-white shadow-md shadow-orange-500/20">
               <Bot className="w-5 h-5" />
             </div>
             <div>
               <h2 className="text-lg font-bold text-slate-900">AI Planner</h2>
-              <p className="text-xs text-slate-500 font-medium">Hybrid RAG & Bloom Engine</p>
+              <p className="text-xs text-slate-500 font-medium">Uses your school&apos;s uploaded materials</p>
             </div>
           </div>
 
           <Attachments
             attachments={attachments}
             onAttachmentsChange={setAttachments}
-            disabled={isGenerating}
+            accept={MATERIAL_ACCEPT}
+            disabled={busy}
           >
             <form onSubmit={handleGenerate} className="space-y-4">
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Subject</label>
+                <label htmlFor="plan-subject" className="block text-xs font-bold text-slate-700 mb-1.5">Subject</label>
                 <Input
+                  id="plan-subject"
                   placeholder="e.g., Computer Science, Physics"
                   value={subject}
                   onChange={e => setSubject(e.target.value)}
-                  disabled={isGenerating}
+                  disabled={busy}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Topic</label>
+                <label htmlFor="plan-topic" className="block text-xs font-bold text-slate-700 mb-1.5">Topic</label>
                 <Input
+                  id="plan-topic"
                   placeholder="e.g., Binary Search Trees, Thermodynamics"
                   value={topic}
                   onChange={e => setTopic(e.target.value)}
-                  disabled={isGenerating}
+                  disabled={busy}
                   required
                 />
               </div>
 
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1.5">Duration (mins)</label>
+                <label htmlFor="plan-duration" className="block text-xs font-bold text-slate-700 mb-1.5">Duration (mins)</label>
                 <Input
+                  id="plan-duration"
+                  min={1}
                   type="number"
                   placeholder="60"
                   value={duration}
                   onChange={e => setDuration(e.target.value)}
-                  disabled={isGenerating}
+                  disabled={busy}
                   required
                 />
               </div>
 
               <div>
                 <div className="flex items-center justify-between mb-1.5">
-                  <label className="block text-xs font-bold text-slate-700">Outcomes / Syllabus Notes</label>
+                  <label htmlFor="plan-outcomes" className="block text-xs font-bold text-slate-700">Outcomes / Syllabus Notes</label>
                   <AttachmentTrigger>
                     <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#e05934] hover:underline cursor-pointer">
                       <Paperclip className="w-3 h-3" /> Attach Files
@@ -404,11 +458,12 @@ export default function CopilotPage() {
                   </AttachmentTrigger>
                 </div>
                 <textarea
+                  id="plan-outcomes"
                   className="w-full h-24 p-3 text-xs border border-slate-300 rounded-xl focus:ring-2 focus:ring-orange-500 focus:border-orange-500 bg-white shadow-xs resize-none"
                   placeholder={"What should students master?\n- Understand core principles\n- Apply concepts to problem solving"}
                   value={outcomes}
                   onChange={e => setOutcomes(e.target.value)}
-                  disabled={isGenerating}
+                  disabled={busy}
                 />
               </div>
 
@@ -416,7 +471,7 @@ export default function CopilotPage() {
               {attachments.length > 0 && (
                 <div className="pt-1">
                   <span className="block text-[11px] font-semibold text-slate-500 mb-1.5">
-                    Attached Syllabus & References ({attachments.length})
+                    Attached files ({attachments.length}). They are added to your school&apos;s shared knowledge base.
                   </span>
                   <AttachmentList>
                     {attachments.map((item, idx) => (
@@ -434,12 +489,12 @@ export default function CopilotPage() {
                 type="submit"
                 variant="primary"
                 className="w-full justify-center h-11 text-sm font-bold shadow-md shadow-orange-500/20 bg-[#e05934] hover:bg-[#c94a2a] text-white"
-                disabled={isGenerating || !subject || !topic}
+                disabled={busy || !subject || !topic}
               >
-                {isGenerating ? (
+                {busy ? (
                   <span className="flex items-center gap-2">
-                    <Loader2 className="w-4 h-4 animate-spin" />
-                    <TextShimmer>Synthesizing Curriculum...</TextShimmer>
+                    <Loader2 className="w-4 h-4 animate-spin motion-reduce:animate-none" />
+                    {indexing ? 'Reading your files…' : 'Generating…'}
                   </span>
                 ) : (
                   <><Sparkles className="w-4 h-4 mr-2" /> Generate Lesson Plan</>
@@ -451,7 +506,7 @@ export default function CopilotPage() {
                 variant="outline"
                 className="w-full justify-center text-xs"
                 onClick={() => setView('HISTORY')}
-                disabled={isGenerating}
+                disabled={busy}
               >
                 <History className="w-3.5 h-3.5 mr-2" /> View Saved Library
               </Button>
@@ -460,101 +515,36 @@ export default function CopilotPage() {
         </Card>
       </div>
 
-      {/* Chain of Thought & Real-Time Reasoning Display */}
       <div className="lg:col-span-2 space-y-6">
-        {isGenerating ? (
-          <div className="space-y-4">
-            <ChainOfThought defaultExpanded={true}>
-              <ChainOfThoughtTrigger
-                isGenerating={true}
-                stats={{
-                  elapsedTime: '1.8s',
-                  tokensPerSec: 48,
-                  stage: 'Constructing Lesson Schema',
-                }}
-              >
-                Generating Lesson Plan for {topic || 'Subject'}
-              </ChainOfThoughtTrigger>
-
-              <ChainOfThoughtContent>
-                <ChainOfThoughtStep status="completed">
-                  <ChainOfThoughtStepTitle
-                    icon={<BookOpen className="w-3.5 h-3.5 text-blue-500" />}
-                    status="completed"
-                    metrics="100% Ingested"
-                  >
-                    Curriculum & Syllabus Knowledge Alignment
-                  </ChainOfThoughtStepTitle>
-                  <ChainOfThoughtStepContent>
-                    Extracted target academic requirements for <strong className="text-neutral-900">{subject || 'Subject'}</strong> ({duration} mins). Cross-referencing {attachments.length > 0 ? `${attachments.length} attached course document(s)` : 'institutional standard syllabus'}.
-                  </ChainOfThoughtStepContent>
-                </ChainOfThoughtStep>
-
-                <ChainOfThoughtStep status="completed">
-                  <ChainOfThoughtStepTitle
-                    icon={<Target className="w-3.5 h-3.5 text-indigo-500" />}
-                    status="completed"
-                    metrics="Bloom Levels 1-4"
-                  >
-                    Bloom&apos;s Taxonomy & Pedagogical Mapping
-                  </ChainOfThoughtStepTitle>
-                  <ChainOfThoughtStepContent>
-                    Mapped cognitive progression: Remember &rarr; Understand &rarr; Apply &rarr; Analyze. Formulated 4 measurable learning objectives aligned with OBE course standards.
-                  </ChainOfThoughtStepContent>
-                </ChainOfThoughtStep>
-
-                <ChainOfThoughtStep status="running">
-                  <ChainOfThoughtStepTitle
-                    icon={<Layers className="w-3.5 h-3.5 text-orange-500" />}
-                    status="running"
-                    metrics="Synthesizing..."
-                  >
-                    Formulating 10+ Classroom Modules & Practical Exercises
-                  </ChainOfThoughtStepTitle>
-                  <ChainOfThoughtStepContent>
-                    Drafting intro hook, active classroom discussion checkpoints, interactive student exercises, and assessment questions.
-                  </ChainOfThoughtStepContent>
-                </ChainOfThoughtStep>
-
-                <ChainOfThoughtStep status="pending">
-                  <ChainOfThoughtStepTitle
-                    icon={<FileSignature className="w-3.5 h-3.5 text-neutral-400" />}
-                    status="pending"
-                    metrics="Queued"
-                  >
-                    Assessment Rubric & Homework Assignment Formulation
-                  </ChainOfThoughtStepTitle>
-                </ChainOfThoughtStep>
-              </ChainOfThoughtContent>
-            </ChainOfThought>
-
-            {/* Live Streaming Reasoning Trace */}
-            <Reasoning isStreaming={true} defaultExpanded={true}>
-              <ReasoningTrigger />
-              <ReasoningContent>
-                {`Analyzing topic: ${topic || 'Topic'}\n- Duration target: ${duration} minutes\n- Structuring introduction (10 mins), core concept breakdown (25 mins), practical group activity (15 mins), and assessment check (10 mins).\n- Ensuring alignment with institutional OBE outcomes and rubric criteria...`}
-              </ReasoningContent>
-            </Reasoning>
+        {busy ? (
+          <div role="status" aria-live="polite" className="flex h-full min-h-64 flex-col items-center justify-center gap-4 rounded-2xl border border-slate-200 bg-slate-50 p-8 text-center">
+            <Loader2 className="size-8 animate-spin text-[#e05934] motion-reduce:animate-none" aria-hidden />
+            <div>
+              <p className="font-bold text-slate-800">
+                {indexing ? 'Reading your files' : `Writing a ${duration}-minute lesson plan on ${topic}`}
+              </p>
+              <p className="mt-1 text-sm text-slate-500">This can take up to a minute. Please keep this page open.</p>
+            </div>
           </div>
         ) : (
           <div className="h-full bg-slate-50 rounded-2xl border border-slate-200 p-8 sm:p-12 flex flex-col items-center justify-center text-center">
             <div className="w-20 h-20 bg-orange-100 text-[#e05934] rounded-2xl flex items-center justify-center mb-6 shadow-xs">
               <Sparkles className="w-9 h-9" />
             </div>
-            <h2 className="text-2xl font-bold text-slate-800 mb-3">AI-Powered Lesson Planning Studio</h2>
+            <h2 className="text-2xl font-bold text-slate-800 mb-3">Plan a lesson with AI</h2>
             <p className="text-slate-600 max-w-lg mb-8 text-xs sm:text-sm leading-relaxed">
-              Generate comprehensive, classroom-ready lesson plans instantly. You can attach reference notes, PDFs, or syllabus guidelines, and the AI will reason through Bloom&apos;s taxonomy to build full lesson modules.
+              Enter a subject and topic to draft a lesson plan. Attach reference notes or a syllabus and the AI can draw on them. Check the draft before you teach from it.
             </p>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-left max-w-lg w-full">
               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
                 <Layers className="w-5 h-5 text-[#e05934] mb-2" />
-                <h4 className="font-bold text-slate-800 text-sm">Structured Reasoning</h4>
-                <p className="text-xs text-slate-500 mt-1">Live Chain-of-Thought Bloom&apos;s taxonomy tracking.</p>
+                <h4 className="font-bold text-slate-800 text-sm">Editable sections</h4>
+                <p className="text-xs text-slate-500 mt-1">Objectives, activities, exercises and assessment, each editable.</p>
               </div>
               <div className="bg-white p-4 rounded-xl border border-slate-200 shadow-2xs">
                 <Download className="w-5 h-5 text-[#e05934] mb-2" />
-                <h4 className="font-bold text-slate-800 text-sm">Flawless PDF Export</h4>
-                <p className="text-xs text-slate-500 mt-1">Print-ready A4 lesson documents generated instantly.</p>
+                <h4 className="font-bold text-slate-800 text-sm">PDF export</h4>
+                <p className="text-xs text-slate-500 mt-1">Download the plan as an A4 document.</p>
               </div>
             </div>
           </div>
@@ -567,7 +557,7 @@ export default function CopilotPage() {
     <div className="space-y-6 min-h-screen">
       <PageHeader
         title="Teacher AI Copilot"
-        subtitle="Generate, edit, and export structured lesson plans with live AI reasoning."
+        subtitle="Generate, edit, and export structured lesson plans."
       />
 
       <div>

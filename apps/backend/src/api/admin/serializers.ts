@@ -13,7 +13,6 @@ export function serializeDashboard(stats: any): AdminDashboardDto {
     totalUsers: stats.totalUsers ?? 0,
     totalOrganizations: stats.totalOrganizations ?? 0,
     activeUsers: stats.activeUsers ?? 0,
-    totalRevenue: stats.totalRevenue ?? 0,
     subscriptions: stats.subscriptions ?? 0,
     pendingInvites: stats.pendingInvites ?? 0,
   };

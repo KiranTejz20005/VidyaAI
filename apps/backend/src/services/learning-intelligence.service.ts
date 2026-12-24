@@ -2,94 +2,141 @@ import prisma from '../config/prisma';
 import { AIOrchestrator } from './ai/ai-orchestrator.service';
 import { retrieveContext } from './rag.service';
 
+const MAX_CONCEPTS = 20;
+
+const toStrings = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((v): v is string => typeof v === 'string' && v.trim() !== '') : [];
+
+const without = (list: string[], concept: string): string[] =>
+  list.filter((c) => c.toLowerCase() !== concept.toLowerCase());
+
+/** Owner of the group that holds every student's learning record. No teacher account has this id. */
+export const ROSTER_OWNER = 'system';
+
+/**
+ * The `Student` row that learning profiles and study plans belong to, made on first use from the
+ * account. Null when the id is not a student of the organization. The row reuses the account's id,
+ * so two requests at the same moment cannot create it twice.
+ */
+export async function ensureRosterStudent(userId: string, organizationId: string): Promise<string | null> {
+  const user = await prisma.user.findFirst({
+    where: { id: userId, organizationId, role: 'STUDENT' },
+    select: { id: true, email: true, firstName: true, lastName: true },
+  });
+  if (!user) return null;
+  const existing = await prisma.student.findFirst({
+    where: { email: { equals: user.email, mode: 'insensitive' }, isActive: true, group: { organizationId } },
+    orderBy: { joinedAt: 'desc' },
+    select: { id: true },
+  });
+  if (existing) return existing.id;
+
+  const groupId = `roster-${organizationId}`;
+  await prisma.classGroup.upsert({
+    where: { id: groupId },
+    update: {},
+    create: { id: groupId, name: 'All students', organizationId, userId: ROSTER_OWNER },
+  });
+  const details = { name: `${user.firstName} ${user.lastName}`.trim(), email: user.email, groupId, isActive: true };
+  await prisma.student.upsert({ where: { id: user.id }, update: details, create: { id: user.id, rollNo: '', ...details } });
+  return user.id;
+}
+
+export interface StudyPlanInput {
+  /** Roster `Student` id: learning profiles and study plans belong to it, not to the user account. */
+  rosterStudentId: string;
+  organizationId: string;
+  /** Topics where the student's released results were low. */
+  weakAreas?: string[];
+}
+
 export class LearningIntelligenceService {
-  /**
-   * Recalculates the student's mastery profile after a completed session.
-   * Runs as a background task.
-   */
-  static async updateMasteryProfile(studentId: string, latestScorePercentage: number) {
-    const profile = await prisma.studentLearningProfile.findUnique({
-      where: { studentId }
-    });
+  /** Blends a new score into the student's mastery: 70% history, 30% new. The first score stands alone. */
+  static async updateMasteryProfile(rosterStudentId: string, latestScorePercentage: number, concept?: string) {
+    const score = Math.min(100, Math.max(0, latestScorePercentage));
+    const profile = await prisma.studentLearningProfile.findUnique({ where: { studentId: rosterStudentId } });
 
-    if (!profile) return;
+    const previous = profile?.masteryLevel ?? 0;
+    const masteryLevel = previous > 0 ? previous * 0.7 + score * 0.3 : score;
 
-    // Weighted history calculation: 70% old mastery, 30% new score
-    const newMasteryLevel = (profile.masteryLevel * 0.7) + (latestScorePercentage * 0.3);
+    let weak = toStrings(profile?.weakConcepts);
+    let strong = toStrings(profile?.strongConcepts);
+    if (concept?.trim()) {
+      weak = without(weak, concept);
+      strong = without(strong, concept);
+      if (score < 60) weak = [concept, ...weak].slice(0, MAX_CONCEPTS);
+      else if (score >= 80) strong = [concept, ...strong].slice(0, MAX_CONCEPTS);
+    }
 
-    await prisma.studentLearningProfile.update({
-      where: { studentId },
-      data: {
-        masteryLevel: newMasteryLevel,
-        knowledgeGrowth: newMasteryLevel - profile.masteryLevel
-      }
+    const data = { masteryLevel, knowledgeGrowth: masteryLevel - previous, weakConcepts: weak, strongConcepts: strong };
+    return prisma.studentLearningProfile.upsert({
+      where: { studentId: rosterStudentId },
+      update: data,
+      create: { studentId: rosterStudentId, ...data },
     });
   }
 
-  /**
-   * Dynamically generates a personalized study plan for a student based on their learning profile.
-   */
-  static async generateStudyPlan(studentId: string) {
-    const profile = await prisma.studentLearningProfile.findUnique({
-      where: { studentId }
+  /** Feeds a finished practice quiz into mastery. Does nothing for accounts that are not students. */
+  static async recordPracticeResult(userId: string, topic: string, percentage: number): Promise<void> {
+    const user = await prisma.user.findUnique({
+      where: { id: userId },
+      select: { organizationId: true },
     });
+    const rosterId = user?.organizationId ? await ensureRosterStudent(userId, user.organizationId) : null;
+    if (rosterId) await this.updateMasteryProfile(rosterId, percentage, topic);
+  }
 
-    if (!profile) throw new Error('Student profile not found');
+  static async generateStudyPlan({ rosterStudentId, organizationId, weakAreas = [] }: StudyPlanInput) {
+    const profile = await prisma.studentLearningProfile.findUnique({ where: { studentId: rosterStudentId } });
 
-    const weaknesses = profile.weakConcepts ? JSON.stringify(profile.weakConcepts) : 'general foundational concepts';
-    // Simplified for demo since deep relational fetch was failing on ClassGroup structure
-    const organizationId = 'demo-org-id'; 
-
-    // Retrieve specific RAG knowledge tailored to their weaknesses
-    const ragContext = await retrieveContext(`Study material for ${weaknesses}`, organizationId, 5);
-
-    const prompt = `
-Generate a Personalized Study Plan for a student.
-Identified Weaknesses: ${weaknesses}
-Current Mastery Level: ${profile.masteryLevel}/100
-
-CRITICAL RULES:
-1. Recommend specific topics to review.
-2. Provide an estimated completion time in minutes.
-3. Suggest a difficulty target for their next practice.
-4. ONLY suggest materials explicitly found in the retrieved context.
-`;
-
-    const responseFormat = {
-      type: "json_schema",
-      json_schema: {
-        name: "study_plan",
-        schema: {
-          type: "object",
-          properties: {
-            title: { type: "string" },
-            recommendedTopics: { type: "array", items: { type: "string" } },
-            estimatedTimeMins: { type: "integer" },
-            difficultyTarget: { type: "string" }
-          },
-          required: ["title", "recommendedTopics", "estimatedTimeMins", "difficultyTarget"]
-        }
-      }
-    };
+    const topics = [...new Set([...toStrings(profile?.weakConcepts), ...weakAreas])].slice(0, 8);
+    const focus = topics.length > 0 ? topics.join(', ') : 'general foundational concepts';
+    const context = await retrieveContext(`Study material for ${focus}`, organizationId, 5);
 
     const planData = await AIOrchestrator.generate({
-      intent: 'GenerateQuestionPaper', // Re-using general complex reasoning intent
-      context: ragContext,
-      taskInstructions: prompt,
-      responseFormat
+      intent: 'GenerateQuestionPaper',
+      context,
+      taskInstructions: `
+Generate a personalized study plan for a student.
+Topics to work on: ${focus}
+Current mastery level: ${Math.round(profile?.masteryLevel ?? 0)}/100
+
+RULES:
+1. Recommend specific topics to review, starting with the topics listed above.
+2. Provide an estimated total completion time in minutes.
+3. Suggest a difficulty target (EASY, MEDIUM or HARD) for the next practice.
+4. ${context ? 'Prefer topics covered by the retrieved context.' : 'No course material was retrieved, so do not claim that any specific document exists.'}
+`,
+      responseFormat: {
+        type: 'json_schema',
+        json_schema: {
+          name: 'study_plan',
+          schema: {
+            type: 'object',
+            properties: {
+              title: { type: 'string' },
+              recommendedTopics: { type: 'array', items: { type: 'string' } },
+              estimatedTimeMins: { type: 'integer' },
+              difficultyTarget: { type: 'string' },
+            },
+            required: ['title', 'recommendedTopics', 'estimatedTimeMins', 'difficultyTarget'],
+          },
+        },
+      },
     });
 
-    const studyPlan = await prisma.personalizedStudyPlan.create({
+    const recommendedTopics = toStrings(planData?.recommendedTopics);
+    if (recommendedTopics.length === 0) throw new Error('The AI provider returned a study plan without topics.');
+
+    return prisma.personalizedStudyPlan.create({
       data: {
-        studentId,
-        title: planData.title,
-        recommendedTopics: planData.recommendedTopics,
-        referenceMaterials: { source: "rag_engine", contextRetrieved: true }, // Simplified
-        estimatedTimeMins: planData.estimatedTimeMins,
-        difficultyTarget: planData.difficultyTarget
-      }
+        studentId: rosterStudentId,
+        title: String(planData.title || 'Study plan'),
+        recommendedTopics,
+        referenceMaterials: { contextRetrieved: Boolean(context) },
+        estimatedTimeMins: Math.max(1, Math.round(Number(planData.estimatedTimeMins)) || recommendedTopics.length * 20),
+        difficultyTarget: String(planData.difficultyTarget || 'MEDIUM').toUpperCase(),
+      },
     });
-
-    return studyPlan;
   }
 }

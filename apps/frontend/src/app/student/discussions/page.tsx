@@ -156,7 +156,7 @@ function PostCard({ post }: { post: CommunityPost }) {
                   onChange={(e) => setDraft(e.target.value)}
                   style={{ flex: 1, padding: '10px 16px', border: '1px solid var(--border)', borderRadius: 24, outline: 'none', background: 'var(--surface)', color: 'var(--text-primary)' }}
                 />
-                <Button type="submit" variant="primary" size="sm" disabled={sending || !draft.trim()}>
+                <Button type="submit" variant="primary" size="sm" aria-label="Send reply" disabled={sending || !draft.trim()}>
                   <Send size={14} />
                 </Button>
               </form>

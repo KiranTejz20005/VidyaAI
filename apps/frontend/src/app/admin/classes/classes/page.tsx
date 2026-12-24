@@ -37,6 +37,8 @@ import {
   Input,
   LoadingState,
 } from '@/design-system';
+import { orgQuery, plural, serverMessage } from '@/lib/admin-accounts';
+import { formatCount } from '@/lib/admin-format';
 
 // ── Interfaces ──
 interface ClassRecord {
@@ -51,38 +53,12 @@ interface ClassRecord {
 
 // ── Subcomponents ──
 
-function MetricBars({
-  values,
-  color = '#0284c7',
-}: {
-  values: number[];
-  color?: string;
-}) {
-  const max = Math.max(...values, 1);
-  return (
-    <div className="flex h-8 w-12 shrink-0 items-end justify-between gap-1">
-      {values.map((val, idx) => (
-        <span
-          key={idx}
-          className="w-1.5 rounded-t-xs transition-[width,height] duration-300"
-          style={{
-            height: `${Math.max((val / max) * 100, 15)}%`,
-            backgroundColor: color,
-          }}
-        />
-      ))}
-    </div>
-  );
-}
-
 interface MetricCardProps {
   title: string;
   value: string | number;
   trend: string;
   trendType?: 'positive' | 'warning' | 'neutral' | 'danger';
   icon: React.ComponentType<{ className?: string }>;
-  bars: number[];
-  color: string;
 }
 
 function MetricCard({
@@ -91,8 +67,6 @@ function MetricCard({
   trend,
   trendType = 'positive',
   icon: Icon,
-  bars,
-  color,
 }: MetricCardProps) {
   return (
     <div className="flex h-34 flex-col justify-between rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs transition hover:shadow-sm">
@@ -125,8 +99,6 @@ function MetricCard({
             <span>{trend}</span>
           </p>
         </div>
-
-        <MetricBars values={bars} color={color} />
       </div>
     </div>
   );
@@ -151,6 +123,7 @@ export default function ClassesManagement() {
   const [showBulkModal, setShowBulkModal] = useState(false);
   const [bulkStart, setBulkStart] = useState('1');
   const [bulkEnd, setBulkEnd] = useState('12');
+  const [bulkSections, setBulkSections] = useState('A');
 
   const [grade, setGrade] = useState('');
   const [section, setSection] = useState('A');
@@ -172,7 +145,7 @@ export default function ClassesManagement() {
     try {
       setLoading(true);
       setLoadError(null);
-      const queryParams = activeOrganizationId ? `?organizationId=${activeOrganizationId}` : '';
+      const queryParams = orgQuery(activeOrganizationId);
       const [res, analyticsRes] = await Promise.all([
         api.get(`/admin/classrooms${queryParams}`),
         api.get(`/admin/analytics/dashboard${queryParams}`).catch(() => null),
@@ -188,9 +161,7 @@ export default function ClassesManagement() {
         setAnalytics(analyticsRes.data.data);
       }
     } catch (err) {
-      toast.error('Failed to load classes');
-      setLoadError('Failed to load classes. Please try again.');
-      console.error(err);
+      setLoadError(serverMessage(err, 'Failed to load classes. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -223,7 +194,7 @@ export default function ClassesManagement() {
     const toastId = toast.loading('Deleting class...');
     setActionLoading(id);
     try {
-      const res = await api.delete(`/admin/classrooms/${id}`);
+      const res = await api.delete(`/admin/classrooms/${id}${orgQuery(activeOrganizationId)}`);
       if (res.data?.success) {
         toast.success('Class deleted successfully', { id: toastId });
         loadData();
@@ -231,7 +202,7 @@ export default function ClassesManagement() {
         toast.error('Failed to delete class.', { id: toastId });
       }
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Deletion failed', { id: toastId });
+      toast.error(serverMessage(err, 'The class could not be deleted.'), { id: toastId });
     } finally {
       setActionLoading(null);
     }
@@ -247,6 +218,7 @@ export default function ClassesManagement() {
       grade: grade.trim(),
       section: section.trim().toUpperCase(),
       academicYear: academicYear.trim(),
+      ...(activeOrganizationId ? { organizationId: activeOrganizationId } : {}),
     };
 
     setSubmitting(true);
@@ -268,7 +240,7 @@ export default function ClassesManagement() {
         }
       }
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Operation failed', { id: toastId });
+      toast.error(serverMessage(err, 'The class could not be saved.'), { id: toastId });
     } finally {
       setSubmitting(false);
     }
@@ -279,7 +251,12 @@ export default function ClassesManagement() {
     const start = parseInt(bulkStart);
     const end = parseInt(bulkEnd);
     if (isNaN(start) || isNaN(end) || start > end) {
-      toast.error('Invalid range for bulk creation.');
+      toast.error('The start grade must not be above the end grade.');
+      return;
+    }
+    const sections = [...new Set(bulkSections.toUpperCase().split(/[\s,]+/).filter(Boolean))];
+    if (sections.length < 1 || sections.length > 10) {
+      toast.error('Enter between 1 and 10 sections, separated by commas.');
       return;
     }
     setSubmitting(true);
@@ -288,16 +265,20 @@ export default function ClassesManagement() {
       const res = await api.post('/admin/classrooms/bulk', {
         startGrade: start,
         endGrade: end,
-        sections: ['A'],
-        academicYear,
+        sections,
+        academicYear: academicYear.trim(),
+        ...(activeOrganizationId ? { organizationId: activeOrganizationId } : {}),
       });
-      if (res.data?.success) {
-        toast.success(`Successfully created ${res.data.data?.length || 0} classes!`, { id: toastId });
-        setShowBulkModal(false);
-        loadData();
+      const created = Array.isArray(res.data?.data) ? res.data.data.length : 0;
+      if (created > 0) {
+        toast.success(`${plural(created, 'class', 'classes')} created`, { id: toastId });
+      } else {
+        toast('All of those classes already exist.', { id: toastId });
       }
+      setShowBulkModal(false);
+      loadData();
     } catch (err: any) {
-      toast.error(err?.response?.data?.message || 'Bulk creation failed', { id: toastId });
+      toast.error(serverMessage(err, 'The classes could not be created.'), { id: toastId });
     } finally {
       setSubmitting(false);
     }
@@ -307,15 +288,16 @@ export default function ClassesManagement() {
     setViewingClass(c);
     setShowStudentsModal(true);
     setStudentsLoading(true);
+    setClassStudents([]);
     try {
-      const res = await api.get('/admin/students');
+      const res = await api.get(`/admin/students${orgQuery(activeOrganizationId)}`);
       if (res.data?.success) {
         const filtered = (res.data.data || []).filter((s: any) => s.classId === c.id || s.classroom?.id === c.id);
         setClassStudents(filtered);
         setStudentSearch('');
       }
     } catch (err) {
-      toast.error('Failed to load students');
+      toast.error(serverMessage(err, 'Failed to load students'));
     } finally {
       setStudentsLoading(false);
     }
@@ -353,9 +335,8 @@ export default function ClassesManagement() {
       (s.email || '').toLowerCase().includes(studentSearch.toLowerCase())
   );
 
-  const totalClasses = analytics?.totalClasses || list.length || 0;
-  const totalStudents = analytics?.totalStudents || 0;
-  const totalFaculty = analytics?.totalFaculty || 0;
+  const totalClasses = list.length;
+  const sessions = [...new Set(list.map((c) => c.academicYear).filter(Boolean))].sort().reverse();
 
   const todayFormatted = new Date().toLocaleDateString('en-US', {
     weekday: 'long',
@@ -409,62 +390,33 @@ export default function ClassesManagement() {
         <MetricCard
           title="Total Classes"
           value={totalClasses}
-          trend={`${totalClasses} active sections`}
-          trendType="positive"
+          trend="Grade sections"
+          trendType="neutral"
           icon={BookOpen}
-          bars={[
-            Math.max(1, totalClasses - 3),
-            Math.max(1, totalClasses - 2),
-            totalClasses,
-            totalClasses,
-            totalClasses,
-            Math.max(1, totalClasses),
-          ]}
-          color="#0284c7"
         />
 
         <MetricCard
-          title="Active Students"
-          value={totalStudents}
-          trend={`${totalStudents} enrolled students`}
-          trendType="positive"
+          title="Students"
+          value={formatCount(analytics?.totalStudents)}
+          trend="Student accounts"
+          trendType="neutral"
           icon={Users}
-          bars={[
-            Math.max(1, totalStudents - 4),
-            Math.max(1, totalStudents - 2),
-            totalStudents,
-            totalStudents,
-            totalStudents,
-            Math.max(1, totalStudents),
-          ]}
-          color="#10b981"
         />
 
         <MetricCard
-          title="Assigned Faculty"
-          value={totalFaculty}
-          trend={`${totalFaculty} department faculty`}
-          trendType="positive"
+          title="Faculty"
+          value={formatCount(analytics?.totalFaculty)}
+          trend="Teacher accounts"
+          trendType="neutral"
           icon={GraduationCap}
-          bars={[
-            Math.max(1, totalFaculty - 2),
-            totalFaculty,
-            totalFaculty,
-            totalFaculty,
-            totalFaculty,
-            Math.max(1, totalFaculty),
-          ]}
-          color="#8b5cf6"
         />
 
         <MetricCard
-          title="Academic Session"
-          value={academicYear}
-          trend="Current Term 2026-27"
+          title="Academic Year"
+          value={sessions[0] ?? '–'}
+          trend={sessions.length > 1 ? `Latest of ${sessions.length} years` : 'From your classes'}
           trendType="neutral"
           icon={Calendar}
-          bars={[1, 1, 1, 1, 1, 1]}
-          color="#f59e0b"
         />
       </section>
 
@@ -564,7 +516,7 @@ export default function ClassesManagement() {
                       {/* Academic Year */}
                       <td className="px-4 py-2.5">
                         <span className="text-xs font-medium text-neutral-700">
-                          {c.academicYear || '2026-27'}
+                          {c.academicYear || '–'}
                         </span>
                       </td>
 
@@ -665,7 +617,7 @@ export default function ClassesManagement() {
                   Grade {viewingClass.grade} — Section {viewingClass.section}
                 </SheetTitle>
                 <SheetDescription className="text-xs text-neutral-500 mt-0.5">
-                  Academic Year {viewingClass.academicYear || '2026-27'}
+                  Academic Year {viewingClass.academicYear || 'not set'}
                 </SheetDescription>
               </header>
 
@@ -765,7 +717,7 @@ export default function ClassesManagement() {
             type="text"
             value={academicYear}
             onChange={(e) => setAcademicYear(e.target.value)}
-            placeholder="2026-27"
+            placeholder="e.g. 2026-27"
           />
 
           <div className="pt-2">
@@ -784,7 +736,7 @@ export default function ClassesManagement() {
         size="sm"
       >
         <p className="text-xs text-neutral-500 mb-4">
-          Quickly generate grade sections 1 through 12.
+          Creates every grade and section in the range. Classes that already exist are left alone.
         </p>
 
         <form onSubmit={handleBulkSubmit} className="space-y-4">
@@ -793,7 +745,7 @@ export default function ClassesManagement() {
               label="Start Grade"
               type="number"
               min="1"
-              max="12"
+              max="20"
               required
               value={bulkStart}
               onChange={(e) => setBulkStart(e.target.value)}
@@ -802,12 +754,28 @@ export default function ClassesManagement() {
               label="End Grade"
               type="number"
               min="1"
-              max="12"
+              max="20"
               required
               value={bulkEnd}
               onChange={(e) => setBulkEnd(e.target.value)}
             />
           </div>
+          <Input
+            label="Sections"
+            type="text"
+            required
+            value={bulkSections}
+            onChange={(e) => setBulkSections(e.target.value)}
+            placeholder="A, B, C"
+          />
+          <Input
+            label="Academic Year"
+            type="text"
+            required
+            value={academicYear}
+            onChange={(e) => setAcademicYear(e.target.value)}
+            placeholder="e.g. 2026-27"
+          />
 
           <DSButton type="submit" loading={submitting} style={{ width: '100%' }}>
             Generate Classes

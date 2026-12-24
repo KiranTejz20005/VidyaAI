@@ -4,7 +4,7 @@ import { useAssignmentStore } from '../store/assignment.store';
 import { fetchAssignments } from '../services/assignment.service';
 import { useAssignmentPhase } from './useAssignmentPhase';
 
-export function useAssignments(page = 1, status?: string) {
+export function useAssignments(page = 1, status?: string, pageSize = 10) {
   const { assignments, totalCount, isLoading, error, setAssignments, setLoading, setError } =
     useAssignmentStore();
 
@@ -12,7 +12,7 @@ export function useAssignments(page = 1, status?: string) {
     setLoading(true);
     setError(null);
     try {
-      const result = await fetchAssignments(page, 10, status);
+      const result = await fetchAssignments(page, pageSize, status);
       setAssignments(result.data, result.pagination.total);
     } catch (e) {
       setAssignments([], 0);
@@ -20,7 +20,7 @@ export function useAssignments(page = 1, status?: string) {
     } finally {
       setLoading(false);
     }
-  }, [page, status, setAssignments, setLoading, setError]);
+  }, [page, pageSize, status, setAssignments, setLoading, setError]);
 
   useEffect(() => {
     void load();

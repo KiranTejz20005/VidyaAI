@@ -2,9 +2,12 @@
 
 import React, { useState } from 'react';
 import { Send } from 'lucide-react';
-import { Button, Input, Dialog } from '@/design-system';
-import { apiClient } from '@/services/api.client';
 import toast from 'react-hot-toast';
+import { Button, Dialog, Input, Select } from '@/design-system';
+import { useAuthStore } from '@/store/auth.store';
+import { apiErrorMessage } from '@/lib/api-error';
+import { parseTags, postTypeOptions } from '@/lib/community';
+import { createCommunityPost, type CommunityPost, type CreateCommunityPostInput } from '@/services/community.service';
 
 interface NewPostModalProps {
   isOpen: boolean;
@@ -12,124 +15,85 @@ interface NewPostModalProps {
   onSuccess: () => void;
 }
 
+const VISIBILITY_OPTIONS = [
+  { value: 'ORG_ONLY', label: 'My school only' },
+  { value: 'PUBLIC', label: 'Everyone, including other schools' },
+];
+
 export function NewPostModal({ isOpen, onClose, onSuccess }: NewPostModalProps) {
+  const role = useAuthStore((s) => s.user?.role);
   const [title, setTitle] = useState('');
   const [content, setContent] = useState('');
-  const [type, setType] = useState<'DISCUSSION' | 'ANNOUNCEMENT'>('DISCUSSION');
+  const [tags, setTags] = useState('');
+  const [type, setType] = useState<CommunityPost['type']>('DISCUSSION');
+  const [visibility, setVisibility] = useState<CreateCommunityPostInput['visibility']>('ORG_ONLY');
   const [loading, setLoading] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim() || !content.trim()) return;
-
+    if (!content.trim()) return;
     setLoading(true);
     try {
-      await apiClient.post('/community/posts', {
-        title,
-        content,
+      await createCommunityPost({
+        title: title.trim() || undefined,
+        content: content.trim(),
         type,
+        visibility,
+        tags: parseTags(tags),
       });
-      toast.success('Post created successfully!');
+      toast.success('Posted');
       setTitle('');
       setContent('');
+      setTags('');
       setType('DISCUSSION');
+      setVisibility('ORG_ONLY');
       onSuccess();
       onClose();
-    } catch (error: any) {
-      toast.error(error.message || 'Failed to create post');
+    } catch (error) {
+      toast.error(apiErrorMessage(error, 'Could not publish the post'));
     } finally {
       setLoading(false);
     }
   };
 
-  const typeBtn = (active: boolean, accent: string, bg: string, fg: string): React.CSSProperties => ({
-    flex: 1,
-    padding: '12px',
-    minHeight: 'var(--hit-min)',
-    borderRadius: 'var(--radius-md)',
-    border: `2px solid ${active ? accent : 'var(--border)'}`,
-    background: active ? bg : 'var(--bg-card)',
-    color: active ? fg : 'var(--text-secondary)',
-    fontWeight: 700,
-    fontFamily: 'inherit',
-    cursor: 'pointer',
-    transition: 'background-color 0.2s, border-color 0.2s, color 0.2s',
-  });
-
   return (
     <Dialog
       open={isOpen}
       onClose={onClose}
-      title="Create a Post"
+      title="Start a discussion"
       footer={
-        <Button
-          type="submit"
-          form="new-post-form"
-          loading={loading}
-          disabled={!title.trim() || !content.trim()}
-          icon={loading ? undefined : <Send size={16} />}
-        >
-          {loading ? 'Posting...' : 'Post'}
-        </Button>
+        <>
+          <Button variant="ghost" onClick={onClose}>Cancel</Button>
+          <Button type="submit" form="new-post-form" loading={loading} disabled={!content.trim()} icon={<Send size={16} />}>
+            Post
+          </Button>
+        </>
       }
     >
-      <form id="new-post-form" onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-        <div>
-          <span style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: '8px' }}>Post Type</span>
-          <div role="radiogroup" aria-label="Post type" style={{ display: 'flex', gap: '12px' }}>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={type === 'DISCUSSION'}
-              onClick={() => setType('DISCUSSION')}
-              style={typeBtn(type === 'DISCUSSION', '#3B82F6', '#EFF6FF', '#1D4ED8')}
-            >
-              Discussion
-            </button>
-            <button
-              type="button"
-              role="radio"
-              aria-checked={type === 'ANNOUNCEMENT'}
-              onClick={() => setType('ANNOUNCEMENT')}
-              style={typeBtn(type === 'ANNOUNCEMENT', '#F59E0B', '#FFFBEB', '#B45309')}
-            >
-              Announcement
-            </button>
-          </div>
-        </div>
-
-        <Input
-          label="Title"
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="What's this about?"
-          required
-        />
-
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-          <label htmlFor="new-post-content" style={{ fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)' }}>Content</label>
+      <form id="new-post-form" onSubmit={handleSubmit} className="flex flex-col gap-4">
+        <Input label="Title" value={title} maxLength={300} onChange={(e) => setTitle(e.target.value)} placeholder="What's this about?" />
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="new-post-content" className="text-sm font-semibold text-[var(--text-secondary)]">Message</label>
           <textarea
             id="new-post-content"
             value={content}
+            maxLength={20000}
             onChange={(e) => setContent(e.target.value)}
-            placeholder="Write your post here..."
             required
             rows={5}
-            style={{
-              width: '100%',
-              padding: '9px 14px',
-              borderRadius: 'var(--radius-md)',
-              border: '1px solid var(--border)',
-              background: 'var(--bg-card)',
-              color: 'var(--text-primary)',
-              fontSize: 'var(--text-base)',
-              fontFamily: 'inherit',
-              resize: 'none',
-              boxSizing: 'border-box',
-            }}
+            className="ds-focus w-full resize-y rounded-[var(--radius-md)] border border-[var(--border)] bg-[var(--bg-card)] px-3.5 py-2.5 text-[var(--text-primary)]"
           />
         </div>
+        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <Select label="Type" value={type} onChange={(e) => setType(e.target.value as CommunityPost['type'])} options={postTypeOptions(role)} />
+          <Select
+            label="Who can see it"
+            value={visibility}
+            onChange={(e) => setVisibility(e.target.value as CreateCommunityPostInput['visibility'])}
+            options={VISIBILITY_OPTIONS}
+          />
+        </div>
+        <Input label="Tags (separate with commas)" value={tags} onChange={(e) => setTags(e.target.value)} placeholder="Mathematics, Exams" />
       </form>
     </Dialog>
   );

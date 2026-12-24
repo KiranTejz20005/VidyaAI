@@ -1,409 +1,342 @@
 'use client';
 
-import { Suspense, useEffect, useState } from 'react';
-import { useRouter, useSearchParams } from 'next/navigation';
-import { Award, Check, CheckCircle, Clock, Loader2, X, ChevronLeft } from 'lucide-react';
-import { motion } from 'framer-motion';
-import toast from 'react-hot-toast';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { AlertCircle, Award, Check, CheckCircle, ChevronLeft, Clock, Lightbulb, X } from 'lucide-react';
+import { Button, EmptyState, ErrorState, LoadingState } from '@/design-system';
 import { apiClient } from '@/services/api.client';
-import { DotMatrixLoading } from '@/components/ui/DotMatrixLoading';
-import { TextShimmer } from '@/components/ui/TextShimmer';
+import { LinkButton } from '@/app/student/_components/LinkButton';
+import {
+  formatClock,
+  isFinished,
+  optionLetter,
+  optionText,
+  parseSession,
+  scorePercent,
+  toChoiceLetter,
+  type PracticeSession,
+} from '@/lib/practice';
 
-// Interface matching the Quiz in practice/page.tsx
-interface Quiz {
-  id: string;
-  topic: string;
-  subject: string;
-  questions: Array<{
-    id: string;
-    question_text: string;
-    options: string[];
-    answer: string;
-    difficulty: string;
-    bloomLevel: string;
-    ai_confidence_score: number;
-    hint?: string;
-  }>;
-  timeLimitSeconds: number;
-  timeRemainingSeconds: number;
-  attempts: Record<number, string>;
-  isSubmitted: boolean;
-  score?: number;
-  timeTakenSeconds?: number;
-  timestamp: number;
-}
+const LAST_SECONDS = 30;
 
-function formatTime(secs: number) {
-  if (secs < 0) return '0:00';
-  const m = Math.floor(secs / 60);
-  const s = secs % 60;
-  return `${m}:${s.toString().padStart(2, '0')}`;
-}
+const errorMessage = (err: unknown, fallback: string): string => (err instanceof Error && err.message ? err.message : fallback);
 
-const getOptionLetter = (opt: string, idx: number) => {
-  const match = opt.match(/^([A-D])[\)\.]\s*(.*)/i);
-  if (match) return match[1].toUpperCase();
-  return String.fromCharCode(65 + idx);
-};
-
-const cleanOptionText = (opt: string) => {
-  return opt.replace(/^([A-D])[\)\.]\s*/i, '');
-};
-
-function AttemptPageContent() {
-  const router = useRouter();
-  const [activeQuiz, setActiveQuiz] = useState<Quiz | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [revealedAnswers, setRevealedAnswers] = useState<Record<string, boolean>>({});
-
-  const searchParams = useSearchParams();
-  const sessionId = searchParams.get('sessionId');
+function AttemptPage({ sessionId, retake }: { sessionId: string; retake: boolean }) {
+  const [session, setSession] = useState<PracticeSession | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [reload, setReload] = useState(0);
 
   useEffect(() => {
-    if (!sessionId) {
-      toast.error('No active quiz found.');
-      router.replace('/student/practice');
-      return;
-    }
-
-    const fetchSession = async () => {
-      try {
-        const res = await apiClient.get<{success: boolean, data: any}>(`/generate/session/${sessionId}`);
-        const data = res?.data?.data;
-        if (!data) {
-          throw new Error('No data returned from API');
-        }
-        
-        const isRetake = searchParams.get('retake') === 'true';
-
-        // Ensure remaining time matches if they left and came back (or we just use timeLimit - timeTaken)
-        const timeRemaining = isRetake ? (data.timeLimitSeconds || 0) : ((data.timeLimitSeconds || 0) - (data.timeTakenSeconds || 0));
-
-        setActiveQuiz({
-          id: data.id,
-          topic: data.topic,
-          subject: data.subject,
-          questions: Array.isArray(data.questions) ? data.questions.map((q: any) => ({
-            id: q.id,
-            question_text: q.questionText || q.question_text || '',
-            options: q.options || [],
-            answer: q.answer || '',
-            difficulty: q.difficulty || '',
-            bloomLevel: q.bloomLevel || '',
-            ai_confidence_score: q.aiConfidenceScore || q.ai_confidence_score || 0.85,
-            hint: q.hint || ''
-          })) : [],
-          timeLimitSeconds: data.timeLimitSeconds || 0,
-          timeRemainingSeconds: timeRemaining,
-          attempts: isRetake ? {} : (data.attempts || {}),
-          isSubmitted: isRetake ? false : (!!data.score || ((data.timeTakenSeconds || 0) > 0 && Object.keys(data.attempts || {}).length > 0)),
-          score: isRetake ? 0 : (data.score || 0),
-          timeTakenSeconds: isRetake ? 0 : (data.timeTakenSeconds || 0),
-          timestamp: Date.now()
-        });
-      } catch (err: any) {
-        console.error('Fetch Session Error:', err);
-        toast.error(`Failed to load quiz state: ${err.message || 'Unknown error'}`);
-        router.replace('/student/practice');
-      } finally {
-        setLoading(false);
-      }
-    };
-
-    fetchSession();
-  }, [router, sessionId]);
-
-  const handleSubmitQuiz = async () => {
-    if (!activeQuiz || !sessionId) return;
-    const toastId = toast.loading('Submitting quiz...');
-
-    let score = 0;
-    activeQuiz.questions.forEach((q, idx) => {
-      if (activeQuiz.attempts[idx] === q.answer) {
-        score++;
-      }
-    });
-    const timeTaken = activeQuiz.timeLimitSeconds - activeQuiz.timeRemainingSeconds;
-
-    const updated = {
-      ...activeQuiz,
-      isSubmitted: true,
-      score,
-      timeTakenSeconds: timeTaken
-    };
-
-    setActiveQuiz(updated);
-    
-    // Attempt to update session
-    try {
-      await apiClient.put(`/generate/session/${sessionId}`, {
-        score,
-        timeTakenSeconds: timeTaken,
-        attempts: activeQuiz.attempts
+    let active = true;
+    apiClient
+      .get<{ data: unknown }>(`/generate/session/${encodeURIComponent(sessionId)}`)
+      .then((res) => {
+        if (!active) return;
+        const parsed = parseSession(res.data?.data);
+        if (parsed) setSession(parsed);
+        else setLoadError('This quiz could not be read.');
+      })
+      .catch((err: unknown) => {
+        if (active) setLoadError(errorMessage(err, 'This quiz could not be loaded.'));
       });
-      toast.success('Quiz submitted!', { id: toastId });
-    } catch {
-      toast.error('Failed to update session!', { id: toastId });
-    }
-    
-    setTimeout(() => {
-       router.push('/student/practice');
-    }, 1500);
-  };
+    return () => {
+      active = false;
+    };
+  }, [sessionId, reload]);
 
-  // Timer Effect
-  useEffect(() => {
-    if (!activeQuiz || activeQuiz.isSubmitted) return;
-
-    const timer = setInterval(() => {
-      setActiveQuiz((prev) => {
-        if (!prev || prev.isSubmitted) return prev;
-        const newTime = prev.timeRemainingSeconds - 1;
-        if (newTime <= 0) {
-          clearInterval(timer);
-          toast('Time is up! Submitting your quiz...', { icon: '⏱️' });
-          void handleSubmitQuiz();
-          return { ...prev, timeRemainingSeconds: 0 };
-        }
-        return { ...prev, timeRemainingSeconds: newTime };
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-
-  }, [activeQuiz?.id, activeQuiz?.isSubmitted]);
-
-  const handleSelectOption = (qIdx: number, val: string) => {
-    if (!activeQuiz || activeQuiz.isSubmitted) return;
-    setActiveQuiz({
-      ...activeQuiz,
-      attempts: { ...activeQuiz.attempts, [qIdx]: val }
-    });
-  };
-
-  const toggleRevealAnswer = (key: string) => {
-    setRevealedAnswers(prev => ({ ...prev, [key]: !prev[key] }));
-  };
-
-  if (loading) {
+  if (loadError) {
     return (
-      <div className="dashboard-view flex flex-col items-center justify-center min-h-screen gap-3 bg-neutral-50">
-        <DotMatrixLoading size={44} gridSize={5} />
-        <TextShimmer className="text-sm font-semibold text-neutral-600">
-          Loading adaptive practice questions...
-        </TextShimmer>
-      </div>
+      <ErrorState
+        message={loadError}
+        onRetry={() => {
+          setLoadError(null);
+          setReload((value) => value + 1);
+        }}
+      />
     );
   }
+  if (!session) return <LoadingState lines={8} />;
+  if (session.questions.length === 0) {
+    return (
+      <EmptyState title="This quiz has no questions" description="Generate a new quiz from the practice page." />
+    );
+  }
+  return <Quiz initial={session} startOver={retake} />;
+}
 
-  if (!activeQuiz) return null;
+function Quiz({ initial, startOver }: { initial: PracticeSession; startOver: boolean }) {
+  // Set once the server has marked the quiz. Its score is the only one shown.
+  const [result, setResult] = useState<PracticeSession | null>(isFinished(initial) && !startOver ? initial : null);
+  const [answers, setAnswers] = useState<Record<number, string>>(startOver ? {} : initial.attempts);
+  const [shownHints, setShownHints] = useState<Record<number, boolean>>({});
+  const [elapsed, setElapsed] = useState(0);
+  const [timeUp, setTimeUp] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const [justFinished, setJustFinished] = useState(false);
+
+  // The timer fires outside React's render cycle, so what gets submitted is read from refs, never from a closure.
+  const answersRef = useRef(answers);
+  const startedAtRef = useRef(0);
+  const submittingRef = useRef(false);
+  const resultHeadingRef = useRef<HTMLHeadingElement>(null);
+
+  const limit = initial.timeLimitSeconds;
+  const finished = result !== null;
+
+  const submit = useCallback(async () => {
+    if (submittingRef.current) return;
+    submittingRef.current = true;
+    setSaving(true);
+    setSaveError(null);
+    const seconds = Math.max(1, Math.round((Date.now() - startedAtRef.current) / 1000));
+    try {
+      const res = await apiClient.put<{ data: unknown }>(`/generate/session/${encodeURIComponent(initial.id)}`, {
+        timeTakenSeconds: limit > 0 ? Math.min(limit, seconds) : seconds,
+        attempts: answersRef.current,
+      });
+      const marked = parseSession(res.data?.data);
+      if (!marked) throw new Error('The server did not return a result.');
+      setResult(marked);
+      setAnswers(marked.attempts);
+      setJustFinished(true);
+    } catch (err) {
+      setSaveError(errorMessage(err, 'Your quiz could not be submitted.'));
+    } finally {
+      submittingRef.current = false;
+      setSaving(false);
+    }
+  }, [initial.id, limit]);
+
+  useEffect(() => {
+    if (finished || timeUp) return;
+    if (startedAtRef.current === 0) startedAtRef.current = Date.now();
+    const timer = setInterval(() => {
+      const seconds = Math.floor((Date.now() - startedAtRef.current) / 1000);
+      setElapsed(seconds);
+      if (limit > 0 && seconds >= limit) {
+        clearInterval(timer);
+        setTimeUp(true);
+        void submit();
+      }
+    }, 500);
+    return () => clearInterval(timer);
+  }, [finished, timeUp, limit, submit]);
+
+  useEffect(() => {
+    if (justFinished) resultHeadingRef.current?.focus();
+  }, [justFinished]);
+
+  const choose = (index: number, letter: string) => {
+    const next = { ...answersRef.current, [index]: letter };
+    answersRef.current = next;
+    setAnswers(next);
+  };
+
+  const quiz = result ?? initial;
+  const locked = finished || saving || timeUp;
+  const secondsLeft = Math.max(0, limit - elapsed);
+  const nearlyOut = limit > 0 && secondsLeft <= LAST_SECONDS;
+  const unanswered = quiz.questions.length - Object.keys(answers).length;
 
   return (
-    <div className="w-full max-w-3xl mx-auto py-2 sm:py-4 px-2 sm:px-4 flex flex-col gap-6">
-      {/* Quiz Header Bar */}
-      <div className="sticky top-20 z-20 bg-white/95 backdrop-blur-md rounded-2xl border border-neutral-200/90 p-3.5 sm:p-4 shadow-xs flex items-center justify-between gap-4 transition">
-        <div className="flex items-center gap-3.5 min-w-0">
-          <button
-            type="button"
-            onClick={() => router.push('/student/practice')}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-neutral-200 bg-white text-xs font-semibold text-neutral-700 hover:bg-neutral-50 hover:text-neutral-900 transition-colors shadow-2xs shrink-0 cursor-pointer"
-            title="Exit quiz"
+    <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-2 py-2 pb-20 sm:px-4 sm:py-4">
+      <div className="sticky top-20 z-20 flex items-center justify-between gap-4 rounded-2xl border border-neutral-200/90 bg-white p-3.5 shadow-xs sm:p-4">
+        <div className="flex min-w-0 items-center gap-3.5">
+          <Link
+            href="/student/practice"
+            className="ds-focus inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-neutral-200 bg-white px-3 text-xs font-semibold text-neutral-700 hover:bg-neutral-50"
           >
-            <ChevronLeft size={16} /> Exit
-          </button>
+            <ChevronLeft size={16} aria-hidden /> {finished ? 'Practice' : 'Exit'}
+          </Link>
           <div className="min-w-0">
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-neutral-900 truncate">
-              {activeQuiz.topic} Quiz
-            </h1>
-            <p className="text-xs text-neutral-500 font-medium truncate">
-              {activeQuiz.subject} &middot; {activeQuiz.questions.length} Questions
+            <h1 className="truncate text-base font-bold tracking-tight text-neutral-900 sm:text-lg">{quiz.topic} quiz</h1>
+            <p className="truncate text-xs font-medium text-neutral-500">
+              {quiz.subject} &middot; {quiz.questions.length} {quiz.questions.length === 1 ? 'question' : 'questions'}
             </p>
           </div>
         </div>
-
-        <div className="flex items-center gap-3 shrink-0">
+        {!finished && (
           <div
-            className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl border text-xs sm:text-sm font-bold shadow-2xs ${
-              activeQuiz.timeRemainingSeconds < 30
-                ? 'bg-red-50 text-red-700 border-red-200 animate-pulse'
-                : 'bg-blue-50 text-blue-800 border-blue-200'
+            role="timer"
+            aria-label={limit > 0 ? 'Time left' : 'Time spent'}
+            className={`inline-flex shrink-0 items-center gap-2 rounded-xl border px-3.5 py-1.5 text-sm font-bold ${
+              nearlyOut ? 'border-red-200 bg-red-50 text-red-700' : 'border-blue-200 bg-blue-50 text-blue-800'
             }`}
           >
-            <Clock size={16} className={activeQuiz.timeRemainingSeconds < 30 ? 'animate-pulse' : ''} />
-            <span className="font-mono">{formatTime(activeQuiz.timeRemainingSeconds)}</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex flex-col gap-6 pb-20">
-        {activeQuiz.isSubmitted && (
-          <div className="rounded-2xl border border-emerald-300 bg-emerald-50/70 text-center p-8 sm:p-12 shadow-xs">
-            <Award size={48} className="text-emerald-600 mx-auto mb-4" />
-            <h2 className="text-2xl font-extrabold text-neutral-900 mb-2">Quiz Completed!</h2>
-            <p className="text-base text-neutral-600 mb-6">You scored {activeQuiz.score} out of {activeQuiz.questions.length}</p>
-            <p className="text-sm text-neutral-500 font-medium">Redirecting back to dashboard...</p>
+            <Clock size={16} aria-hidden />
+            <span className="font-mono tabular-nums">{formatClock(limit > 0 ? secondsLeft : elapsed)}</span>
           </div>
         )}
+      </div>
+      <p className="sr-only" aria-live="polite">
+        {!finished && nearlyOut && !timeUp ? `Less than ${LAST_SECONDS} seconds left` : ''}
+        {timeUp && saving ? 'Time is up. Submitting your answers.' : ''}
+      </p>
 
-        {activeQuiz.questions.map((q, qIdx) => {
-          const userAttempt = activeQuiz.attempts[qIdx];
-          const isAttempted = !!userAttempt;
-          const isCorrect = userAttempt === q.answer;
-          const isRevealed = revealedAnswers[`active-${qIdx}`] || activeQuiz.isSubmitted;
+      {result && (
+        <section className="rounded-2xl border border-emerald-300 bg-emerald-50/70 p-8 text-center shadow-xs">
+          <Award size={44} className="mx-auto mb-3 text-emerald-600" aria-hidden />
+          <h2 ref={resultHeadingRef} tabIndex={-1} className="mb-1 text-2xl font-extrabold text-neutral-900 outline-none">
+            You scored {result.score} out of {result.questions.length}
+          </h2>
+          <p className="mb-6 text-sm text-neutral-600">
+            {scorePercent(result)}% correct in {formatClock(result.timeTakenSeconds)}. Check each answer below.
+          </p>
+          <div className="flex flex-wrap justify-center gap-2.5">
+            <LinkButton href="/student/practice">Back to practice</LinkButton>
+            <LinkButton href="/student/mastery" variant="secondary">
+              View my mastery
+            </LinkButton>
+          </div>
+        </section>
+      )}
 
-          return (
-            <motion.div key={q.id || qIdx} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-white rounded-2xl border border-neutral-200/90 p-5 sm:p-6 shadow-xs">
-              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16, borderBottom: '1px solid var(--border)', paddingBottom: 12 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                  <CheckCircle size={20} color={isAttempted || isRevealed ? '#10B981' : '#9ca3af'} />
-                  <h3 style={{ fontSize: 15, fontWeight: 700 }}>Question {qIdx + 1}</h3>
-                </div>
-                {activeQuiz.isSubmitted && (
-                  <span style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    fontSize: 12,
-                    fontWeight: 700,
-                    padding: '4px 10px',
-                    borderRadius: 12,
-                    background: isCorrect ? '#DCFCE7' : '#FEE2E2',
-                    color: isCorrect ? '#15803D' : '#B91C1C'
-                  }}>
-                    {isCorrect ? <Check size={14} /> : <X size={14} />}
-                    {isCorrect ? 'Correct' : 'Incorrect'}
-                  </span>
-                )}
+      {quiz.questions.map((question, index) => {
+        const chosen = answers[index];
+        const correct = toChoiceLetter(question.answer, question.options);
+        const hintId = `hint-${index}`;
+        return (
+          <fieldset
+            key={question.id || index}
+            disabled={locked}
+            className="min-w-0 rounded-2xl border border-neutral-200/90 bg-white p-5 shadow-xs sm:p-6"
+          >
+            <legend className="sr-only">
+              Question {index + 1}: {question.questionText}
+            </legend>
+            <div className="mb-4 flex items-center justify-between gap-3 border-b border-neutral-200 pb-3">
+              <div className="flex items-center gap-2" aria-hidden>
+                <CheckCircle size={20} className={chosen ? 'text-emerald-600' : 'text-neutral-300'} />
+                <span className="text-[15px] font-bold">Question {index + 1}</span>
               </div>
-
-              <p style={{ fontSize: 15, color: 'var(--text-primary)', lineHeight: 1.6, marginBottom: 20, fontWeight: 500, whiteSpace: 'pre-wrap' }}>
-                {q.question_text}
-              </p>
-
-              {q.hint && (
-                <div style={{ marginBottom: 16 }}>
-                  <button
-                    type="button"
-                    onClick={() => toggleRevealAnswer(`hint-active-${qIdx}`)}
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      padding: '4px 10px',
-                      background: '#FEF3C7',
-                      border: '1px solid #FCD34D',
-                      borderRadius: 6,
-                      fontSize: 12,
-                      fontWeight: 700,
-                      color: '#D97706',
-                      cursor: 'pointer',
-                    }}
-                  >
-                    💡 {revealedAnswers[`hint-active-${qIdx}`] ? 'Hide Hint' : 'Show Hint'}
-                  </button>
-                  {revealedAnswers[`hint-active-${qIdx}`] && (
-                    <p style={{ marginTop: 8, fontSize: 13, color: '#B45309', background: '#FFFDF5', padding: 8, borderRadius: 6, borderLeft: '3px solid #F59E0B' }}>
-                      {q.hint}
-                    </p>
-                  )}
-                </div>
+              {finished && (
+                <span
+                  className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1 text-xs font-bold ${
+                    chosen && chosen === correct ? 'bg-emerald-100 text-emerald-800' : 'bg-red-100 text-red-800'
+                  }`}
+                >
+                  {chosen && chosen === correct ? <Check size={14} aria-hidden /> : <X size={14} aria-hidden />}
+                  {chosen ? (chosen === correct ? 'Correct' : 'Incorrect') : 'Not answered'}
+                </span>
               )}
+            </div>
 
-              {q.options && q.options.length > 0 && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 20 }}>
-                  {q.options.map((opt, i) => {
-                    const letter = getOptionLetter(opt, i);
-                    const isThisSelected = userAttempt === letter;
-                    const isThisCorrect = q.answer === letter;
-                    
-                    let optionBg = '#F9FAFB';
-                    let optionBorder = 'var(--border)';
-                    let optionColor = 'var(--text-primary)';
-                    let iconToShow = null;
-
-                    if (activeQuiz.isSubmitted) {
-                      if (isThisCorrect) {
-                        optionBg = '#DCFCE7';
-                        optionBorder = '#22C55E';
-                        optionColor = '#15803D';
-                        iconToShow = <Check size={16} style={{ color: '#22C55E', flexShrink: 0 }} />;
-                      } else if (isThisSelected) {
-                        optionBg = '#FEE2E2';
-                        optionBorder = '#EF4444';
-                        optionColor = '#B91C1C';
-                        iconToShow = <X size={16} style={{ color: '#EF4444', flexShrink: 0 }} />;
-                      } else {
-                        optionBg = '#F9FAFB';
-                        optionBorder = 'var(--border)';
-                        optionColor = 'var(--text-muted)';
-                      }
-                    } else {
-                      if (isThisSelected) {
-                        optionBg = '#EFF6FF';
-                        optionBorder = '#3B82F6';
-                        optionColor = '#1E40AF';
-                      }
-                    }
-
-                    return (
-                      <button
-                        key={i}
-                        disabled={activeQuiz.isSubmitted}
-                        onClick={() => handleSelectOption(qIdx, letter)}
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          width: '100%',
-                          textAlign: 'left',
-                          padding: '12px 16px',
-                          background: optionBg,
-                          border: `1px solid ${optionBorder}`,
-                          borderRadius: 'var(--radius-md)',
-                          fontSize: 13,
-                          color: optionColor,
-                          cursor: activeQuiz.isSubmitted ? 'default' : 'pointer',
-                          transition: 'all 0.2s ease',
-                          fontWeight: isThisSelected || (activeQuiz.isSubmitted && isThisCorrect) ? 600 : 400,
-                        }}
-                        className={!activeQuiz.isSubmitted ? 'generate-option-btn' : ''}
-                        type="button"
-                      >
-                        <span>{cleanOptionText(opt)}</span>
-                        {iconToShow}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
-            </motion.div>
-          );
-        })}
-
-        {!activeQuiz.isSubmitted && (
-          <div className="mt-6 p-6 sm:p-8 bg-white border border-neutral-200/90 text-center rounded-2xl shadow-xs">
-            <h3 className="text-lg font-bold text-neutral-900 mb-2">Ready to submit?</h3>
-            <p className="text-sm text-neutral-500 mb-6">
-              Make sure you have answered all questions. You cannot change your answers after submission.
+            <p aria-hidden className="mb-5 text-[15px] leading-relaxed font-medium whitespace-pre-wrap text-neutral-900">
+              {question.questionText}
             </p>
-            <button 
-              type="button" 
-              onClick={handleSubmitQuiz} 
-              className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-neutral-900 text-white text-sm font-semibold hover:bg-neutral-800 shadow-xs transition-colors cursor-pointer"
-            >
-              <CheckCircle size={16} /> Submit Quiz
-            </button>
-          </div>
-        )}
-      </div>
+
+            <div className="flex flex-col gap-2.5">
+              {question.options.map((option, optionIndex) => {
+                const letter = optionLetter(optionIndex);
+                const selected = chosen === letter;
+                const isKey = finished && correct === letter;
+                const isWrongPick = finished && selected && !isKey;
+                const tone = isKey
+                  ? 'border-emerald-500 bg-emerald-50 text-emerald-900 font-semibold'
+                  : isWrongPick
+                    ? 'border-red-500 bg-red-50 text-red-900 font-semibold'
+                    : selected
+                      ? 'border-blue-500 bg-blue-50 text-blue-900 font-semibold'
+                      : 'border-neutral-200 bg-neutral-50 text-neutral-800';
+                return (
+                  <label
+                    key={letter}
+                    className={`flex min-h-11 items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm transition-colors has-focus-visible:ring-2 has-focus-visible:ring-blue-600 has-focus-visible:ring-offset-2 ${tone} ${
+                      locked ? '' : 'cursor-pointer hover:border-neutral-400'
+                    }`}
+                  >
+                    <span className="flex items-center gap-3">
+                      <input
+                        type="radio"
+                        name={`question-${index}`}
+                        value={letter}
+                        checked={selected}
+                        onChange={() => choose(index, letter)}
+                        className="size-4 shrink-0 accent-blue-600"
+                      />
+                      <span>{optionText(option)}</span>
+                    </span>
+                    {isKey && (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs">
+                        <Check size={16} aria-hidden /> Correct answer
+                      </span>
+                    )}
+                    {isWrongPick && (
+                      <span className="inline-flex shrink-0 items-center gap-1 text-xs">
+                        <X size={16} aria-hidden /> Your answer
+                      </span>
+                    )}
+                  </label>
+                );
+              })}
+            </div>
+
+            {question.hint && !finished && (
+              <div className="mt-4">
+                <button
+                  type="button"
+                  aria-expanded={!!shownHints[index]}
+                  aria-controls={hintId}
+                  onClick={() => setShownHints((shown) => ({ ...shown, [index]: !shown[index] }))}
+                  className="ds-focus inline-flex min-h-10 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-800"
+                >
+                  <Lightbulb size={14} aria-hidden /> {shownHints[index] ? 'Hide hint' : 'Show hint'}
+                </button>
+                <p id={hintId} hidden={!shownHints[index]} className="mt-2 rounded-lg bg-amber-50 p-3 text-sm text-amber-900">
+                  {question.hint}
+                </p>
+              </div>
+            )}
+          </fieldset>
+        );
+      })}
+
+      {!finished && (
+        <section className="rounded-2xl border border-neutral-200/90 bg-white p-6 text-center shadow-xs sm:p-8">
+          <h2 className="mb-2 text-lg font-bold text-neutral-900">{timeUp ? 'Time is up' : 'Ready to submit?'}</h2>
+          <p className="mb-6 text-sm text-neutral-500">
+            {unanswered > 0
+              ? `${unanswered} of ${quiz.questions.length} questions still ${unanswered === 1 ? 'has' : 'have'} no answer.`
+              : 'All questions are answered.'}{' '}
+            You cannot change your answers after submitting.
+          </p>
+          {saveError && (
+            <p role="alert" className="mb-5 flex items-start justify-center gap-2 text-sm text-red-700">
+              <AlertCircle size={16} className="mt-0.5 shrink-0" aria-hidden />
+              <span>Not submitted: {saveError} Your answers are still on this page.</span>
+            </p>
+          )}
+          <Button onClick={() => void submit()} loading={saving} icon={<CheckCircle size={16} aria-hidden />}>
+            {saving ? 'Submitting' : saveError ? 'Try again' : 'Submit quiz'}
+          </Button>
+        </section>
+      )}
     </div>
   );
 }
 
-export default function AttemptPage() {
+function AttemptRoute() {
+  const searchParams = useSearchParams();
+  const sessionId = searchParams.get('sessionId');
+  const retake = searchParams.get('retake') === 'true';
+  if (!sessionId) {
+    return (
+      <div className="mx-auto flex max-w-xl flex-col items-center py-12">
+        <EmptyState title="No quiz selected" description="Start or continue a quiz from the practice page." />
+        <LinkButton href="/student/practice">Go to practice</LinkButton>
+      </div>
+    );
+  }
+  // The key gives every quiz its own answers, timer and result.
+  return <AttemptPage key={`${sessionId}:${retake}`} sessionId={sessionId} retake={retake} />;
+}
+
+export default function PracticeAttemptPage() {
   return (
-    <Suspense fallback={<div className="dashboard-view"><Loader2 className="animate-spin" /></div>}>
-      <AttemptPageContent />
+    <Suspense fallback={<LoadingState lines={8} />}>
+      <AttemptRoute />
     </Suspense>
   );
 }

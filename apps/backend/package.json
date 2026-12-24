@@ -2,9 +2,6 @@
   "name": "vidyaai-backend",
   "version": "1.0.0",
   "description": "VidyaAI Backend API Server",
-  "prisma": {
-    "seed": "ts-node --transpile-only prisma/seed.ts"
-  },
   "main": "dist/app.js",
   "scripts": {
     "dev": "node --max-old-space-size=512 ../../node_modules/ts-node-dev/lib/bin.js --respawn --transpile-only --ignore-watch node_modules --ignore-watch dist --ignore-watch uploads src/app.ts",

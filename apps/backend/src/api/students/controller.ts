@@ -5,6 +5,7 @@ import { sendSuccess, sendError, sendNotFound } from '../common/response';
 import { parsePagination, buildPagination } from '../common/pagination';
 import type { Student } from '@prisma/client';
 import { requireRequestOrgId, orgScope } from '../../security/request-context';
+import { averagePercentage } from '../../utils/score';
 import { idParamSchema } from './validators';
 import {
   serializeStudent,
@@ -118,7 +119,7 @@ export const getStudentProgress = async (req: Request, res: Response): Promise<v
     }
     const studentUserId = await resolveStudentUserId(req, student);
 
-    const [completedAssignments, totalAssignments, submissions] = await Promise.all([
+    const [completedAssignments, totalAssignments, submissions, evaluations] = await Promise.all([
       prisma.studentSubmission.count({
         where: { ...submissionsOf(req, studentUserId), status: 'GRADED' as any },
       }),
@@ -131,16 +132,20 @@ export const getStudentProgress = async (req: Request, res: Response): Promise<v
         orderBy: { createdAt: 'desc' },
         take: 10,
       }),
+      prisma.submissionEvaluation.findMany({
+        where: { submission: submissionsOf(req, studentUserId) },
+        select: { score: true, totalMarks: true },
+        orderBy: { createdAt: 'desc' },
+        take: MAX_HISTORY_ITEMS,
+      }),
     ]);
-
-    const averageScore = 0;
 
     sendSuccess(res, {
       data: serializeStudentProgress({
         studentId: params.id,
         overallProgress: totalAssignments > 0 ? Math.round((completedAssignments / totalAssignments) * 100) : 0,
         completionRate: totalAssignments > 0 ? Math.round((completedAssignments / totalAssignments) * 100) : 0,
-        averageScore: Math.round(averageScore * 100) / 100,
+        averageScore: averagePercentage(evaluations),
         totalAssignments,
         completedAssignments,
         timeSpent: 0,
@@ -174,10 +179,6 @@ export const getStudentPerformance = async (req: Request, res: Response): Promis
       take: MAX_HISTORY_ITEMS,
     });
 
-    const avgScore = submissionsWithScore.length > 0
-      ? submissionsWithScore.reduce((sum, s) => sum + ((s.score ?? 0) / (s.totalMarks ?? 1)) * 100, 0) / submissionsWithScore.length
-      : 0;
-
     const subjectMap: Record<string, number[]> = {};
     submissionsWithScore.forEach((s) => {
       const subject = s.submission.assignment.subject || 'General';
@@ -202,7 +203,7 @@ export const getStudentPerformance = async (req: Request, res: Response): Promis
     sendSuccess(res, {
       data: serializeStudentPerformance({
         studentId: params.id,
-        overallAverage: Math.round(avgScore * 100) / 100,
+        overallAverage: averagePercentage(submissionsWithScore),
         recentTrend,
         subjectBreakdown,
         strengths,

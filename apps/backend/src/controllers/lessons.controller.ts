@@ -11,6 +11,7 @@ import prisma from '../config/prisma';
 import { getPdfQueue } from '../queues/pdf.queue';
 import { getRedisClient } from '../config/redis';
 import { getRequestOrgId, getRequestUserId } from '../security/request-context';
+import { AppError } from '../api/common/errors';
 
 /** Redis key for lesson plan PDF job status */
 const LP_PDF_KEY = (jobId: string) => `vidya:lessonplan:pdf:${jobId}`;
@@ -36,6 +37,7 @@ export const generatePlan = async (req: Request, res: Response): Promise<void> =
 
     res.status(201).json({ success: true, data: plan });
   } catch (error) {
+    if (error instanceof AppError) throw error;
     logger.error(`[generatePlan] ${error}`);
     res.status(500).json({ success: false, error: 'Failed to generate lesson plan' });
   }

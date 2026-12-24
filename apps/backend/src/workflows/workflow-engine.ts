@@ -11,18 +11,19 @@ export class InvalidWorkflowTransitionError extends Error {
  * Defines the strict, deterministic allowed state transitions for an Assignment workflow.
  */
 const ALLOWED_TRANSITIONS: Record<WorkflowStatus, WorkflowStatus[]> = {
-  [WorkflowStatus.DRAFT]: [WorkflowStatus.GENERATING],
+  // DRAFT with a paper means a reviewer asked for changes; the teacher edits it and sends it back.
+  [WorkflowStatus.DRAFT]: [WorkflowStatus.GENERATING, WorkflowStatus.PENDING_APPROVAL],
   [WorkflowStatus.GENERATING]: [WorkflowStatus.GENERATED, WorkflowStatus.FAILED, WorkflowStatus.PARTIALLY_GENERATED],
   [WorkflowStatus.PARTIALLY_GENERATED]: [WorkflowStatus.PENDING_APPROVAL],
   [WorkflowStatus.GENERATED]: [WorkflowStatus.PENDING_APPROVAL],
   [WorkflowStatus.FAILED]: [WorkflowStatus.DRAFT, WorkflowStatus.GENERATING],
-  [WorkflowStatus.PENDING_APPROVAL]: [WorkflowStatus.APPROVED, WorkflowStatus.REJECTED],
-  [WorkflowStatus.REJECTED]: [WorkflowStatus.DRAFT],
-  [WorkflowStatus.APPROVED]: [WorkflowStatus.PUBLISHED],
-  [WorkflowStatus.PUBLISHED]: [WorkflowStatus.ACTIVE],
-  [WorkflowStatus.ACTIVE]: [WorkflowStatus.COMPLETED],
+  [WorkflowStatus.PENDING_APPROVAL]: [WorkflowStatus.APPROVED, WorkflowStatus.REJECTED, WorkflowStatus.DRAFT],
+  [WorkflowStatus.REJECTED]: [WorkflowStatus.DRAFT, WorkflowStatus.GENERATING, WorkflowStatus.PENDING_APPROVAL],
+  [WorkflowStatus.APPROVED]: [WorkflowStatus.PUBLISHED, WorkflowStatus.ARCHIVED],
+  [WorkflowStatus.PUBLISHED]: [WorkflowStatus.ACTIVE, WorkflowStatus.ARCHIVED],
+  [WorkflowStatus.ACTIVE]: [WorkflowStatus.COMPLETED, WorkflowStatus.ARCHIVED],
   [WorkflowStatus.COMPLETED]: [WorkflowStatus.ARCHIVED, WorkflowStatus.PENDING_APPROVAL],
-  [WorkflowStatus.ARCHIVED]: [],
+  [WorkflowStatus.ARCHIVED]: [WorkflowStatus.PUBLISHED],
 };
 
 /**

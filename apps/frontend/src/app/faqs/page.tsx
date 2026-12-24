@@ -117,7 +117,8 @@ export default function FAQsPage() {
           <div className="max-w-md mx-auto relative pt-4">
             <Search className="w-4 h-4 text-gray-400 absolute left-4.5 top-7.5 pointer-events-none" />
             <input
-              type="text"
+              type="search"
+              aria-label="Search questions"
               placeholder="Search questions (e.g. rubrics, CBSE, privacy)..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}

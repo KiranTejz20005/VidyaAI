@@ -1,4 +1,5 @@
-import { randomBytes, randomUUID } from 'crypto';
+import { randomUUID } from 'crypto';
+import type { Prisma } from '@prisma/client';
 import { Request, Response } from 'express';
 import { sendSuccess, sendCreated, sendNoContent } from '../common/response';
 import { ApiError } from '../common/errors';
@@ -38,6 +39,31 @@ function readAttempts(raw: unknown): QuizAttempt[] {
 /** Score is always derived from the answers the server graded, never taken from the client. */
 function scoreFromAttempts(attempts: QuizAttempt[]): number {
   return attempts.filter((a) => a.isCorrect === true).length;
+}
+
+/** Sessions have no status column: one is complete once its duration has been recorded. */
+function statusWhere(status: string): Prisma.QuizSessionWhereInput {
+  return { timeTakenSeconds: status === 'COMPLETED' ? { gt: 0 } : 0 };
+}
+
+function newSession(input: {
+  userId: string;
+  topic: string;
+  subject: string;
+  difficulty: string;
+  organizationId?: string | null;
+  totalQuestions: number;
+}): Prisma.QuizSessionUncheckedCreateInput {
+  return {
+    ...input,
+    organizationId: input.organizationId ?? null,
+    bloomLevel: 'APPLY',
+    timeLimitSeconds: input.totalQuestions * 60,
+    timeTakenSeconds: 0,
+    score: 0,
+    attempts: [],
+    masteryLevel: 0,
+  };
 }
 
 export const generateQuiz = async (req: Request, res: Response): Promise<void> => {
@@ -84,8 +110,7 @@ export const listSessions = async (req: Request, res: Response): Promise<void> =
   const { page, limit } = parsePagination(req);
   const { status } = req.query as Record<string, string | undefined>;
 
-  const where: any = { userId };
-  if (status) where.status = status;
+  const where: Prisma.QuizSessionWhereInput = { userId, ...(status ? statusWhere(status) : {}) };
 
   const [sessions, total] = await Promise.all([
     prisma.quizSession.findMany({
@@ -108,17 +133,8 @@ export const createSession = async (req: Request, res: Response): Promise<void> 
   const { topic, subject, difficulty, totalQuestions } = req.body;
   const orgId = getRequestOrgId(req);
 
-  const session = await (prisma as any).quizSession.create({
-    data: {
-      userId,
-      topic,
-      subject,
-      difficulty,
-      organizationId: orgId ?? null,
-      totalQuestions: totalQuestions ?? 10,
-      masteryLevel: 0,
-      status: 'IN_PROGRESS',
-    },
+  const session = await prisma.quizSession.create({
+    data: newSession({ userId, topic, subject, difficulty, organizationId: orgId, totalQuestions: totalQuestions ?? 10 }),
   });
 
   sendCreated(res, serializeQuizSession(session));
@@ -177,7 +193,7 @@ export const getHistory = async (req: Request, res: Response): Promise<void> => 
   const userId = getRequestUserId(req);
   const { page, limit, sort, order } = parsePagination(req);
 
-  const where = { userId, status: 'COMPLETED' as const } as any;
+  const where: Prisma.QuizSessionWhereInput = { userId, ...statusWhere('COMPLETED') };
 
   const [sessions, total] = await Promise.all([
     prisma.quizSession.findMany({
@@ -198,12 +214,12 @@ export const getHistory = async (req: Request, res: Response): Promise<void> => 
 export const clearHistory = async (req: Request, res: Response): Promise<void> => {
   const userId = getRequestUserId(req);
 
-  const sessions = await (prisma as any).quizSession.findMany({
-    where: { userId, status: 'COMPLETED' },
+  const sessions = await prisma.quizSession.findMany({
+    where: { userId, ...statusWhere('COMPLETED') },
     select: { id: true },
   });
 
-  const sessionIds = sessions.map((s: any) => s.id);
+  const sessionIds = sessions.map((s) => s.id);
   if (sessionIds.length > 0) {
     await prisma.quizSessionQuestion.deleteMany({ where: { sessionId: { in: sessionIds } } });
     await prisma.quizSession.deleteMany({ where: { id: { in: sessionIds } } });
@@ -212,44 +228,13 @@ export const clearHistory = async (req: Request, res: Response): Promise<void> =
   sendNoContent(res);
 };
 
-export const shareQuiz = async (req: Request, res: Response): Promise<void> => {
-  const userId = getRequestUserId(req);
-  const { sessionId } = req.body;
-
-  const session = await prisma.quizSession.findFirst({
-    where: { id: sessionId, userId },
-    include: { questions: true },
-  });
-  if (!session) throw ApiError.notFound('Quiz session not found');
-
-  const shareToken = `share_${randomBytes(24).toString('base64url')}`;
-
-  sendCreated(res, {
-    shareToken,
-    shareUrl: `/api/v1/quizzes/shared/${shareToken}`,
-  });
-};
-
-export const getSharedQuiz = async (_req: Request, _res: Response): Promise<void> => {
-  throw ApiError.notFound('Shared quiz not found or expired');
-};
-
 export const startAdaptiveQuiz = async (req: Request, res: Response): Promise<void> => {
   const userId = getRequestUserId(req);
   const { topic, subject, initialDifficulty } = req.body;
   const orgId = getRequestOrgId(req);
 
-  const session = await (prisma as any).quizSession.create({
-    data: {
-      userId,
-      topic,
-      subject,
-      difficulty: initialDifficulty ?? 'MEDIUM',
-      organizationId: orgId ?? null,
-      totalQuestions: 0,
-      masteryLevel: 0,
-      status: 'IN_PROGRESS',
-    },
+  const session = await prisma.quizSession.create({
+    data: newSession({ userId, topic, subject, difficulty: initialDifficulty ?? 'MEDIUM', organizationId: orgId, totalQuestions: 0 }),
   });
 
   const firstQuestion = await AdaptiveQuizService.generateAdaptiveQuestion(session.id);
@@ -311,11 +296,12 @@ export const completeAdaptiveQuiz = async (req: Request, res: Response): Promise
 
   const analytics = await QuizAnalyticsService.getSessionAnalytics(sessionId);
 
-  const updated = await (prisma as any).quizSession.update({
+  const score = scoreFromAttempts(readAttempts(session.attempts));
+  const updated = await prisma.quizSession.update({
     where: { id: sessionId },
     data: {
-      status: 'COMPLETED',
-      score: analytics?.masteryLevel ?? session.masteryLevel,
+      timeTakenSeconds: Math.max(1, Math.round((Date.now() - session.createdAt.getTime()) / 1000)),
+      score,
       totalQuestions: session.questions.length,
     },
   });

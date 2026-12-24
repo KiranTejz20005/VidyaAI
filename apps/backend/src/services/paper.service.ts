@@ -4,6 +4,8 @@ import { logger } from '../utils/logger';
 import type { CanonicalPaperMetadata } from '../types/canonical.types';
 import { saveToQuestionBank } from './question-bank.service';
 import { getStorageAdapter } from './storage';
+import { ApiError } from '../api/common/errors';
+import { LOCKED_ASSIGNMENT_STATUSES } from './generation-lifecycle.service';
 
 export async function savePaper(
   assignmentId: string,
@@ -64,11 +66,9 @@ export async function savePaper(
   await prisma.assignment.update({
     where: { id: assignmentId },
     data: {
-      status: 'COMPLETED',
       generationMeta: canonicalMetadata
         ? { ...(canonicalMetadata as any), storageKey: assignmentStorageKey }
         : { storageKey: assignmentStorageKey },
-      finalizedAt: new Date(),
     },
   });
 
@@ -126,4 +126,23 @@ export async function updatePaperPdf(
     where: { id: paperId },
     data: { pdfPath, pdfUrl },
   });
+}
+
+/**
+ * Deletes a draft paper. Refuses once the paper is in review or released, or any student has answered
+ * it, because deleting the assignment also deletes its submissions and grades.
+ */
+export async function deleteUnreleasedPaper(
+  paper: { id: string; assignmentId: string },
+  options: { withAssignment?: boolean } = {},
+): Promise<void> {
+  const assignment = await prisma.assignment.findUnique({
+    where: { id: paper.assignmentId },
+    select: { status: true, _count: { select: { submissions: true } } },
+  });
+  if (assignment && (LOCKED_ASSIGNMENT_STATUSES.includes(assignment.status) || assignment._count.submissions > 0)) {
+    throw ApiError.conflict('This paper is in review, published or already answered, so it cannot be deleted.');
+  }
+  if (options.withAssignment) await prisma.assignment.deleteMany({ where: { id: paper.assignmentId } });
+  else await prisma.generatedPaper.delete({ where: { id: paper.id } });
 }

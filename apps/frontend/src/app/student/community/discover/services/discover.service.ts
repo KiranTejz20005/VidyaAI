@@ -1,28 +1,31 @@
 import { api } from '@/lib/api';
-import { Member } from '../types';
+import { normalizeRole } from '@/lib/roles';
+import type { Member, RoleFilter } from '../types';
+
+interface ApiMember {
+  id: string;
+  firstName?: string | null;
+  lastName?: string | null;
+  email: string;
+  role: string;
+}
 
 export const DiscoverService = {
   async fetchOrgMembers(): Promise<Member[]> {
-    const res = await api.get('/chat/users');
-    const users = res.data?.data || [];
-    
-    // Map backend response to high-fidelity frontend Member model
-    return users.map((u: any) => ({
-      id: u.id,
-      full_name: `${u.firstName} ${u.lastName}`,
-      username: u.email.split('@')[0],
-      avatar_url: `https://api.dicebear.com/7.x/notionists/svg?seed=${u.firstName}&backgroundColor=b6e3f4`,
-      role: u.role || 'STUDENT',
-      // Add online status randomly or based on backend fields for rich SaaS interface
-      isOnline: Math.random() > 0.4,
-      department: u.department?.name || (u.role === 'STUDENT' ? 'Computer Science' : 'Academic Affairs'),
-      researchInterest: u.researchInterest || 'Quantum Computing',
+    const res = await api.get<{ data?: ApiMember[] }>('/chat/users');
+    return (res.data?.data ?? []).map((user) => ({
+      id: user.id,
+      name: [user.firstName, user.lastName].filter(Boolean).join(' ') || user.email,
+      email: user.email,
+      role: normalizeRole(user.role),
     }));
   },
-
-  async toggleFollow(targetUserId: string): Promise<boolean> {
-    // Perform actual API follow/connect toggle if endpoint exists, otherwise simulate success
-    // In current business logic, following state is tracked locally, we will support future API calls
-    return true;
-  }
 };
+
+export function filterMembers(members: Member[], query: string, role: RoleFilter): Member[] {
+  const q = query.trim().toLowerCase();
+  return members.filter(
+    (member) =>
+      (role === 'ALL' || member.role === role) && `${member.name} ${member.email}`.toLowerCase().includes(q),
+  );
+}

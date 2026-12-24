@@ -24,7 +24,7 @@ export interface DashboardInsights {
     totalStudents: number;
     attendanceRate: number;
     assignmentCompletionRate: number;
-    averageGrade: number;
+    averageGrade: number | null;
     activeStudents: number;
     atRiskCount: number;
   };

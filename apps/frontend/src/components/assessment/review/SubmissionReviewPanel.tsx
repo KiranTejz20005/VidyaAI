@@ -5,14 +5,14 @@ import { AlertTriangle, Bot, CheckCircle2, FileText, Pencil, RefreshCw } from 'l
 import toast from 'react-hot-toast';
 import { getEvaluationResult } from '@/services/grading.service';
 import { approveSubmission, updateCriteria } from '@/services/grading-review.service';
-import type { Evaluation } from '@/types/grading.types';
+import type { EvaluationDetail } from '@/types/grading.types';
 import type { ReviewQueueItem } from '@/types/grading-review.types';
 import { Button } from '@/design-system/Button';
 import { Card } from '@/design-system/Card';
 import { Badge } from '@/design-system/Badge';
 import { Skeleton } from '@/design-system/LoadingState';
 import { ErrorState } from '@/design-system/ErrorState';
-import { resolveAssetUrl } from '@/utils/url';
+import { SubmissionSheet } from '@/components/grader/SubmissionSheet';
 import {
   buildCriteriaDraft,
   confidenceTier,
@@ -21,6 +21,7 @@ import {
   isAlreadyPublished,
   isVersionConflict,
   reasonLabel,
+  requestErrorMessage,
   scoreDelta,
   type DraftEdit,
 } from '@/lib/grading-review';
@@ -34,16 +35,10 @@ interface PanelProps {
   registerActions: (a: { approve: () => void; edit: () => void } | null) => void;
 }
 
-type EvalDetail = Evaluation & {
-  pages?: unknown;
-  submission?: { id: string; fileUrl: string; fileType: string };
-  isOverridden?: boolean;
-};
-
 const CONF_VARIANT = { low: 'error', medium: 'warning', high: 'success', unknown: 'draft' } as const;
 
 export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, registerActions }: PanelProps) {
-  const [detail, setDetail] = useState<EvalDetail | null>(null);
+  const [detail, setDetail] = useState<EvaluationDetail | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [editing, setEditing] = useState(false);
@@ -58,10 +53,10 @@ export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, regi
     setLoading(true);
     setLoadError(null);
     try {
-      setDetail((await getEvaluationResult(item.submissionId)) as EvalDetail);
+      setDetail(await getEvaluationResult(item.submissionId));
     } catch (err) {
       const status = (err as { response?: { status?: number } })?.response?.status;
-      setLoadError(status === 404 ? 'No evaluation exists for this submission yet.' : 'Failed to load evaluation details.');
+      setLoadError(status === 404 ? 'No evaluation exists for this submission yet.' : requestErrorMessage(err, 'Failed to load evaluation details.'));
     } finally {
       setLoading(false);
     }
@@ -137,8 +132,7 @@ export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, regi
         toast.error('This result is already published and cannot be edited.');
         onReloadQueue();
       } else {
-        const e = err as { response?: { data?: { error?: string; message?: string } } };
-        toast.error(e.response?.data?.message || (typeof e.response?.data?.error === 'string' ? e.response.data.error : '') || 'Failed to save grade');
+        toast.error(requestErrorMessage(err, 'Failed to save grade'));
       }
     } finally {
       setSaving(false);
@@ -153,7 +147,7 @@ export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, regi
       toast.success(`Approved ${item.studentName}`);
     } catch (err) {
       if (isVersionConflict(err)) setConflict(true);
-      else toast.error('Failed to approve');
+      else toast.error(requestErrorMessage(err, 'Failed to approve'));
     }
   }, [editing, isPublished, item, onItemChanged]);
 
@@ -180,9 +174,6 @@ export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, regi
   if (loadError) return <ErrorState message={loadError} onRetry={() => void load()} />;
   if (!detail) return null;
 
-  const fileUrl = detail.submission?.fileUrl ? resolveAssetUrl(detail.submission.fileUrl) : '';
-  const fileType = (detail.submission?.fileType ?? '').toLowerCase();
-  const isImage = fileType.startsWith('image') || /\.(png|jpe?g|webp|gif)$/i.test(fileUrl);
   const tier = confidenceTier(item.aiConfidence);
 
   return (
@@ -234,20 +225,14 @@ export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, regi
             <FileText size={16} aria-hidden /> Student answer
           </div>
           <div style={{ maxHeight: 'min(60vh, 560px)', overflowY: 'auto' }}>
-            {fileUrl &&
-              (isImage ? (
-                <img src={fileUrl} alt={`Scanned answer sheet from ${item.studentName}`} style={{ width: '100%', display: 'block' }} />
-              ) : (
-                <iframe title={`Answer sheet from ${item.studentName}`} src={fileUrl} style={{ width: '100%', height: 360, border: 0 }} />
-              ))}
-            <div style={{ padding: 16, borderTop: fileUrl ? '1px solid var(--border)' : undefined }}>
-              <div style={{ fontSize: 'var(--text-xs)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 6 }}>
-                Extracted text
-              </div>
-              <div style={{ whiteSpace: 'pre-wrap', fontFamily: 'var(--font-mono)', fontSize: 'var(--text-sm)', lineHeight: 1.6 }}>
-                {detail.studentText || <span style={{ color: 'var(--text-muted)' }}>No text could be extracted.</span>}
-              </div>
-            </div>
+            <SubmissionSheet
+              submissionId={item.submissionId}
+              fileUrl={detail.submission?.fileUrl}
+              fileType={detail.submission?.fileType}
+              pages={detail.pages}
+              studentText={detail.studentText}
+              studentTextError={detail.studentTextError}
+            />
           </div>
         </Card>
 
@@ -277,7 +262,7 @@ export function SubmissionReviewPanel({ item, onItemChanged, onReloadQueue, regi
                   <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                     <span style={{ fontWeight: 600, fontSize: 'var(--text-sm)' }}>{c.name}</span>
                     <span className="tabular-nums" style={{ fontSize: 'var(--text-sm)', color: 'var(--text-secondary)' }}>
-                      AI: {c.score} / {c.maxScore}
+                      {c.score} / {c.maxScore}
                     </span>
                   </div>
                   {c.explanation && !editing && (

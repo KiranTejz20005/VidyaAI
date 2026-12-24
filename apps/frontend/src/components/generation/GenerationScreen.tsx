@@ -52,6 +52,12 @@ export interface GenerationScreenProps {
   isRetrying: boolean;
 }
 
+/** Placeholders such as "Not specified" are shown as nothing rather than as an invented school or class. */
+function cleanDetail(value: string | undefined): string {
+  const text = value?.trim() ?? '';
+  return ['', 'school', 'not specified', 'class not specified'].includes(text.toLowerCase()) ? '' : text;
+}
+
 export function GenerationScreen({
   assignmentTitle, assignmentSubject, assignmentId, duration,
   generatedQuestionCount, requestedQuestionCount,
@@ -66,24 +72,7 @@ export function GenerationScreen({
     return idx >= 0 ? idx : 0;
   }, [stage]);
 
-  const resolvedSchoolName = schoolName && schoolName.trim() ? schoolName : 'Delhi Public School';
-  const resolvedClassName =
-    className &&
-    className.trim() &&
-    className.trim().toLowerCase() !== 'not specified' &&
-    className.trim().toLowerCase() !== 'class not specified'
-      ? className
-      : 'Class 8';
-  const resolvedSubjectName =
-    assignmentSubject &&
-    assignmentSubject.trim() &&
-    assignmentSubject.trim().toLowerCase() !== 'not specified'
-      ? assignmentSubject
-      : 'Mathematics';
-  const cleanedSchoolName =
-    resolvedSchoolName.trim().toLowerCase() === 'school'
-      ? 'Delhi Public School'
-      : resolvedSchoolName;
+  const details = [assignmentSubject, className, schoolName].map(cleanDetail).filter(Boolean);
 
   const showSuccess = status === 'completed' || status === 'partial_success' || isPartial;
   const showError = status === 'failed' || stage === 'failed';
@@ -123,11 +112,7 @@ export function GenerationScreen({
               {showProgress && <span className="text-sm text-orange-500 font-semibold">{Math.round(progress)}%</span>}
             </div>
             <div className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
-              <span>{resolvedSubjectName}</span>
-              <span>-</span>
-              <span>{resolvedClassName}</span>
-              <span>-</span>
-              <span>{cleanedSchoolName}</span>
+              <span>{details.join(' · ')}</span>
             </div>
           </div>
           {showProgress && (
@@ -152,9 +137,7 @@ export function GenerationScreen({
                   generatedMarks={generatedMarks}
                   requestedMarks={requestedMarks}
                   duration={duration}
-                  subject={resolvedSubjectName}
-                  schoolName={cleanedSchoolName}
-                  className={resolvedClassName}
+                  details={details.join(' • ')}
                   onRegenerate={onRetry}
                   isRetrying={isRetrying}
                 />

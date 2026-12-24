@@ -1,26 +1,13 @@
 'use client';
 
-import { useState, useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
-import { normalizeRole } from '@/utils/navigation';
-import {
-  Search,
-  FileText,
-  Settings,
-  Users,
-  BookOpen,
-  Calculator,
-  CheckSquare,
-  Megaphone,
-  MessageSquare,
-  Cpu,
-  Building,
-  Network,
-  Activity,
-  ArrowRight,
-  X,
-} from 'lucide-react';
+import { ArrowRight, Search, X } from 'lucide-react';
+import { commandActionsFor, searchActions } from '@/config/command-actions';
 import { useAuthStore } from '@/store/auth.store';
+
+const LIST_ID = 'command-palette-results';
+const optionId = (index: number) => `command-palette-option-${index}`;
 
 export function CommandPalette() {
   const [isOpen, setIsOpen] = useState(false);
@@ -59,47 +46,7 @@ export function CommandPalette() {
     router.push(path);
   };
 
-  const role = normalizeRole(user?.role);
-  const actions =
-    role === 'ADMIN' || role === 'SUPER_ADMIN'
-      ? [
-          ...(role === 'SUPER_ADMIN'
-            // Phase 3: canonical /super-admin (not legacy /dashboard/*); hide student /research.
-            ? [{ title: 'SaaS Control Plane', path: '/super-admin', category: 'Admin', icon: Building }]
-            : []),
-          { title: 'White-Label Branding', path: '/admin/branding', category: 'Settings', icon: Settings },
-          { title: 'AI Control Center (MCP)', path: '/admin/ai/control-center', category: 'AI', icon: Network },
-          { title: 'Multi-Agent Workflow Designer', path: '/admin/ai/workflow-designer', category: 'AI', icon: Network },
-          { title: 'AI Swarm Observability', path: '/admin/ai/agent-monitor', category: 'AI', icon: Activity },
-          { title: 'Integration Center', path: '/admin/integrations', category: 'System', icon: Settings },
-          { title: 'Institutional Research Analytics', path: '/admin/research', category: 'Analytics', icon: Building },
-          { title: 'AI Orchestrator Analytics', path: '/admin/ai', category: 'AI', icon: Cpu },
-          { title: 'Institution OBE Dashboard', path: '/admin/obe', category: 'Management', icon: Building },
-        ]
-      : role === 'TEACHER'
-      ? [
-          { title: 'Teacher Library', path: '/teacher/library', category: 'Academics', icon: BookOpen },
-          { title: 'Outcome-Based Education (OBE)', path: '/teacher/obe', category: 'Academics', icon: Calculator },
-          { title: 'Create Quiz', path: '/teacher/generate-quiz', category: 'AI Toolkit', icon: FileText },
-          { title: 'Assignments Management', path: '/assignments', category: 'Academics', icon: FileText },
-          { title: 'Class Insights', path: '/teacher/insights', category: 'Academics', icon: Users },
-          { title: 'Record Attendance', path: '/teacher/attendance', category: 'Academics', icon: CheckSquare },
-          { title: 'Publish Announcement', path: '/teacher/announcements', category: 'Communication', icon: Megaphone },
-        ]
-      : [
-          { title: 'Dashboard', path: '/student', category: 'Navigation', icon: BookOpen },
-          { title: 'Tests & Exams', path: '/student/assessments', category: 'Academics', icon: FileText },
-          { title: 'Results & Analytics', path: '/student/results', category: 'Analytics', icon: Activity },
-          { title: 'Course Discussions', path: '/student/community/discussions', category: 'Community', icon: MessageSquare },
-          { title: 'Ask AI Tutor', path: '/student/tutor', category: 'AI Tools', icon: BookOpen },
-          { title: 'Settings', path: '/settings', category: 'Preferences', icon: Settings },
-        ];
-
-  const filteredActions = actions.filter(
-    (a) =>
-      a.title.toLowerCase().includes(query.toLowerCase()) ||
-      a.category.toLowerCase().includes(query.toLowerCase())
-  );
+  const filteredActions = searchActions(commandActionsFor(user?.role), query);
 
   const handleKeyDown = (e: React.KeyboardEvent) => {
     if (e.key === 'ArrowDown') {
@@ -116,7 +63,7 @@ export function CommandPalette() {
     }
   };
 
-  if (!isOpen) return null;
+  if (!isOpen || !user) return null;
 
   return (
     <div className="fixed inset-0 z-[9999] flex items-start justify-center pt-[12vh] px-4">
@@ -130,6 +77,7 @@ export function CommandPalette() {
       <div
         role="dialog"
         aria-modal="true"
+        aria-label="Quick search"
         className="relative w-full max-w-xl bg-white text-neutral-900 rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden z-10 animate-in fade-in zoom-in-95 duration-150"
       >
         {/* Search Input Bar */}
@@ -138,7 +86,12 @@ export function CommandPalette() {
           <input
             ref={inputRef}
             type="text"
-            placeholder="Search pages, tools, or actions..."
+            role="combobox"
+            aria-label="Search pages"
+            aria-expanded="true"
+            aria-controls={LIST_ID}
+            aria-activedescendant={filteredActions[selectedIndex] ? optionId(selectedIndex) : undefined}
+            placeholder="Search pages"
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -149,8 +102,13 @@ export function CommandPalette() {
           />
           {query && (
             <button
-              onClick={() => setQuery('')}
-              className="p-1 text-neutral-400 hover:text-neutral-600 rounded-md transition-colors mr-1"
+              type="button"
+              aria-label="Clear search"
+              onClick={() => {
+                setQuery('');
+                inputRef.current?.focus();
+              }}
+              className="ds-focus p-2 text-neutral-400 hover:text-neutral-600 rounded-md transition-colors mr-1"
             >
               <X className="w-4 h-4" />
             </button>
@@ -161,14 +119,17 @@ export function CommandPalette() {
         </div>
 
         {/* Action Results List */}
-        <div className="p-2 max-h-[340px] overflow-y-auto scrollbar-thin divide-y divide-neutral-50 bg-white">
+        <div id={LIST_ID} role="listbox" aria-label="Pages" className="p-2 max-h-[340px] overflow-y-auto scrollbar-thin divide-y divide-neutral-50 bg-white">
           {filteredActions.length > 0 ? (
             filteredActions.map((action, i) => {
               const Icon = action.icon;
               const isSelected = i === selectedIndex;
               return (
                 <div
-                  key={action.path + action.title}
+                  key={action.path}
+                  id={optionId(i)}
+                  role="option"
+                  aria-selected={isSelected}
                   onClick={() => handleAction(action.path)}
                   onMouseEnter={() => setSelectedIndex(i)}
                   className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl cursor-pointer transition ${
@@ -208,7 +169,7 @@ export function CommandPalette() {
               );
             })
           ) : (
-            <div className="py-10 text-center text-neutral-400 text-xs">
+            <div className="py-10 text-center text-neutral-600 text-xs">
               No results found for &ldquo;{query}&rdquo;
             </div>
           )}

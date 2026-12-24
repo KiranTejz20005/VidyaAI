@@ -19,7 +19,8 @@ export interface StudentProgressResponseDto {
   studentId: string;
   overallProgress: number;
   completionRate: number;
-  averageScore: number;
+  /** Null until something has been graded. */
+  averageScore: number | null;
   totalAssignments: number;
   completedAssignments: number;
   timeSpent: number;
@@ -28,7 +29,8 @@ export interface StudentProgressResponseDto {
 
 export interface StudentPerformanceResponseDto {
   studentId: string;
-  overallAverage: number;
+  /** Null until something has been graded. */
+  overallAverage: number | null;
   recentTrend: number[];
   subjectBreakdown: Record<string, unknown>[];
   strengths: string[];

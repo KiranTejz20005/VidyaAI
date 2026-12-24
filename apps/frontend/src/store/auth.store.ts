@@ -98,7 +98,7 @@ interface AuthStore {
     students: Array<{ name: string; rollNo: string; email: string }>;
     /** Extra profile answers with no dedicated backend column; stored in user.preferences.onboarding. */
     profileExtras?: Record<string, unknown>;
-  }) => Promise<{ success: boolean; error?: string }>;
+  }) => Promise<{ success: boolean; error?: string; /** Parts that were not saved, as sentences. */ warnings?: string[] }>;
   skipOnboarding: () => Promise<{ success: boolean; error?: string }>;
 }
 
@@ -382,6 +382,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
   },
 
   completeOnboarding: async (data) => {
+    const warnings: string[] = [];
     try {
       const role = (get().user?.role || '').toUpperCase();
       const isAdmin = role.includes('ADMIN');
@@ -393,7 +394,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           lastName: data.lastName,
         });
       } catch {
-        /* non-fatal: profile can be updated later */
+        warnings.push('your name was not saved.');
       }
 
       if (data.profileExtras && Object.keys(data.profileExtras).length > 0) {
@@ -401,7 +402,7 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           // /auth/me/preferences merges server-side into the user.preferences JSON column.
           await api.put('/auth/me/preferences', { preferences: { onboarding: data.profileExtras } });
         } catch {
-          /* non-fatal */
+          warnings.push('your profile details were not saved.');
         }
       }
 
@@ -412,17 +413,16 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
           const orgRes = await api.put('/auth/me/organization', {
             organizationName: data.organizationName,
             department: data.department,
-            academicYear: '2026-2027',
           });
           if (orgRes.data?.data?.accessToken) {
             setApiToken(orgRes.data.data.accessToken);
           }
         } catch {
-          /* non-fatal: can be configured later in settings */
+          warnings.push('the school details were not saved; you can set them in Settings.');
         }
       }
 
-      if (canManageClasses) {
+      if (canManageClasses && data.className) {
         try {
           const groupRes = await api.post('/groups', {
             name: data.className,
@@ -435,11 +435,11 @@ export const useAuthStore = create<AuthStore>((set, get) => ({
             });
           }
         } catch {
-          /* non-fatal: classes can be created from the dashboard */
+          warnings.push('the class or its student list was not created completely; check it under Groups.');
         }
       }
 
-      return await finishOnboarding(set);
+      return { ...(await finishOnboarding(set)), warnings };
     } catch (err: any) {
       return { success: false, error: err.message || 'Onboarding failed.' };
     }

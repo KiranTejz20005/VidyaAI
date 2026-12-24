@@ -92,7 +92,7 @@ export default function AIToolkitPage() {
                   height: '100%',
                   display: 'flex',
                   flexDirection: 'column',
-                  transition: 'all 0.2s ease',
+                  transition: 'transform 0.2s ease, border-color 0.2s ease, box-shadow 0.2s ease',
                   boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
                   cursor: 'pointer',
                   position: 'relative',

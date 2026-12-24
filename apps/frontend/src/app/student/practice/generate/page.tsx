@@ -1,13 +1,14 @@
 'use client';
 
 import { AiThinking } from '@/design-system/AiThinking';
-import { useState } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { Sparkles, Loader2, AlertCircle, ImageOff, Paperclip, ChevronLeft, FileText, CheckCircle2, X } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { apiClient } from '@/services/api.client';
 import { motion } from 'framer-motion';
 import { NativeSelect } from '@/components/ui/native-select';
+import { LoadingState } from '@/design-system/LoadingState';
 
 interface GeneratedQuestion {
   id: string;
@@ -31,16 +32,25 @@ function formatFileSize(bytes: number): string {
   return (bytes / (1024 * 1024)).toFixed(1) + ' MB';
 }
 
-export default function CustomQuizGenerator() {
+export default function GenerateQuizPage() {
+  return (
+    <Suspense fallback={<LoadingState lines={6} />}>
+      <CustomQuizGenerator />
+    </Suspense>
+  );
+}
+
+function CustomQuizGenerator() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const [loading, setLoading] = useState(false);
   const [isUploading, setIsUploading] = useState(false);
   const [attachedDoc, setAttachedDoc] = useState<AttachedDoc | null>(null);
   const [generationError, setGenerationError] = useState<string | null>(null);
 
   const [formData, setFormData] = useState({
-    topic: '',
-    subject: '',
+    topic: searchParams.get('topic') ?? '',
+    subject: searchParams.get('subject') ?? '',
     difficulty: 'MEDIUM',
     bloom_level: 'APPLY',
     numQuestions: 5,
@@ -154,18 +164,16 @@ export default function CustomQuizGenerator() {
       // Instantly save to database
       const saveRes = await apiClient.post<{ success: boolean; data: { id: string } }>('/generate/session', newQuiz);
       
-      toast.success(`${count} questions generated successfully!`);
+      toast.success(`${questions.length} questions generated`);
       router.push(`/student/practice/attempt?sessionId=${saveRes.data.data.id}`);
     } catch (err) {
       let message = err instanceof Error ? err.message : 'Generation failed';
       if (message.includes('API key') || message.includes('401') || message.includes('providers [')) {
-        message = 'AI service configuration error: Valid API key missing or unauthorized. Please check your backend .env configuration.';
+        message = 'The AI service is not available right now. Please try again later or tell your teacher.';
       }
       setGenerationError(message);
       if (message.includes('image') || message.includes('png') || message.includes('jpg')) {
         toast.error('Image references detected. Please use text-only content.');
-      } else if (message.includes('API key') || message.includes('configuration error')) {
-        toast.error('AI service unavailable. Please check your API key configuration.');
       } else {
         toast.error(message);
       }
@@ -177,7 +185,8 @@ export default function CustomQuizGenerator() {
   return (
     <div className="w-full max-w-3xl mx-auto py-8 px-4 sm:px-6 min-h-screen text-slate-900">
       <button 
-        onClick={() => router.back()}
+        type="button"
+        onClick={() => router.push('/student/practice')}
         className="inline-flex items-center gap-1.5 text-sm font-semibold text-slate-500 hover:text-slate-800 transition-colors mb-6 cursor-pointer"
       >
         <ChevronLeft size={16} /> Back to Practice
@@ -188,8 +197,8 @@ export default function CustomQuizGenerator() {
           <Sparkles size={22} className="text-slate-900" />
         </div>
         <div>
-          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Generate Quiz</h1>
-          <p className="text-sm text-slate-500 mt-0.5">Configure AI parameters to generate a practice session on any topic.</p>
+          <h1 className="text-2xl font-extrabold tracking-tight text-slate-900">Create a quiz</h1>
+          <p className="text-sm text-slate-500 mt-0.5">Choose a topic and AI writes the questions.</p>
         </div>
       </div>
 
@@ -198,8 +207,9 @@ export default function CustomQuizGenerator() {
           
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div className="flex flex-col gap-2">
-              <label className="text-[13px] font-bold text-slate-700">Topic</label>
+              <label htmlFor="quiz-topic" className="text-[13px] font-bold text-slate-700">Topic</label>
               <input 
+                id="quiz-topic"
                 required 
                 type="text" 
                 placeholder="e.g. Machine Learning Basics" 
@@ -209,8 +219,9 @@ export default function CustomQuizGenerator() {
               />
             </div>
             <div className="flex flex-col gap-2">
-              <label className="text-[13px] font-bold text-slate-700">Subject</label>
+              <label htmlFor="quiz-subject" className="text-[13px] font-bold text-slate-700">Subject</label>
               <input 
+                id="quiz-subject"
                 required 
                 type="text" 
                 placeholder="e.g. Computer Science" 
@@ -223,8 +234,9 @@ export default function CustomQuizGenerator() {
 
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-5">
             <div className="flex flex-col gap-2">
-              <label className="text-[13px] font-bold text-slate-700">Difficulty</label>
+              <label htmlFor="quiz-difficulty" className="text-[13px] font-bold text-slate-700">Difficulty</label>
               <NativeSelect 
+                id="quiz-difficulty"
                 value={formData.difficulty} 
                 onChange={e => setFormData({...formData, difficulty: e.target.value})}
               >
@@ -234,8 +246,9 @@ export default function CustomQuizGenerator() {
               </NativeSelect>
             </div>
             <div className="flex flex-col gap-2">
-              <label className="text-[13px] font-bold text-slate-700">Bloom Level</label>
+              <label htmlFor="quiz-bloom" className="text-[13px] font-bold text-slate-700">Thinking level (Bloom)</label>
               <NativeSelect 
+                id="quiz-bloom"
                 value={formData.bloom_level} 
                 onChange={e => setFormData({...formData, bloom_level: e.target.value})}
               >
@@ -248,8 +261,9 @@ export default function CustomQuizGenerator() {
               </NativeSelect>
             </div>
             <div className="flex flex-col gap-2">
-              <label className="text-[13px] font-bold text-slate-700">Number of Questions</label>
+              <label htmlFor="quiz-count" className="text-[13px] font-bold text-slate-700">Number of questions</label>
               <NativeSelect 
+                id="quiz-count"
                 value={formData.numQuestions} 
                 onChange={e => setFormData({...formData, numQuestions: parseInt(e.target.value) || 5})}
               >
@@ -262,7 +276,7 @@ export default function CustomQuizGenerator() {
 
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
-              <label className="text-[13px] font-bold text-slate-700">Reference Context (Optional)</label>
+              <label htmlFor="quiz-context" className="text-[13px] font-bold text-slate-700">Reference material (optional)</label>
               {attachedDoc && (
                 <span className="text-xs text-emerald-600 font-semibold flex items-center gap-1">
                   <CheckCircle2 size={13} /> 1 Document Attached
@@ -286,7 +300,7 @@ export default function CustomQuizGenerator() {
                     type="button"
                     onClick={handleRemoveAttachment}
                     className="p-1.5 text-slate-400 hover:text-red-600 rounded-lg hover:bg-white transition-colors cursor-pointer"
-                    title="Remove attachment"
+                    aria-label="Remove attachment"
                   >
                     <X size={16} />
                   </button>
@@ -295,6 +309,7 @@ export default function CustomQuizGenerator() {
             ) : (
               <div className="relative">
                 <textarea 
+                  id="quiz-context"
                   rows={4} 
                   placeholder="Paste syllabus, notes, or reference material here... Or attach a PDF/TXT file below." 
                   value={formData.context} 
@@ -305,14 +320,14 @@ export default function CustomQuizGenerator() {
                 <label className={`absolute bottom-3 right-3 flex items-center gap-1.5 px-3 py-1.5 bg-slate-50 hover:bg-slate-100 border border-slate-200 rounded-lg text-xs font-semibold text-slate-600 transition ${isUploading ? 'cursor-default opacity-70' : 'cursor-pointer'}`}>
                   {isUploading ? <Loader2 size={13} className="animate-spin text-slate-700" /> : <Paperclip size={13} />}
                   {isUploading ? 'Parsing Document...' : 'Attach Document'}
-                  <input type="file" accept=".pdf,.txt,.docx,.md" className="hidden" onChange={handleFileUpload} disabled={isUploading} />
+                  <input type="file" accept=".pdf,.txt,.docx,.md" className="sr-only" onChange={handleFileUpload} disabled={isUploading} />
                 </label>
               </div>
             )}
           </div>
 
           {generationError && (
-            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} className="bg-red-50 border border-red-200 rounded-xl p-4 flex gap-3 items-start">
+            <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} role="alert" className="bg-red-50 border border-red-200 rounded-xl p-4 flex gap-3 items-start">
               {generationError.includes('image') ? <ImageOff size={18} className="text-red-500 shrink-0 mt-0.5" /> : <AlertCircle size={18} className="text-red-500 shrink-0 mt-0.5" />}
               <div>
                 <h4 className="text-sm font-bold text-red-900 mb-1">

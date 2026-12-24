@@ -1,16 +1,9 @@
 'use client';
 
-import React, { useRef } from 'react';
-import {
-  FileText,
-  Download,
-  Printer,
-  CheckCircle2,
-  X,
-  Sparkles,
-  BarChart3
-} from 'lucide-react';
-import toast from 'react-hot-toast';
+import React from 'react';
+import { Download, Printer, BarChart3 } from 'lucide-react';
+import { Button, Dialog } from '@/design-system';
+import { humanize, toCsv } from '@/lib/admin-format';
 
 export interface BlueprintQuestionItem {
   id: string;
@@ -33,9 +26,7 @@ export interface ComprehensiveBlueprint {
   id: string;
   title: string;
   examType: string;
-  duration: string;
   totalMarks: number;
-  difficulty: 'EASY' | 'MODERATE' | 'CHALLENGING';
   status: 'DRAFT' | 'PENDING_REVIEW' | 'APPROVED';
   createdAt: string;
   sections: BlueprintSectionData[];
@@ -53,9 +44,6 @@ interface ExamPaperBlueprintModalProps {
   blueprint: ComprehensiveBlueprint | null;
   courseCode: string;
   courseName: string;
-  academicYear?: string;
-  department?: string;
-  onRegenerateQuestions?: (bpId: string) => void;
 }
 
 export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = ({
@@ -63,119 +51,58 @@ export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = (
   onClose,
   blueprint,
   courseCode,
-  courseName,
-  academicYear = '2025-2026',
-  department = 'Computer Science & Engineering',
-  onRegenerateQuestions
+  courseName
 }) => {
-  const printRef = useRef<HTMLDivElement>(null);
-
-  if (!isOpen || !blueprint) return null;
-
-  const handlePrint = () => {
-    window.print();
-  };
+  if (!blueprint) return null;
 
   const handleExportCSV = () => {
-    let csv = `UNIVERSITY ASSESSMENT QUESTION PAPER BLUEPRINT SPECIFICATION\n`;
-    csv += `Exam Title: ${blueprint.title}, Course: ${courseCode} - ${courseName}, Duration: ${blueprint.duration}, Total Marks: ${blueprint.totalMarks}\n\n`;
-    csv += `Section,Question No,Question Text,Course Outcome (CO),Bloom Level,Marks\n`;
-
-    blueprint.sections.forEach((sec) => {
-      sec.questions.forEach((q) => {
-        csv += `"${sec.sectionName}","${q.qNo}","${q.questionText.replace(/"/g, '""')}","${q.coId}","${q.bloomLevel}",${q.marks}\n`;
-      });
-    });
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+    const csv = toCsv([
+      ['Question paper blueprint', blueprint.title],
+      ['Course', courseCode, courseName],
+      ['Total marks', blueprint.totalMarks],
+      [],
+      ['Section', 'Question', 'Text', 'Course outcome', 'Bloom level', 'Marks'],
+      ...blueprint.sections.flatMap((sec) =>
+        sec.questions.map((q) => [sec.sectionName, q.qNo, q.questionText, q.coId, q.bloomLevel, q.marks]),
+      ),
+    ]);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `Blueprint_${blueprint.title.replace(/\s+/g, '_')}_${courseCode}.csv`);
-    document.body.appendChild(link);
+    link.href = url;
+    link.download = `Blueprint_${blueprint.title.replace(/\s+/g, '_')}_${courseCode}.csv`;
     link.click();
-    document.body.removeChild(link);
-    toast.success('Exported Question Paper Blueprint CSV!');
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-neutral-200 max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col my-8 max-h-[90vh]">
-        {/* Modal Header */}
-        <div className="px-6 py-4 bg-neutral-900 text-white flex items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-orange-500 text-white">
-              <FileText className="size-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-extrabold tracking-tight">
-                Question Paper Blueprint & Specification Dossier
-              </h3>
-              <p className="text-xs text-neutral-400">
-                Official NBA Criterion 4 & Bloom's Taxonomy Cognitive Weightage Specification
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            {onRegenerateQuestions && (
-              <button
-                onClick={() => onRegenerateQuestions(blueprint.id)}
-                className="px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer shadow-xs"
-              >
-                <Sparkles className="size-3.5" /> ⚡ AI Regenerate Questions
-              </button>
-            )}
-            <button
-              onClick={handleExportCSV}
-              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-white flex items-center gap-1.5 border border-neutral-700 cursor-pointer"
-            >
-              <Download className="size-3.5" /> Export CSV
-            </button>
-            <button
-              onClick={handlePrint}
-              className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="size-3.5" /> Print / Save PDF
-            </button>
-            <button onClick={onClose} className="p-1.5 text-neutral-400 hover:text-white rounded-lg cursor-pointer">
-              <X className="size-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Modal Printable Content */}
-        <div ref={printRef} className="p-8 overflow-y-auto space-y-8 bg-white text-slate-900">
-          {/* Header Metadata */}
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title="Question paper blueprint"
+      size="xl"
+      printable
+      footer={
+        <>
+          <Button variant="secondary" onClick={handleExportCSV} icon={<Download size={16} />}>Export CSV</Button>
+          <Button onClick={() => window.print()} icon={<Printer size={16} />}>Print or save as PDF</Button>
+        </>
+      }
+    >
+        <div className="space-y-8 bg-white text-slate-900">
           <div className="border-b-2 border-neutral-900 pb-6 text-center space-y-1">
-            <div className="text-xs font-bold uppercase tracking-widest text-neutral-500">
-              DEPARTMENT OF {department.toUpperCase()} — EXAMINATION BLUEPRINT
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-neutral-900 uppercase">
-              {blueprint.title}
-            </h1>
-            <p className="text-xs font-medium text-neutral-600">
-              Outcome-Based Assessment Question Paper & Cognitive Mapping Specification
-            </p>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-neutral-200 text-left text-xs">
+            <h1 className="text-2xl font-black tracking-tight text-neutral-900">{blueprint.title}</h1>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-4 text-left text-xs">
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Course Code & Title</span>
+                <span className="font-bold text-neutral-500 text-[11px]">Course</span>
                 <p className="font-extrabold text-neutral-900">{courseCode}: {courseName}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Duration & Total Marks</span>
-                <p className="font-extrabold text-neutral-900">{blueprint.duration} • {blueprint.totalMarks} Marks</p>
+                <span className="font-bold text-neutral-500 text-[11px]">Total marks</span>
+                <p className="font-extrabold text-neutral-900">{blueprint.totalMarks}</p>
               </div>
               <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Difficulty Rating</span>
-                <p className="font-extrabold text-orange-600">{blueprint.difficulty}</p>
-              </div>
-              <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Approval Status</span>
-                <p className="font-extrabold text-emerald-600 flex items-center gap-1">
-                  <CheckCircle2 className="size-3.5" /> {blueprint.status}
-                </p>
+                <span className="font-bold text-neutral-500 text-[11px]">Status</span>
+                <p className="font-extrabold text-neutral-900">{humanize(blueprint.status)}</p>
               </div>
             </div>
           </div>
@@ -189,17 +116,14 @@ export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = (
               <div className="bg-white p-3 rounded-lg border border-neutral-200">
                 <div className="text-[11px] font-bold uppercase text-neutral-500">Remember & Understand</div>
                 <div className="text-lg font-black text-blue-600">{blueprint.bloomDistribution.rememberUnderstand}%</div>
-                <div className="text-[11px] text-neutral-400">Target: ~20%</div>
               </div>
               <div className="bg-white p-3 rounded-lg border border-neutral-200">
                 <div className="text-[11px] font-bold uppercase text-neutral-500">Apply & Analyze</div>
                 <div className="text-lg font-black text-indigo-600">{blueprint.bloomDistribution.applyAnalyze}%</div>
-                <div className="text-[11px] text-neutral-400">Target: ~50%</div>
               </div>
               <div className="bg-white p-3 rounded-lg border border-neutral-200">
                 <div className="text-[11px] font-bold uppercase text-neutral-500">Evaluate & Create</div>
                 <div className="text-lg font-black text-emerald-600">{blueprint.bloomDistribution.evaluateCreate}%</div>
-                <div className="text-[11px] text-neutral-400">Target: ~30%</div>
               </div>
             </div>
           </div>
@@ -268,7 +192,6 @@ export const ExamPaperBlueprintModal: React.FC<ExamPaperBlueprintModalProps> = (
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

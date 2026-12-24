@@ -21,6 +21,7 @@ export interface IAssignment {
   additionalInstructions: string;
   typeBreakdown?: string;
   status: string;
+  organizationId: string;
   generationMeta?: any;
   generationSeq: number;
   activeGenerationJobId?: string;

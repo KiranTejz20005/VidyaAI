@@ -99,6 +99,24 @@ describe('AITutorService.streamChat', () => {
   });
 });
 
+describe('when the AI cannot answer', () => {
+  it('says so instead of pretending to reply, and saves no tutor message', async () => {
+    vi.mocked(AIOrchestrator.stream).mockImplementation(() => { throw new Error('all providers down'); });
+    vi.mocked(AIOrchestrator.generate).mockRejectedValue(new Error('all providers down'));
+    vi.mocked(prisma.tutorMessage.create).mockClear();
+    const tokens: unknown[] = [];
+    const run = async () => {
+      for await (const event of AITutorService.streamChat('session-1', 'student-1', 'org-1', 'What is velocity?')) {
+        if (event.type === 'token') tokens.push(event);
+      }
+    };
+    await expect(run()).rejects.toThrow('temporarily unavailable');
+    expect(tokens).toEqual([]);
+    expect(prisma.tutorMessage.create).not.toHaveBeenCalled();
+    await expect(AITutorService.chat('session-1', 'student-1', 'org-1', 'What is velocity?')).rejects.toThrow('temporarily unavailable');
+  });
+});
+
 describe('AITutorService.chat', () => {
   beforeEach(() => {
     vi.clearAllMocks();

@@ -58,9 +58,10 @@ export interface ReviewMetrics {
   reviewed: number;
   published: number;
   acceptedUnchanged: number;
-  acceptedUnchangedPct: number;
-  meanAbsDelta: number;
-  meanAbsDeltaPct: number;
+  /** These three are null until work graded by the AI has been reviewed. */
+  acceptedUnchangedPct: number | null;
+  meanAbsDelta: number | null;
+  meanAbsDeltaPct: number | null;
   avgReviewMinutes: number | null;
 }
 

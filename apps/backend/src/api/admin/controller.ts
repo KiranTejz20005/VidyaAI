@@ -35,7 +35,6 @@ export const getDashboard = async (_req: Request, res: Response): Promise<void> 
       activeUsers: activeSessions,
       subscriptions,
       pendingInvites,
-      totalRevenue: subscriptions * 149,
     }),
   });
 };
@@ -80,6 +79,7 @@ export const createUser = async (req: Request, res: Response): Promise<void> => 
 
   await AuditService.logAuditEvent({
     userId: getRequestUserId(req),
+    organizationId: user.organizationId ?? undefined,
     action: 'USER_CREATED',
     entity: 'User',
     entityId: user.id,
@@ -99,12 +99,13 @@ export const updateUser = async (req: Request, res: Response): Promise<void> => 
 export const deactivateUser = async (req: Request, res: Response): Promise<void> => {
   const { id } = req.params;
   const actor = actorFromRequest(req);
-  await UserService.findManageableUser(actor, id);
+  const target = await UserService.findManageableUser(actor, id);
   assertNotSelf(actor, id, 'deactivate');
   await UserService.deleteUser(id);
 
   await AuditService.logAuditEvent({
     userId: getRequestUserId(req),
+    organizationId: target.organizationId ?? undefined,
     action: 'USER_DEACTIVATED',
     entity: 'User',
     entityId: id,
@@ -121,6 +122,7 @@ export const changeUserRole = async (req: Request, res: Response): Promise<void>
 
   await AuditService.logAuditEvent({
     userId: getRequestUserId(req),
+    organizationId: user.organizationId ?? undefined,
     action: 'USER_ROLE_CHANGED',
     entity: 'User',
     entityId: id,
@@ -156,6 +158,7 @@ export const createOrganization = async (req: Request, res: Response): Promise<v
 
   await AuditService.logAuditEvent({
     userId: getRequestUserId(req),
+    organizationId: org.id,
     action: 'ORGANIZATION_CREATED',
     entity: 'Organization',
     entityId: org.id,

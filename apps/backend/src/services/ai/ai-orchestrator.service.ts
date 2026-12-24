@@ -48,6 +48,11 @@ export class AIOrchestrator {
     return this.health.statsSnapshot();
   }
 
+  /** With every provider paused, asking them anyway is better than failing without having tried. */
+  private static allPaused(providers: string[]): boolean {
+    return providers.every((name) => !this.health.canAttempt(name));
+  }
+
   static async generate(options: AIRequestOptions): Promise<any> {
     const totalStartMs = Date.now();
 
@@ -91,6 +96,7 @@ export class AIOrchestrator {
 
       let lastError: Error | null = null;
       const primaryTimeoutMs = env.AI_PRIMARY_TIMEOUT_MS || 12_000;
+      const ignoreCircuits = this.allPaused(orderedProviders);
 
       for (const providerName of orderedProviders) {
         const provider = this.providers[providerName];
@@ -100,7 +106,7 @@ export class AIOrchestrator {
         const circuitState = this.health.getCircuitState(providerName);
 
         // Circuit breaker check: skip provider if circuit is OPEN / quarantined
-        if (!this.health.canAttempt(providerName)) {
+        if (!ignoreCircuits && !this.health.canAttempt(providerName)) {
           const fallbackTarget = orderedProviders.find((p) => p !== providerName && this.health.canAttempt(p)) || 'none';
           logger.warn(
             {
@@ -255,6 +261,7 @@ export class AIOrchestrator {
 
     let lastError: Error | null = null;
     const primaryTimeoutMs = env.AI_PRIMARY_TIMEOUT_MS || 12_000;
+    const ignoreCircuits = this.allPaused(orderedProviders);
 
     for (const providerName of orderedProviders) {
       const provider = this.providers[providerName];
@@ -262,7 +269,7 @@ export class AIOrchestrator {
       if (options.signal?.aborted) throw new Error('AI streaming cancelled');
 
       const isPrimary = providerName === primaryProvider;
-      if (!this.health.canAttempt(providerName)) continue;
+      if (!ignoreCircuits && !this.health.canAttempt(providerName)) continue;
 
       const currentTimeoutMs = isPrimary ? primaryTimeoutMs : DEFAULT_SECONDARY_TIMEOUT_MS;
       const model = isPrimary ? modelConfig.modelName : undefined;

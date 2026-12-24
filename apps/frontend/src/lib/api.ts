@@ -5,6 +5,7 @@ import { joinUrl, resolveApiOrigin } from '@/utils/url';
 import {
   createSingleFlight,
   isPasswordResetRequiredResponse,
+  isSessionRejected,
   readCookie,
   shouldRefreshOn401,
 } from '@/lib/auth-http';
@@ -192,9 +193,13 @@ api.interceptors.response.use(
       let token: string;
       try {
         token = await refreshAccessToken();
-      } catch {
-        await endSession();
-        error.message = 'Session expired. Please log in again.';
+      } catch (refreshError) {
+        if (isSessionRejected(refreshError)) {
+          await endSession();
+          error.message = 'Session expired. Please log in again.';
+        } else {
+          error.message = 'Could not reach the server. Check your connection and try again.';
+        }
         return Promise.reject(error);
       }
       originalRequest.headers.Authorization = `Bearer ${token}`;

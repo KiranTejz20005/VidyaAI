@@ -2,12 +2,14 @@
 
 import React from 'react';
 import { History, RefreshCw, Trash2, RotateCcw, ChevronDown, ChevronUp, Check, X, Eye } from 'lucide-react';
-import { Button, EmptyState, LoadingState } from '@/design-system';
+import { Button, EmptyState, ErrorState, LoadingState } from '@/design-system';
+import { optionLetter } from '@/lib/quiz-options';
 import type { HistoryQuiz } from '@/app/generate/page'; // Need to export these from page.tsx or move to types
 
 interface QuizHistoryProps {
   history: HistoryQuiz[];
   historyLoading: boolean;
+  historyError?: string | null;
   loadHistory: () => Promise<void>;
   handleClearHistory: () => void;
   expandedHistoryId: string | null;
@@ -21,6 +23,7 @@ interface QuizHistoryProps {
 export function QuizHistory({
   history,
   historyLoading,
+  historyError,
   loadHistory,
   handleClearHistory,
   expandedHistoryId,
@@ -31,13 +34,7 @@ export function QuizHistory({
   toggleRevealAnswer
 }: QuizHistoryProps) {
   
-  const getOptionLetter = (optionText: string, index: number): string => {
-    const match = optionText.trim().match(/^([A-Da-d])\s*[\.\)]/);
-    if (match) {
-      return match[1].toUpperCase();
-    }
-    return String.fromCharCode(65 + index); // Fallback
-  };
+  const getOptionLetter = optionLetter;
 
   const cleanOptionText = (optionText: string): string => {
     return optionText;
@@ -69,6 +66,8 @@ export function QuizHistory({
 
       {historyLoading && history.length === 0 ? (
         <div className="card"><LoadingState lines={4} /></div>
+      ) : historyError ? (
+        <ErrorState message={historyError} onRetry={() => void loadHistory()} />
       ) : history.length === 0 ? (
         <div className="card">
           <EmptyState
@@ -81,6 +80,8 @@ export function QuizHistory({
         <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
           {history.map((hQuiz, idx) => {
             const isExpanded = expandedHistoryId === hQuiz.id;
+            // A session gets a duration only when it is handed in.
+            const finished = hQuiz.timeTakenSeconds > 0;
             const percentScore = Math.round((hQuiz.score / hQuiz.questions.length) * 100);
 
             return (
@@ -118,12 +119,12 @@ export function QuizHistory({
                     <div style={{ 
                       fontSize: 13, 
                       fontWeight: 800, 
-                      color: percentScore >= 70 ? '#047857' : percentScore >= 40 ? '#B45309' : '#B91C1C',
-                      background: percentScore >= 70 ? '#D1FAE5' : percentScore >= 40 ? '#FEF3C7' : '#FEE2E2',
+                      color: !finished ? '#374151' : percentScore >= 70 ? '#047857' : percentScore >= 40 ? '#B45309' : '#B91C1C',
+                      background: !finished ? '#F3F4F6' : percentScore >= 70 ? '#D1FAE5' : percentScore >= 40 ? '#FEF3C7' : '#FEE2E2',
                       padding: '4px 10px',
                       borderRadius: 8
                     }}>
-                      Score: {hQuiz.score} / {hQuiz.questions.length} ({percentScore}%)
+                      {finished ? `Score: ${hQuiz.score} / ${hQuiz.questions.length} (${percentScore}%)` : 'Not finished'}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--text-muted)', fontWeight: 500 }}>
                       Duration: {formatTime(hQuiz.timeTakenSeconds)}

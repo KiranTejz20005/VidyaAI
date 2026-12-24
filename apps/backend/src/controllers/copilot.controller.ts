@@ -1,4 +1,5 @@
 import { Request, Response } from 'express';
+import { deleteUnreleasedPaper } from '../services/paper.service';
 import { TeacherCopilotService } from '../services/teacher-copilot.service';
 import { sendSuccess, sendError } from '../utils/api-response.util';
 import prisma from '../config/prisma';
@@ -340,14 +341,7 @@ export const deleteTestPaper = async (req: Request, res: Response): Promise<void
     return;
   }
 
-  await prisma.generatedPaper.delete({ where: { id } });
-  if (paper.assignmentId) {
-    try {
-      await prisma.assignment.delete({ where: { id: paper.assignmentId } });
-    } catch {
-      // ignore if cascade already deleted
-    }
-  }
+  await deleteUnreleasedPaper(paper, { withAssignment: true });
 
   sendSuccess(res, { deleted: true }, { message: 'Test paper deleted' });
 };

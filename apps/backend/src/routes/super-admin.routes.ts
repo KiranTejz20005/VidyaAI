@@ -45,7 +45,7 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
       where: { createdAt: { gte: new Date(Date.now() - 24 * 60 * 60 * 1000) } },
     }),
     prisma.session.count({
-      where: { isActive: true },
+      where: { isActive: true, expiresAt: { gt: new Date() } },
     }),
     prisma.auditLog.findMany({
       take: 8,
@@ -75,19 +75,15 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
 
   const [
     realAuditLogs,
-    realGeneratedPapers,
     realAssignments,
     realSubmissions,
     realUsers,
     realSessions,
+    aiCalls,
   ] = await Promise.all([
     prisma.auditLog.findMany({
       where: { createdAt: { gte: sevenDaysAgo } },
-      select: { createdAt: true, userId: true, action: true },
-    }),
-    prisma.generatedPaper.findMany({
-      where: { createdAt: { gte: sevenDaysAgo } },
-      select: { createdAt: true },
+      select: { createdAt: true, userId: true },
     }),
     prisma.assignment.findMany({
       where: { createdAt: { gte: sevenDaysAgo } },
@@ -105,10 +101,14 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
       where: { createdAt: { gte: sevenDaysAgo } },
       select: { createdAt: true, userId: true },
     }),
+    prisma.promptExecution.findMany({
+      where: { createdAt: { gte: sevenDaysAgo } },
+      select: { createdAt: true, tokensPrompt: true, tokensCompletion: true },
+    }),
   ]);
 
   // Compute subscription distribution
-  const tierDistribution: Record<string, number> = { ENTERPRISE: 0, GROWTH: 0, PRO: 0, FREE: 0 };
+  const tierDistribution: Record<string, number> = { ENTERPRISE: 0, PRO: 0, STARTER: 0, FREE: 0 };
   subscriptions.forEach((s) => {
     const plan = (s.plan || 'FREE').toUpperCase();
     tierDistribution[plan] = (tierDistribution[plan] || 0) + 1;
@@ -123,15 +123,10 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
     const dayEnd = new Date(d.getFullYear(), d.getMonth(), d.getDate(), 23, 59, 59, 999);
     const dayName = days[d.getDay()];
 
-    const papersToday = realGeneratedPapers.filter((p) => p.createdAt >= dayStart && p.createdAt <= dayEnd).length;
-    const aiAuditsToday = realAuditLogs.filter(
-      (a) =>
-        a.createdAt >= dayStart &&
-        a.createdAt <= dayEnd &&
-        (a.action.includes('AI') || a.action.includes('PAPER') || a.action.includes('PROMPT') || a.action.includes('GENERATE'))
-    ).length;
-
-    const aiRequests = papersToday + aiAuditsToday;
+    // Recorded calls to an AI provider, with the token counts the provider reported.
+    const aiCallsToday = aiCalls.filter((c) => c.createdAt >= dayStart && c.createdAt <= dayEnd);
+    const aiRequests = aiCallsToday.length;
+    const tokensToday = aiCallsToday.reduce((sum, c) => sum + c.tokensPrompt + c.tokensCompletion, 0);
 
     const activeUserIds = new Set<string>();
     realAuditLogs.forEach((a) => {
@@ -152,7 +147,7 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
     const submissionsToday = realSubmissions.filter((s) => s.createdAt >= dayStart && s.createdAt <= dayEnd).length;
     const assessments = assignmentsToday + submissionsToday;
 
-    const tokenThroughputK = Math.round(papersToday * 3.2 + aiAuditsToday * 0.8);
+    const tokenThroughputK = Math.round(tokensToday / 100) / 10;
 
     return {
       day: dayName,
@@ -174,7 +169,7 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
     .filter(([, st]) => st.requests > 0)
     .map(([name, st]) => ({
       model: name,
-      avgLatencyMs: st.successes > 0 ? Math.round(st.totalLatencyMs / st.successes) : 0,
+      avgLatencyMs: st.successes > 0 ? Math.round(st.totalLatencyMs / st.successes) : null,
       status: st.circuitState === 'CLOSED' ? 'HEALTHY' : st.circuitState === 'HALF_OPEN' ? 'DEGRADED' : 'DOWN',
       sharePercent: totalProviderRequests ? Math.round((st.requests / totalProviderRequests) * 100) : 0,
     }));
@@ -187,7 +182,7 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
     userCount: org._count.users,
     classroomCount: org._count.classrooms,
     assignmentCount: org._count.assignments,
-    plan: org.subscription?.plan || org.subscriptionPlan || 'ENTERPRISE',
+    plan: org.subscription?.plan ?? org.subscriptionPlan,
     createdAt: org.createdAt.toISOString(),
   }));
 
@@ -196,10 +191,10 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
     action: log.action,
     entity: log.entity,
     user: log.user ? `${log.user.firstName} ${log.user.lastName}` : 'System Agent',
-    userEmail: log.user?.email || 'system@vidyaai.internal',
+    userEmail: log.user?.email ?? null,
     userRole: log.user?.role || 'SYSTEM',
     organization: log.organization?.name || 'Global Platform',
-    ipAddress: log.ipAddress || '127.0.0.1',
+    ipAddress: log.ipAddress,
     createdAt: log.createdAt.toISOString(),
   }));
 
@@ -216,7 +211,7 @@ router.get('/dashboard/stats', asyncHandler(async (_req, res) => {
       totalAssessments,
       totalGeneratedPapers,
       totalClassrooms,
-      activeSessions: Math.max(activeSessions, 1),
+      activeSessions,
       securityAlerts,
       processUptimeSeconds,
       memory: {

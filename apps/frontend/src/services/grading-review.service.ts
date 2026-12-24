@@ -9,6 +9,7 @@ import type {
   UpdateCriteriaPayload,
 } from '@/types/grading-review.types';
 import type { BulkEvaluateJob, Evaluation } from '@/types/grading.types';
+import { retryableSubmissionIds, toBulkEvaluateJob } from '@/lib/grading-review';
 
 const BASE = '/grading/review';
 
@@ -75,16 +76,38 @@ export async function getMyResult(submissionId: string): Promise<PublishedResult
   return res.data.data;
 }
 
-/**
- * ASSUMED endpoints (pipeline contract not available when written): cancel/retry a bulk job.
- * Adjust paths here if the backend lands different routes.
- */
-export async function cancelBulkJob(jobId: string): Promise<BulkEvaluateJob> {
-  const res = await api.post(`/grading/bulk-evaluate/${jobId}/cancel`);
-  return res.data.data;
+const JOBS = '/bulk-assessment/jobs';
+
+export async function getBulkJob(jobId: string): Promise<BulkEvaluateJob> {
+  const res = await api.get(`${JOBS}/${jobId}`);
+  return toBulkEvaluateJob(res.data.data);
 }
 
-export async function retryBulkJob(jobId: string): Promise<{ jobId: string }> {
-  const res = await api.post(`/grading/bulk-evaluate/${jobId}/retry`);
-  return res.data.data;
+/** The most recent bulk run of an assessment, or null when there has been none. */
+export async function getLatestBulkJob(assignmentId: string): Promise<BulkEvaluateJob | null> {
+  const res = await api.get(JOBS, { params: { assignmentId, limit: 1 } });
+  const job = (res.data.data ?? [])[0];
+  return job ? toBulkEvaluateJob(job) : null;
+}
+
+export async function cancelBulkJob(jobId: string): Promise<BulkEvaluateJob> {
+  const res = await api.post(`${JOBS}/${jobId}/cancel`);
+  return toBulkEvaluateJob(res.data.data);
+}
+
+/** Queues every failed or cancelled submission of a job again. The job keeps its id. */
+export async function retryBulkJob(jobId: string): Promise<{ retried: number; failed: number }> {
+  const res = await api.get(`${JOBS}/${jobId}`);
+  const ids = retryableSubmissionIds(res.data.data);
+  let retried = 0;
+  // One at a time: each retry reopens and recounts the same job.
+  for (const submissionId of ids) {
+    try {
+      await api.post(`${JOBS}/${jobId}/submissions/${submissionId}/retry`);
+      retried += 1;
+    } catch (err) {
+      if (retried === 0 && submissionId === ids[ids.length - 1]) throw err;
+    }
+  }
+  return { retried, failed: ids.length - retried };
 }

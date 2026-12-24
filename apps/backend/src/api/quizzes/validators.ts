@@ -6,12 +6,6 @@ export const idParamSchema = z.object({
   }),
 });
 
-export const sharedIdParamSchema = z.object({
-  params: z.object({
-    id: z.string(),
-  }),
-});
-
 export const generateQuizSchema = z.object({
   body: z.object({
     topic: z.string().min(1),
@@ -43,14 +37,6 @@ export const updateQuizSessionSchema = z.object({
 export const deleteQuizSessionSchema = z.object({
   params: z.object({
     id: z.string().uuid(),
-  }),
-});
-
-export const shareQuizSchema = z.object({
-  body: z.object({
-    sessionId: z.string().uuid(),
-    recipientEmail: z.string().email().optional(),
-    expiresInHours: z.number().int().min(1).max(168).optional().default(24),
   }),
 });
 

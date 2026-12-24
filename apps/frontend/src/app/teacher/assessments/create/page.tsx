@@ -7,9 +7,11 @@ import { PageHeader } from '@/design-system/PageHeader';
 import { Card } from '@/design-system/Card';
 import { Button } from '@/design-system/Button';
 import { Input } from '@/design-system/Input';
+import { format } from 'date-fns';
 import { DatePicker } from '@/design-system/DatePicker';
 import { ArrowLeft, Save, Sparkles } from 'lucide-react';
 import toast from 'react-hot-toast';
+import { requestErrorMessage } from '@/lib/grading-review';
 
 export default function CreateAssignmentPage() {
   const router = useRouter();
@@ -57,7 +59,7 @@ export default function CreateAssignmentPage() {
         router.push('/assignments');
       }
     } catch (err) {
-      toast.error('Failed to create assignment');
+      toast.error(requestErrorMessage(err, 'Failed to create assignment'));
     } finally {
       setLoading(false);
     }
@@ -89,8 +91,9 @@ export default function CreateAssignmentPage() {
           />
 
           <div>
-            <label style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>Instructions / Description</label>
-            <textarea 
+            <label htmlFor="assessment-description" style={{ display: 'block', fontSize: 'var(--text-sm)', fontWeight: 600, color: 'var(--text-secondary)', marginBottom: 8 }}>Instructions / Description</label>
+            <textarea
+              id="assessment-description"
               rows={4}
               value={formData.description}
               onChange={e => setFormData({ ...formData, description: e.target.value })}
@@ -106,7 +109,7 @@ export default function CreateAssignmentPage() {
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 220px), 1fr))', gap: 16 }}>
             <Input 
               label="Subject *"
               required
@@ -115,13 +118,13 @@ export default function CreateAssignmentPage() {
             />
             <DatePicker 
               label="Due Date *"
-              required
+              min={format(new Date(), 'yyyy-MM-dd')}
               value={formData.dueDate}
               onChange={(val) => setFormData({ ...formData, dueDate: val })}
             />
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: 16 }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: 16 }}>
             <Input 
               label="Duration (mins) *"
               type="number"

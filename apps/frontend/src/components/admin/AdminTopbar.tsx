@@ -34,10 +34,6 @@ export function AdminTopbar() {
     }
   };
 
-  const handleOpenSearch = () => {
-    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', metaKey: true, ctrlKey: true }));
-  };
-
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
   useEffect(() => {
@@ -107,7 +103,7 @@ export function AdminTopbar() {
     >
       {/* Impersonation Banner Alert */}
       {isImpersonating && (
-        <div className="w-full bg-amber-500 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2 rounded-full mb-2 shadow-sm animate-pulse">
+        <div className="w-full bg-amber-500 text-white px-4 py-2 text-xs font-semibold flex items-center justify-between gap-2 rounded-full mb-2 shadow-sm">
           <div className="flex items-center gap-2">
             <ShieldAlert size={15} />
             <span>
@@ -148,6 +144,8 @@ export function AdminTopbar() {
                   e.stopPropagation();
                   setIsOrgSwitcherOpen(!isOrgSwitcherOpen);
                 }}
+                aria-label="Switch organization"
+                aria-expanded={isOrgSwitcherOpen}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-neutral-100 text-xs font-semibold text-neutral-700 hover:bg-neutral-200 transition-colors border border-neutral-200/60"
               >
                 <Building2 className="w-3.5 h-3.5 text-neutral-500" />
@@ -197,6 +195,7 @@ export function AdminTopbar() {
               }}
               className="relative p-0.5 rounded-full border border-neutral-200/80 hover:border-neutral-300 hover:ring-2 hover:ring-neutral-200/60 transition-colors cursor-pointer group"
               aria-label="User Profile Menu"
+              aria-expanded={isDropdownOpen}
               title={displayName}
             >
               <div className="relative shrink-0">
@@ -212,7 +211,6 @@ export function AdminTopbar() {
                     userInitials || 'AD'
                   )}
                 </div>
-                <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white" />
               </div>
             </button>
 
@@ -227,7 +225,7 @@ export function AdminTopbar() {
                     {displayName}
                   </p>
                   <p className="text-[11px] text-neutral-400 truncate">
-                    {user?.email || 'admin@vidyaai.com'}
+                    {user?.email}
                   </p>
                   {user?.role && (
                     <span className="inline-block mt-1 text-[10px] font-bold uppercase tracking-wider px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-700">

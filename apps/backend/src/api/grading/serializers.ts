@@ -1,3 +1,4 @@
+import { withCriterionIds } from '../../services/grading-criteria';
 import type { GradingConfigDto, SubmissionDto, EvaluationDto, BulkEvaluateJobDto } from './dto';
 
 export function serializeGradingConfig(config: any): GradingConfigDto {
@@ -53,12 +54,14 @@ export function serializeEvaluation(evaluation: any): EvaluationDto {
     score: evaluation.score,
     totalMarks: evaluation.totalMarks,
     generalFeedback: evaluation.generalFeedback,
-    criteriaGrades: (evaluation.criteriaGrades ?? []).map((g: any) => ({
-      criterionId: g.criterionId ?? g.criteriaId,
-      criterionName: g.criterionName ?? g.name ?? '',
+    version: evaluation.version ?? undefined,
+    reviewStatus: evaluation.reviewStatus ?? undefined,
+    criteriaGrades: withCriterionIds(evaluation.criteriaGrades).map((g: any) => ({
+      criterionId: g.criterionId,
+      criterionName: g.criterionName,
       // Legacy aliases kept so existing review UIs keep working during the /grader cutover.
-      criteriaId: g.criteriaId ?? g.criterionId,
-      name: g.name ?? g.criterionName ?? '',
+      criteriaId: g.criterionId,
+      name: g.criterionName,
       score: g.score,
       maxScore: g.maxScore ?? g.maxMarks ?? 0,
       explanation: g.explanation ?? '',

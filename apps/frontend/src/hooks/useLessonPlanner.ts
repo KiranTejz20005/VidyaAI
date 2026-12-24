@@ -1,6 +1,7 @@
 import { useState, useCallback, useEffect } from 'react';
 import { copilotService } from '@/services/copilot.service';
 import toast from 'react-hot-toast';
+import { apiErrorMessage } from '@/lib/api-error';
 
 export interface LessonPlan {
   id: string;
@@ -66,7 +67,7 @@ export function useLessonPlanner() {
       fetchPlans();
       return plan;
     } catch (e) {
-      toast.error('Failed to generate lesson plan. AI provider might be unavailable.');
+      toast.error(apiErrorMessage(e, 'The lesson plan could not be generated. Please try again.'));
       return null;
     } finally {
       setIsGenerating(false);

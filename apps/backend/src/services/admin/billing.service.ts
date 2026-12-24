@@ -1,5 +1,6 @@
 import prisma from '../../config/prisma';
 import { SubscriptionTier } from '@prisma/client';
+import { ValidationError } from '../../api/common/errors';
 
 export interface PlanConfig {
   name: string;
@@ -15,6 +16,27 @@ export const BILLING_PLANS: Record<string, PlanConfig> = {
   PRO: { name: 'Pro', maxGenerations: 500, maxStorageMb: 10240, maxTokens: 5000000, priceUsd: 149 },
   ENTERPRISE: { name: 'Enterprise', maxGenerations: 999999, maxStorageMb: 102400, maxTokens: 100000000, priceUsd: 499 },
 };
+
+/** Undefined when no plan was given; an unknown plan is refused. */
+export function parsePlan(input: unknown): SubscriptionTier | undefined {
+  if (input === undefined || input === null || input === '') return undefined;
+  const plan = String(input).trim().toUpperCase();
+  if (!Object.hasOwn(SubscriptionTier, plan)) {
+    throw new ValidationError(`Unknown plan. Choose one of: ${Object.values(SubscriptionTier).join(', ')}.`);
+  }
+  return plan as SubscriptionTier;
+}
+
+/** A new subscription runs for a year unless an end date is given. */
+export const defaultSubscriptionEnd = () => new Date(Date.now() + 365 * 24 * 60 * 60 * 1000);
+
+export interface UpdateSubscriptionInput {
+  plan?: unknown;
+  status?: string;
+  expiresAt?: string | Date;
+  stripeCustomerId?: string;
+  stripeSubId?: string;
+}
 
 export class BillingService {
   static async getSubscriptions() {
@@ -45,7 +67,7 @@ export class BillingService {
           organizationId,
           plan: 'FREE' as SubscriptionTier,
           status: 'ACTIVE',
-          expiresAt: new Date(Date.now() + 365 * 24 * 60 * 60 * 1000), // 1 year
+          expiresAt: defaultSubscriptionEnd(),
         },
         include: { invoices: true },
       });
@@ -54,27 +76,27 @@ export class BillingService {
     return sub;
   }
 
-  static async updateSubscription(
-    organizationId: string,
-    data: {
-      plan?: SubscriptionTier;
-      status?: string;
-      expiresAt?: Date;
-      stripeCustomerId?: string;
-      stripeSubId?: string;
-    }
-  ) {
-    return prisma.subscription.upsert({
-      where: { organizationId },
-      update: data,
-      create: {
-        organizationId,
-        plan: (data.plan || 'FREE') as SubscriptionTier,
-        status: data.status || 'ACTIVE',
-        expiresAt: data.expiresAt || new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-        stripeCustomerId: data.stripeCustomerId,
-        stripeSubId: data.stripeSubId,
-      },
+  /** The plan is also stored on the organization, so both are written together. */
+  static async updateSubscription(organizationId: string, input: UpdateSubscriptionInput) {
+    const plan = parsePlan(input.plan);
+    const expiresAt = input.expiresAt ? new Date(input.expiresAt) : undefined;
+    if (expiresAt && Number.isNaN(expiresAt.getTime())) throw new ValidationError('The end date is not a valid date.');
+    // Named one by one: the input is a request body.
+    const changes = {
+      ...(plan && { plan }),
+      ...(input.status && { status: input.status }),
+      ...(expiresAt && { expiresAt }),
+      ...(input.stripeCustomerId && { stripeCustomerId: input.stripeCustomerId }),
+      ...(input.stripeSubId && { stripeSubId: input.stripeSubId }),
+    };
+    return prisma.$transaction(async (tx) => {
+      const subscription = await tx.subscription.upsert({
+        where: { organizationId },
+        update: changes,
+        create: { plan: 'FREE', status: 'ACTIVE', expiresAt: defaultSubscriptionEnd(), ...changes, organizationId },
+      });
+      await tx.organization.update({ where: { id: organizationId }, data: { subscriptionPlan: subscription.plan } });
+      return subscription;
     });
   }
 

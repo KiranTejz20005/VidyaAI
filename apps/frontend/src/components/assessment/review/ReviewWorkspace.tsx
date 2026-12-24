@@ -28,6 +28,7 @@ import {
   indexAfterMove,
   publishSummaryText,
   reasonLabel,
+  requestErrorMessage,
   shortcutFor,
   sortReviewQueue,
 } from '@/lib/grading-review';
@@ -64,6 +65,8 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
   const router = useRouter();
   const [items, setItems] = useState<ReviewQueueItem[]>([]);
   const [total, setTotal] = useState(0);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [metrics, setMetrics] = useState<ReviewMetrics | null>(null);
   const [metricsError, setMetricsError] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -95,18 +98,24 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await getReviewQueue(assignmentId, { status, flaggedOnly, pageSize: 100 });
+      const res = await getReviewQueue(assignmentId, { status, flaggedOnly, page, pageSize: 100 });
       if (seq !== requestSeq.current) return;
+      // Approving a whole page can leave the current page number past the end.
+      if (res.items.length === 0 && page > 1) {
+        setPage(1);
+        return;
+      }
       setItems(sortReviewQueue(res.items));
       setTotal(res.meta.total);
+      setTotalPages(res.meta.totalPages);
       setSelected(new Set());
-    } catch {
+    } catch (err) {
       if (seq !== requestSeq.current) return;
-      setError('Failed to load the review queue.');
+      setError(requestErrorMessage(err, 'Failed to load the review queue.'));
     } finally {
       if (seq === requestSeq.current) setLoading(false);
     }
-  }, [assignmentId, status, flaggedOnly]);
+  }, [assignmentId, status, flaggedOnly, page]);
 
   useEffect(() => {
     void loadQueue();
@@ -183,8 +192,8 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
       const skipped = res.skipped.length;
       toast.success(`Approved ${res.approved.length}${skipped ? `, skipped ${skipped}` : ''}`);
       await Promise.all([loadQueue(), loadMetrics()]);
-    } catch {
-      toast.error('Bulk approve failed. Nothing was changed.');
+    } catch (err) {
+      toast.error(requestErrorMessage(err, 'Bulk approve failed.'));
     } finally {
       setBulkBusy(false);
     }
@@ -203,8 +212,7 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
       setPublishResult(await publishAssessment(assignmentId));
       void Promise.all([loadQueue(), loadMetrics()]);
     } catch (err) {
-      const e = err as { response?: { data?: { message?: string } } };
-      setPublishError(e.response?.data?.message || 'Publishing failed. No results were released.');
+      setPublishError(requestErrorMessage(err, 'Publishing failed.'));
     } finally {
       setPublishing(false);
     }
@@ -243,8 +251,8 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
           </div>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 12 }}>
-            <MetricTile label="Accepted unchanged" value={metrics ? `${Math.round(metrics.acceptedUnchangedPct)}%` : '...'} hint={metrics ? `${metrics.acceptedUnchanged} of ${metrics.reviewed} reviewed` : undefined} />
-            <MetricTile label="Avg score change" value={metrics ? `${metrics.meanAbsDelta.toFixed(1)}` : '...'} hint={metrics ? `${Math.round(metrics.meanAbsDeltaPct)}% of total marks` : undefined} />
+            <MetricTile label="Accepted unchanged" value={!metrics ? '...' : metrics.acceptedUnchangedPct === null ? '—' : `${Math.round(metrics.acceptedUnchangedPct)}%`} hint={metrics ? `${metrics.acceptedUnchanged} of ${metrics.reviewed} reviewed` : undefined} />
+            <MetricTile label="Avg score change" value={!metrics ? '...' : metrics.meanAbsDelta === null ? '—' : metrics.meanAbsDelta.toFixed(1)} hint={metrics?.meanAbsDeltaPct != null ? `${Math.round(metrics.meanAbsDeltaPct)}% of total marks` : undefined} />
             <MetricTile label="Evaluated" value={metrics ? String(metrics.evaluated) : '...'} />
             <MetricTile label="Published" value={metrics ? String(metrics.published) : '...'} hint={metrics?.avgReviewMinutes != null ? `~${Math.round(metrics.avgReviewMinutes)} min avg review` : undefined} />
           </div>
@@ -254,10 +262,10 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
       <Card padding="12px 16px">
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 16, alignItems: 'flex-end' }}>
           <div style={{ flex: '0 1 200px', minWidth: 160 }}>
-            <Select label="Show" options={STATUS_OPTIONS} value={status} onChange={(e) => setStatus(e.target.value as ReviewStatus | 'ALL')} />
+            <Select label="Show" options={STATUS_OPTIONS} value={status} onChange={(e) => { setStatus(e.target.value as ReviewStatus | 'ALL'); setPage(1); }} />
           </div>
           <label style={{ display: 'flex', gap: 8, alignItems: 'center', fontSize: 'var(--text-sm)', minHeight: 40 }}>
-            <input type="checkbox" checked={flaggedOnly} onChange={(e) => setFlaggedOnly(e.target.checked)} />
+            <input type="checkbox" checked={flaggedOnly} onChange={(e) => { setFlaggedOnly(e.target.checked); setPage(1); }} />
             Flagged only
           </label>
           <div style={{ marginLeft: 'auto', display: 'flex', alignItems: 'center', gap: 6, fontSize: 'var(--text-xs)', color: 'var(--text-muted)' }}>
@@ -356,6 +364,13 @@ export function ReviewWorkspace({ assignmentId }: { assignmentId: string }) {
                   );
                 })}
               </ul>
+              {totalPages > 1 && (
+                <nav aria-label="Review queue pages" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, padding: '8px 14px', fontSize: 'var(--text-xs)' }}>
+                  <Button size="sm" variant="outline" disabled={page <= 1 || loading} onClick={() => setPage(page - 1)}>Previous</Button>
+                  <span className="tabular-nums">Page {page} of {totalPages}</span>
+                  <Button size="sm" variant="outline" disabled={page >= totalPages || loading} onClick={() => setPage(page + 1)}>Next</Button>
+                </nav>
+              )}
             </Card>
           </div>
 

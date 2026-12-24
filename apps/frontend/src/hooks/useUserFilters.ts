@@ -52,7 +52,7 @@ export function useUserFilters(users: UnifiedUser[]) {
         const matchesRole = 
           (roleFilter === 'Faculty' && u.role === 'TEACHER') ||
           (roleFilter === 'Student' && u.role === 'STUDENT') ||
-          (roleFilter === 'Org Admin' && u.role === 'ORG_ADMIN') ||
+          (roleFilter === 'Org Admin' && (u.role === 'ADMIN' || u.role === 'ORG_ADMIN')) ||
           (roleFilter === 'Super Admin' && u.role === 'SUPER_ADMIN') ||
           (u.role === roleFilter);
         

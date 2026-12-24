@@ -1,143 +1,84 @@
 'use client';
 
-/**
- * Accept organization invitation page.
- * Linked from invite emails (email.service sendInvitationEmail → /accept-invite?token=).
- * No other accept-invite UI exists. Calls POST /auth/accept-invite.
- * User instruction: implement Phase 3 plan (accept-invite page).
- */
+/** Linked from invitation emails: /accept-invite?token=… */
 
-import { Suspense, useMemo, useState } from 'react';
+import { Suspense, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
-import { api, setApiToken } from '@/lib/api';
-import { useAuthStore } from '@/store/auth.store';
-import { getDashboardRoute } from '@/utils/navigation';
+import { Button, Input } from '@/design-system';
+import { api } from '@/lib/api';
+import { serverMessage } from '@/lib/admin-accounts';
 import { validatePasswordPolicy, PASSWORD_POLICY_HINT } from '@/lib/auth-http';
 
 function AcceptInviteForm() {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const token = useMemo(() => searchParams.get('token')?.trim() || '', [searchParams]);
-  const setAuth = useAuthStore((s) => s.setAuth);
+  const token = useSearchParams().get('token')?.trim() || '';
 
   const [firstName, setFirstName] = useState('');
   const [lastName, setLastName] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
+  const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!token) {
-      toast.error('This invitation link is missing a token.');
-      return;
-    }
-    const policyError = validatePasswordPolicy(password);
-    if (policyError) {
-      toast.error(policyError);
-      return;
-    }
-    if (password !== confirm) {
-      toast.error('Passwords do not match.');
-      return;
-    }
+    const problem =
+      !firstName.trim() || !lastName.trim()
+        ? 'Enter your first and last name.'
+        : validatePasswordPolicy(password) || (password !== confirm ? 'The passwords do not match.' : null);
+    setError(problem);
+    if (problem) return;
 
     setSubmitting(true);
     try {
-      const res = await api.post('/auth/accept-invite', {
+      // The server creates the account but does not sign the person in.
+      await api.post('/auth/accept-invite', {
         token,
         firstName: firstName.trim(),
         lastName: lastName.trim(),
         password,
       });
-      const { accessToken, user } = res.data?.data || {};
-      if (!accessToken || !user) {
-        toast.error('Invitation could not be accepted.');
-        return;
-      }
-      setApiToken(accessToken);
-      setAuth(user, accessToken);
-      toast.success('Welcome! Your account is ready.');
-      router.replace(getDashboardRoute(user.role || 'STUDENT'));
-    } catch (err: any) {
-      toast.error(err.message || 'Invitation is invalid or expired.');
-    } finally {
+      toast.success('Your account is ready. Sign in with your new password.');
+      router.replace('/login');
+    } catch (err) {
+      setError(serverMessage(err, 'This invitation is invalid or has expired.'));
       setSubmitting(false);
     }
   };
 
   return (
-    <div className="w-full max-w-md rounded-2xl border border-border bg-card p-8 shadow-lg">
-      <h1 className="text-2xl font-bold text-foreground">Accept invitation</h1>
-      <p className="mt-2 text-sm text-muted-foreground">
-        Create your password to join the organization. {PASSWORD_POLICY_HINT}
-      </p>
+    <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-lg sm:p-8">
+      <h1 className="text-2xl font-bold text-foreground">Accept your invitation</h1>
 
       {!token ? (
-        <p className="mt-6 text-sm text-red-600">
-          Invalid link. Ask your admin to resend the invitation, or{' '}
-          <Link href="/login" className="underline">
-            sign in
-          </Link>
-          .
+        <p role="alert" className="mt-4 text-sm text-red-700">
+          This link is incomplete. Open it again from the invitation email, or ask your admin for a new one.
         </p>
       ) : (
-        <form onSubmit={handleSubmit} className="mt-6 space-y-4">
-          <div className="grid grid-cols-2 gap-3">
-            <div>
-              <label className="mb-1 block text-xs font-semibold">First name</label>
-              <input
-                required
-                value={firstName}
-                onChange={(e) => setFirstName(e.target.value)}
-                className="auth-field w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
-              />
+        <>
+          <p className="mt-2 text-sm text-muted-foreground">Choose a password to join. {PASSWORD_POLICY_HINT}</p>
+          <form onSubmit={handleSubmit} noValidate className="mt-6 space-y-4">
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <Input label="First name" autoComplete="given-name" value={firstName} onChange={(e) => setFirstName(e.target.value)} />
+              <Input label="Last name" autoComplete="family-name" value={lastName} onChange={(e) => setLastName(e.target.value)} />
             </div>
-            <div>
-              <label className="mb-1 block text-xs font-semibold">Last name</label>
-              <input
-                required
-                value={lastName}
-                onChange={(e) => setLastName(e.target.value)}
-                className="auth-field w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
-              />
-            </div>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold">Password</label>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              className="auth-field w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs font-semibold">Confirm password</label>
-            <input
-              type="password"
-              required
-              autoComplete="new-password"
-              value={confirm}
-              onChange={(e) => setConfirm(e.target.value)}
-              className="auth-field w-full rounded-xl border border-border bg-background px-3 py-2 text-sm"
-            />
-          </div>
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full rounded-xl bg-emerald-500 py-2.5 text-sm font-semibold text-white hover:bg-emerald-600 disabled:opacity-50"
-          >
-            {submitting ? 'Creating account…' : 'Accept & continue'}
-          </button>
-        </form>
+            <Input label="Password" type="password" autoComplete="new-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+            <Input label="Confirm password" type="password" autoComplete="new-password" value={confirm} onChange={(e) => setConfirm(e.target.value)} />
+            {error && (
+              <p role="alert" className="text-sm text-red-700">
+                {error}
+              </p>
+            )}
+            <Button type="submit" variant="primary" loading={submitting} style={{ width: '100%' }}>
+              Create account
+            </Button>
+          </form>
+        </>
       )}
 
-      <p className="mt-6 text-center text-xs text-muted-foreground">
+      <p className="mt-6 text-center text-sm text-muted-foreground">
         Already have an account?{' '}
         <Link href="/login" className="font-medium text-foreground underline">
           Sign in

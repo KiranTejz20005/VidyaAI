@@ -10,21 +10,24 @@ export interface DashboardStatsDto {
 
 export interface AssignmentAnalyticsDto {
   totalAssignments: number;
-  averageScore: number;
+  /** Null until something has been graded. */
+  averageScore: number | null;
   submissionRate: number;
   gradeDistribution: Record<string, number>;
 }
 
 export interface QuizAnalyticsDto {
   totalQuizzes: number;
-  averageScore: number;
+  /** Null until something has been graded. */
+  averageScore: number | null;
   completionRate: number;
   questionDistribution: Record<string, number>;
 }
 
 export interface StudentPerformanceDto {
   studentId: string;
-  averageScore: number;
+  /** Null until something has been graded. */
+  averageScore: number | null;
   totalSubmissions: number;
   growthTrend: string;
   topicMastery: Array<{ topic: string; mastery: number }>;
@@ -35,7 +38,8 @@ export interface TeacherPerformanceDto {
   teacherId: string;
   name: string;
   totalAssignments: number;
-  averageClassScore: number;
+  /** Null until something has been graded. */
+  averageClassScore: number | null;
   papersGenerated: number;
 }
 

@@ -4,7 +4,9 @@ import React, { useState } from 'react';
 import Header from '@/components/landing/Header';
 import Footer from '@/components/landing/Footer';
 import { motion } from 'framer-motion';
-import { Send, MapPin, Mail as MailIcon, MessageSquare } from 'lucide-react';
+import { Send, MapPin, Mail as MailIcon } from 'lucide-react';
+
+const CONTACT_EMAIL = 'hello@vidyaai.com';
 
 export default function ContactPage() {
   const [formData, setFormData] = useState({
@@ -14,22 +16,14 @@ export default function ContactPage() {
     message: ''
   });
 
-  const [isSubmitting, setIsSubmitting] = useState(false);
-  const [isSuccess, setIsSuccess] = useState(false);
+  const [opened, setOpened] = useState(false);
 
+  // There is no contact endpoint, so the message is handed to the visitor's own email app.
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
-    
-    // Simulate API call
-    setTimeout(() => {
-      setIsSubmitting(false);
-      setIsSuccess(true);
-      setFormData({ name: '', email: '', portfolio: '', message: '' });
-      
-      // Reset success message after 5 seconds
-      setTimeout(() => setIsSuccess(false), 5000);
-    }, 1500);
+    const body = [formData.message, '', formData.name, formData.email, formData.portfolio].join('\n').trim();
+    window.location.href = `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(`Message from ${formData.name}`)}&body=${encodeURIComponent(body)}`;
+    setOpened(true);
   };
 
   const handleChange = (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) => {
@@ -74,7 +68,7 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <h4 className="font-bold text-gray-900">Email Us</h4>
-                    <p className="text-gray-500 text-sm">hello@vidyaai.com</p>
+                    <p className="text-gray-500 text-sm">{CONTACT_EMAIL}</p>
                   </div>
                 </div>
                 
@@ -97,17 +91,6 @@ export default function ContactPage() {
               transition={{ duration: 0.6, delay: 0.2 }}
               className="bg-white rounded-3xl p-8 sm:p-10 shadow-2xl shadow-orange-900/5 border border-gray-100 relative"
             >
-              {isSuccess && (
-                <motion.div 
-                  initial={{ opacity: 0, y: -10 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="absolute -top-4 left-1/2 -translate-x-1/2 bg-green-500 text-white px-6 py-2 rounded-full text-sm font-semibold shadow-lg flex items-center gap-2 whitespace-nowrap z-20"
-                >
-                  <MessageSquare className="w-4 h-4" />
-                  Message sent successfully! We&apos;ll be in touch.
-                </motion.div>
-              )}
-
               <form onSubmit={handleSubmit} className="space-y-6">
                 <div>
                   <label htmlFor="name" className="block text-sm font-semibold text-gray-900 mb-2">
@@ -174,18 +157,17 @@ export default function ContactPage() {
 
                 <button
                   type="submit"
-                  disabled={isSubmitting}
-                  className="w-full py-4 px-6 rounded-xl bg-black text-white font-semibold text-sm hover:bg-gray-800 transition shadow-md hover:shadow-lg disabled:opacity-70 disabled:cursor-not-allowed flex items-center justify-center group"
+                  className="w-full py-4 px-6 rounded-xl bg-black text-white font-semibold text-sm hover:bg-gray-800 transition shadow-md hover:shadow-lg flex items-center justify-center group"
                 >
-                  {isSubmitting ? (
-                    <div className="w-5 h-5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                  ) : (
-                    <>
-                      Send Message
-                      <Send className="w-4 h-4 ml-2 transition-transform group-hover:translate-x-1 group-hover:-translate-y-1" />
-                    </>
-                  )}
+                  Continue in your email app
+                  <Send aria-hidden className="w-4 h-4 ml-2 transition-transform group-hover:translate-x-1 group-hover:-translate-y-1" />
                 </button>
+                {opened && (
+                  <p role="status" className="text-sm text-gray-600">
+                    Your message should now be open in your email app. It is not sent until you send it there. If nothing
+                    opened, write to {CONTACT_EMAIL}.
+                  </p>
+                )}
               </form>
             </motion.div>
           </div>

@@ -7,6 +7,38 @@ import type { IAssignment } from '../types/models.types';
 import type { GenerationJobData } from '../types/queue.types';
 import type { GenerationStage } from '../types/socket.types';
 import type { QuestionTypeBreakdown } from '../prompts/generation.prompt';
+import {
+  PaperDraft,
+  hasAnswer,
+  planSections,
+  readAnswerKey,
+  type PaperQuestion,
+  type QuestionRequest,
+} from './ai/paper-structure';
+
+/** One AI answer holds about 4,000 tokens; larger requests come back cut off. */
+const QUESTIONS_PER_REQUEST = 8;
+const ANSWERS_PER_REQUEST = 5;
+const PARALLEL_REQUESTS = 4;
+/** After the first pass, how often questions or answers that are still missing are asked for again. */
+const EXTRA_PASSES = 2;
+/** No new pass starts after this long, so a slow provider gives a partial paper instead of a timeout. */
+const LAST_PASS_START_MS = 75_000;
+
+/** Runs `task` for every item, a few at a time. Returns the last error, if any, once all have finished. */
+async function forEachLimited<T>(items: T[], task: (item: T) => Promise<void>): Promise<unknown> {
+  let next = 0;
+  let lastError: unknown;
+  await Promise.all(
+    Array.from({ length: Math.min(PARALLEL_REQUESTS, items.length) }, async () => {
+      while (next < items.length) {
+        const item = items[next++];
+        await task(item).catch((err) => { lastError = err; });
+      }
+    }),
+  );
+  return lastError;
+}
 
 export interface GenerationOutcome {
   paper: ValidatedPaper;
@@ -36,8 +68,8 @@ export async function generatePaper(
   // 1. Hybrid RAG Context Retrieval
   let ragContext = '';
   try {
-    // If organizationId isn't on IAssignment, we pass '' for now
-    ragContext = await retrieveContext(assignment.title || 'General Examination', '', 10);
+    const query = [assignment.subject, assignment.title].filter(Boolean).join(' ') || 'General Examination';
+    ragContext = await retrieveContext(query, assignment.organizationId, 10);
   } catch (e) {
     logger.warn(`Failed to retrieve RAG context for paper generation: ${e}`);
   }
@@ -91,70 +123,91 @@ export async function generatePaper(
     }
   };
 
-  let breakdownInstructions = '';
-  if (typeBreakdown && Array.isArray(typeBreakdown) && typeBreakdown.length > 0) {
-    const totalQCount = typeBreakdown.reduce((sum, item) => sum + (Number(item.count) || 0), 0);
-    const breakdownLines = typeBreakdown.map((item, idx) => {
-      const sectionName = `Section ${String.fromCharCode(65 + idx)}`;
-      const displayName = item.displayType || item.type;
-      const count = item.count;
-      const marksPerQ = item.marksPerQuestion || 1;
-      const totalSectionMarks = count * marksPerQ;
-      return `- ${sectionName}: "${displayName}" -> Generate EXACTLY ${count} question(s) of type '${item.type}' worth ${marksPerQ} mark(s) each (Section total: ${totalSectionMarks} marks).`;
-    });
-    breakdownInstructions = `
-REQUIRED PAPER STRUCTURE & BREAKDOWN:
-Total questions to generate: ${totalQCount}
-${breakdownLines.join('\n')}
-`;
-  }
+  const draft = new PaperDraft(planSections(assignment, typeBreakdown));
+  const startedAt = Date.now();
 
-  const taskInstructions = `
-You are an Expert Question Paper Setter. Generate a complete examination paper.
+  const instructionsFor = (request: QuestionRequest, part: number, parts: number): string => {
+    const written = draft.texts();
+    return `
+You are an Expert Question Paper Setter writing part of an examination paper.
 Assignment Title: ${assignment.title}
 Subject: ${assignment.subject || 'General'}
-Total Marks: ${assignment.totalMarks}
+
+WRITE EXACTLY ${request.marks.length} question(s) of type '${request.type}' for "${request.title}".
+Marks, in order: ${request.marks.join(', ')}
 
 CRITICAL RULES:
-1. Return EXACTLY the JSON schema requested with valid JSON only.
-2. Distribute questions into sections (Section A, Section B, etc.) adhering to the requested breakdown.
-3. The sum of all question marks across all sections must equal exactly ${assignment.totalMarks}.
-4. Map EVERY question to an appropriate Bloom's Taxonomy level ("REMEMBER", "UNDERSTAND", "APPLY", "ANALYZE", "EVALUATE", "CREATE") and Difficulty ("easy", "medium", "hard").
-5. For all multiple choice questions ('mcq'), provide exactly 4 distinct, plausible options.
-6. Ensure questions are high-quality, academically rigorous, and relevant to "${assignment.title}".
-7. Avoid duplicate or vague placeholder questions.
-${breakdownInstructions}
+1. Return EXACTLY the JSON schema requested with valid JSON only, with one section holding these questions.
+2. Every question must have type '${request.type}'.
+3. Map EVERY question to an appropriate Bloom's Taxonomy level ("REMEMBER", "UNDERSTAND", "APPLY", "ANALYZE", "EVALUATE", "CREATE") and Difficulty ("easy", "medium", "hard").
+4. For multiple choice questions ('mcq'), provide exactly 4 distinct, plausible options.
+5. Ensure questions are high-quality, academically rigorous, and relevant to "${assignment.title}".
+6. Avoid duplicate or vague placeholder questions.
+${parts > 1 ? `7. This is part ${part} of ${parts}, written separately. Cover a different aspect of the topic than the other parts would.\n` : ''}${
+      written.length > 0 ? `\nALREADY IN THE PAPER, do not repeat:\n${written.map((text) => `- ${text.slice(0, 160)}`).join('\n')}\n` : ''
+    }${difficultyInstructions(assignment)}${teacherInstructions(assignment)}
 `;
+  };
 
-  await reportProgress('batch_generating', 50, 'Generating paper sections and validating constraints...');
-
-  // 3. Execution via AI Orchestrator (Provider Agnostic with proactive failover)
-  const generatedData = await AIOrchestrator.generate({
-    intent: 'GenerateQuestionPaper',
-    context: combinedContext,
-    taskInstructions,
-    responseFormat,
-    signal,
-  });
+  // 3. Write the questions in small requests, then ask again for whatever is still missing.
+  let lastError: unknown;
+  for (let pass = 0; pass <= EXTRA_PASSES; pass += 1) {
+    const requests = draft.missing(QUESTIONS_PER_REQUEST);
+    if (requests.length === 0 || (pass > 0 && Date.now() - startedAt > LAST_PASS_START_MS)) break;
+    await reportProgress(
+      pass === 0 ? 'batch_generating' : 'recovering_batches',
+      pass === 0 ? 40 : 65,
+      pass === 0 ? `Writing ${draft.requested} questions...` : `Writing ${draft.requested - draft.count} missing questions...`,
+    );
+    const error = await forEachLimited(requests.map((request, i) => ({ request, part: i + 1 })), async ({ request, part }) => {
+      const raw = await AIOrchestrator.generate({
+        intent: 'GenerateQuestionPaper',
+        context: combinedContext,
+        taskInstructions: instructionsFor(request, part, requests.length),
+        responseFormat,
+        signal,
+      });
+      draft.add(readQuestions(raw));
+      await reportProgress(
+        pass === 0 ? 'batch_generating' : 'recovering_batches',
+        40 + Math.round((draft.count / draft.requested) * 38),
+        `${draft.count} of ${draft.requested} questions written`,
+      );
+    });
+    if (signal?.aborted) throw new Error('Generation cancelled');
+    if (error) lastError = error;
+  }
+  if (draft.count === 0) {
+    throw lastError instanceof Error ? lastError : new Error('AI generation produced no usable questions.');
+  }
 
   await reportProgress('validating', 80, 'Validating generated paper format...');
 
-  // Normalize LLM output before validation to ensure UUIDs, type enums, and MCQ options conform to schema
-  const normalizedData = normalizeRawPaper(generatedData, assignment.totalMarks || 100);
-
-  // Validate the resulting JSON against our internal Zod validator
-  const validatedPaper = validatePaperOrThrow(normalizedData);
-
-  await reportProgress('completed', 100, 'Paper generation successful.');
-
   return {
-    paper: validatedPaper,
+    paper: validatePaperOrThrow(draft.build(assignment.title)),
     warnings: [],
-    metrics: { method: 'AIOrchestrator', length: combinedContext.length }
+    metrics: { method: 'AIOrchestrator', length: combinedContext.length },
   };
 }
 
-function normalizeRawPaper(rawInput: any, totalMarksRequired: number): any {
+/** The easy/medium/hard split the teacher asked for. */
+export function difficultyInstructions(assignment: Pick<IAssignment, 'questionConfig'>): string {
+  const mix = assignment.questionConfig?.difficulty;
+  if (!mix) return '';
+  const { easy, medium, hard } = mix;
+  if (![easy, medium, hard].every((v) => Number.isFinite(v)) || easy + medium + hard <= 0) return '';
+  return `\nDIFFICULTY MIX: about ${easy}% easy, ${medium}% medium and ${hard}% hard questions.\n`;
+}
+
+/** Free-text guidance typed by the teacher; it may refine the paper but not the output format. */
+export function teacherInstructions(assignment: Pick<IAssignment, 'additionalInstructions'>): string {
+  const text = assignment.additionalInstructions?.trim();
+  if (!text) return '';
+  return `\nTEACHER'S INSTRUCTIONS (follow these unless they conflict with the CRITICAL RULES above):\n<<<\n${text}\n>>>\n`;
+}
+
+/** Every usable question in an AI answer, whatever wrapper or type spelling it used. */
+function readQuestions(rawInput: any): PaperQuestion[] {
   if (!rawInput || typeof rawInput !== 'object') {
     throw new Error('AI generation returned empty or invalid response.');
   }
@@ -176,9 +229,9 @@ function normalizeRawPaper(rawInput: any, totalMarksRequired: number): any {
 
   const validBlooms = ['REMEMBER', 'UNDERSTAND', 'APPLY', 'ANALYZE', 'EVALUATE', 'CREATE'];
 
-  const normalizedSections = rawSections.map((sec: any, sIdx: number) => {
-    const rawQuestions = Array.isArray(sec.questions) ? sec.questions : [];
-    const questions = rawQuestions.map((q: any) => {
+  return rawSections.flatMap((sec: any) => {
+    const rawQuestions = Array.isArray(sec?.questions) ? sec.questions : [];
+    return rawQuestions.filter((q: any) => q && typeof q === 'object').map((q: any) => {
       let type = String(q.type || 'short-answer').toLowerCase().replace(/_/g, '-');
       if (type === 'multiple-choice' || type === 'multiple_choice' || type === 'mcqs') type = 'mcq';
       if (type === 'true_false' || type === 'tf') type = 'true-false';
@@ -199,12 +252,9 @@ function normalizeRawPaper(rawInput: any, totalMarksRequired: number): any {
 
       const marks = Math.max(1, Math.round(Number(q.marks) || 1));
 
-      const id = (q.id && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(q.id))
-        ? q.id
-        : crypto.randomUUID();
-
       const normalizedQ: any = {
-        id,
+        // Ids made up by the AI can repeat between requests.
+        id: crypto.randomUUID(),
         question: String(q.question || q.question_text || 'Question text').trim(),
         type,
         difficulty,
@@ -227,36 +277,16 @@ function normalizeRawPaper(rawInput: any, totalMarksRequired: number): any {
         normalizedQ.blanks = Math.max(1, Math.round(Number(q.blanks) || 1));
       }
 
-      if (q.answer) {
-        normalizedQ.answer = {
-          text: typeof q.answer === 'string' ? q.answer : String(q.answer.text || ''),
-          ...(q.answer.explanation ? { explanation: String(q.answer.explanation) } : {}),
-          ...(Array.isArray(q.answer.expectedConcepts) ? { expectedConcepts: q.answer.expectedConcepts } : {}),
-          ...(Array.isArray(q.answer.rubricCriteria) ? { rubricCriteria: q.answer.rubricCriteria } : {})
-        };
-      }
+      const answer = q.answer ? readAnswerKey(normalizedQ, q.answer) : null;
+      if (answer) normalizedQ.answer = answer;
 
       return normalizedQ;
-    }).filter((q: any) => q.question && q.question !== 'Question text');
-
-    return {
-      title: String(sec.title || `Section ${String.fromCharCode(65 + sIdx)}`),
-      instruction: String(sec.instruction || sec.instructions || 'Attempt all questions.'),
-      questions,
-    };
-  }).filter((sec: any) => sec.questions.length > 0);
-
-  if (normalizedSections.length === 0) {
-    throw new Error('AI generation produced no valid sections or questions.');
-  }
-
-  return {
-    title: String(raw.title || 'Examination Question Paper'),
-    totalMarks: Math.max(1, Math.round(Number(raw.totalMarks) || totalMarksRequired)),
-    sections: normalizedSections,
-  };
+    }).filter((q: any) =>
+      q.question && q.question !== 'Question text' &&
+      // Missing options were filled in above as "Option C", which is no question to put to a student.
+      (q.type !== 'mcq' || new Set(q.options.map((o: any) => o.text.toLowerCase())).size === 4 && !q.options.some((o: any) => /^Option [A-D]$/.test(o.text))));
+  });
 }
-
 
 export async function generateAnswersForPaper(paper: ValidatedPaper, signal?: AbortSignal): Promise<ValidatedPaper> {
   if (signal?.aborted) throw new Error('Answer generation cancelled');
@@ -304,44 +334,51 @@ export async function generateAnswersForPaper(paper: ValidatedPaper, signal?: Ab
     }
   };
 
-  const questionsJson = JSON.stringify(paper.sections.map(s => s.questions).flat().map(q => ({ id: q.id, question: q.question, marks: q.marks })));
-
-  const taskInstructions = `
+  const questions = paper.sections.flatMap((section) => section.questions);
+  let lastError: unknown;
+  let failed = false;
+  for (let pass = 0; pass <= 1; pass += 1) {
+    const open = questions.filter((question) => !hasAnswer(question));
+    const requests: PaperQuestion[][] = [];
+    for (let i = 0; i < open.length; i += ANSWERS_PER_REQUEST) requests.push(open.slice(i, i + ANSWERS_PER_REQUEST));
+    const error = await forEachLimited(requests, async (group) => {
+      const questionsJson = JSON.stringify(group.map((q, i) => ({
+        id: String(i + 1),
+        type: q.type,
+        question: q.question,
+        marks: q.marks,
+        ...(q.type === 'mcq' ? { options: q.options } : {}),
+      })));
+      const taskInstructions = `
 Generate comprehensive answer keys, expected concepts, and grading rubrics for the following questions:
 ${questionsJson}
 
 CRITICAL RULES:
-1. Provide a detailed answer for each question.
-2. Provide 'expectedConcepts' indicating exactly what concepts must be present for full marks.
-3. Provide 'rubricCriteria' breaking down the question's total marks into specific actionable criteria for the AI Grader.
+1. Provide a detailed answer for each question, with its id as 'questionId'.
+2. For 'mcq' questions, answer.text must be only the letter of the correct option; explain it in 'explanation'.
+3. Provide 'expectedConcepts' indicating exactly what concepts must be present for full marks.
+4. Provide 'rubricCriteria' breaking down the question's total marks into specific actionable criteria for the AI Grader.
 `;
-
-  const generatedData = await AIOrchestrator.generate({
-    intent: 'GenerateQuestionPaper',
-    context: '',
-    taskInstructions,
-    responseFormat,
-    signal,
-  });
-
-  // Merge the generated answers back into the paper
-  const answerMap = new Map();
-  if (generatedData.answers) {
-    for (const ans of generatedData.answers) {
-      answerMap.set(ans.questionId, ans.answer);
-    }
-  }
-
-  const updatedPaper = { ...paper, sections: [...paper.sections] };
-  for (const section of updatedPaper.sections) {
-    for (const question of section.questions) {
-      if (answerMap.has(question.id)) {
-        question.answer = answerMap.get(question.id);
+      const data = await AIOrchestrator.generate({
+        intent: 'GenerateQuestionPaper',
+        context: '',
+        taskInstructions,
+        responseFormat,
+        signal,
+      });
+      const answers: any[] = Array.isArray(data) ? data : Array.isArray(data?.answers) ? data.answers : [];
+      for (const item of answers) {
+        const question = group[Number(item?.questionId) - 1];
+        const answer = question && readAnswerKey(question, item.answer ?? item.text);
+        if (question && answer) question.answer = answer;
       }
-    }
+    });
+    if (signal?.aborted) throw new Error('Answer generation cancelled');
+    if (error) { lastError = error; failed = true; }
   }
-
-  return updatedPaper;
+  // Without any answer the provider is down, and the job is retried. A few gaps are reported to the teacher instead.
+  if (failed && !questions.some(hasAnswer)) throw lastError;
+  return paper;
 }
 
 export function getProviderHealthSnapshot() {

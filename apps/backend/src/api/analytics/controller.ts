@@ -1,9 +1,10 @@
 import { Request, Response } from 'express';
 import { sendSuccess, sendBadRequest } from '../common/response';
-import { getRequestOrgId, requireRequestOrgId } from '../../security/request-context';
+import { getRequestOrgId, isStudentRole, requireRequestOrgId } from '../../security/request-context';
 import { AnalyticsService } from '../../services/analytics.service';
 import prisma from '../../config/prisma';
 import { assertStudentAccess } from '../learning/student-access';
+import { averagePercentage, type MarkedWork } from '../../utils/score';
 import {
   serializeDashboard,
   serializeAssignmentAnalytics,
@@ -17,16 +18,11 @@ import {
 /** Upper bound on evaluation rows loaded for score aggregation. */
 const MAX_SCORE_ROWS = 5000;
 
-type ScoreRow = { score: number; totalMarks: number };
-
-function toPercentage(row: ScoreRow): number {
-  return row.totalMarks > 0 ? (row.score / row.totalMarks) * 100 : 0;
-}
-
-function gradeDistribution(rows: ScoreRow[]): Record<string, number> {
+function gradeDistribution(rows: MarkedWork[]): Record<string, number> {
   const distribution: Record<string, number> = { A: 0, B: 0, C: 0, D: 0, F: 0 };
   for (const row of rows) {
-    const pct = toPercentage(row);
+    if (row.totalMarks <= 0) continue;
+    const pct = (row.score / row.totalMarks) * 100;
     if (pct >= 90) distribution.A++;
     else if (pct >= 80) distribution.B++;
     else if (pct >= 70) distribution.C++;
@@ -34,12 +30,6 @@ function gradeDistribution(rows: ScoreRow[]): Record<string, number> {
     else distribution.F++;
   }
   return distribution;
-}
-
-function averagePercentage(rows: ScoreRow[]): number {
-  if (rows.length === 0) return 0;
-  const avg = rows.reduce((sum, r) => sum + toPercentage(r), 0) / rows.length;
-  return Math.round(avg * 100) / 100;
 }
 
 export const getDashboard = async (req: Request, res: Response): Promise<void> => {
@@ -80,9 +70,14 @@ export const getQuizAnalytics = async (req: Request, res: Response): Promise<voi
   const orgId = requireRequestOrgId(req);
   const where = { organizationId: orgId };
 
-  const [aggregate, completedQuizzes, bloomGroups] = await Promise.all([
-    prisma.quizSession.aggregate({ where, _count: { _all: true }, _avg: { masteryLevel: true } }),
-    prisma.quizSession.count({ where: { ...where, timeTakenSeconds: { gt: 0 } } }),
+  const [totalQuizzes, finished, bloomGroups] = await Promise.all([
+    prisma.quizSession.count({ where }),
+    // Unfinished quizzes have no result yet, so they are left out of the average.
+    prisma.quizSession.aggregate({
+      where: { ...where, timeTakenSeconds: { gt: 0 } },
+      _count: { _all: true },
+      _avg: { masteryLevel: true },
+    }),
     prisma.quizSessionQuestion.groupBy({
       by: ['bloomLevel'],
       where: { session: where },
@@ -90,9 +85,8 @@ export const getQuizAnalytics = async (req: Request, res: Response): Promise<voi
     }),
   ]);
 
-  const totalQuizzes = aggregate._count._all;
-  const averageScore = aggregate._avg.masteryLevel ?? 0;
-  const completionRate = totalQuizzes > 0 ? Math.round((completedQuizzes / totalQuizzes) * 100) / 100 : 0;
+  const averageScore = finished._avg.masteryLevel;
+  const completionRate = totalQuizzes > 0 ? Math.round((finished._count._all / totalQuizzes) * 100) / 100 : 0;
 
   const questionDistribution: Record<string, number> = {};
   for (const group of bloomGroups) {
@@ -103,7 +97,7 @@ export const getQuizAnalytics = async (req: Request, res: Response): Promise<voi
   sendSuccess(res, {
     data: serializeQuizAnalytics({
       totalQuizzes,
-      averageScore: Math.round(averageScore * 100) / 100,
+      averageScore: averageScore === null ? null : Math.round(averageScore * 100) / 100,
       completionRate,
       questionDistribution,
     }),
@@ -121,7 +115,11 @@ export const getStudentPerformance = async (req: Request, res: Response): Promis
   await assertStudentAccess(req, studentId);
   const orgId = getRequestOrgId(req);
 
-  const performance = await AnalyticsService.getStudentPerformance(studentId, orgId);
+  const performance = await AnalyticsService.getStudentPerformance(
+    studentId,
+    orgId,
+    isStudentRole(req.user?.role) ? 'student' : 'staff',
+  );
 
   sendSuccess(res, { data: serializeStudentPerformance(performance) });
 };
@@ -168,7 +166,7 @@ export const getTeacherPerformance = async (req: Request, res: Response): Promis
     if (teacherId) papersByTeacher.set(teacherId, (papersByTeacher.get(teacherId) ?? 0) + 1);
   }
 
-  const scoresByTeacher = new Map<string, ScoreRow[]>();
+  const scoresByTeacher = new Map<string, MarkedWork[]>();
   for (const evaluation of evaluations) {
     const teacherId = evaluation.submission.assignment.createdById;
     if (!teacherId) continue;

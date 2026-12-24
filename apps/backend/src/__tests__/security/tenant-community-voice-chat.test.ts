@@ -68,12 +68,29 @@ describe('voice rooms are tenant scoped', () => {
     );
   });
 
-  it('issues a token for a room inside the caller organization', async () => {
+  it('issues a token for a room inside the caller organization, carrying the caller name', async () => {
+    vi.stubEnv('LIVEKIT_API_KEY', 'test-key');
+    vi.stubEnv('LIVEKIT_API_SECRET', 'test-secret');
+    vi.stubEnv('LIVEKIT_URL', 'wss://livekit.test');
+    prismaMock.voiceRoom.findFirst.mockResolvedValue({ id: 'r1', name: 'room' });
+    prismaMock.user.findUnique.mockResolvedValue({ firstName: 'Asha', lastName: 'Rao' });
+    const res = makeRes();
+    await VoiceController.generateToken(makeReq({ params: { roomName: 'room' } }), res);
+    vi.unstubAllEnvs();
+    expect(res.statusCode).toBe(200);
+    expect(res.body.data.livekitUrl).toBe('wss://livekit.test');
+    const claims = JSON.parse(Buffer.from(res.body.data.token.split('.')[1], 'base64url').toString());
+    expect(claims.name).toBe('Asha Rao');
+  });
+
+  it('refuses instead of signing with a built-in key when LiveKit is not configured', async () => {
+    vi.stubEnv('LIVEKIT_API_KEY', '');
     prismaMock.voiceRoom.findFirst.mockResolvedValue({ id: 'r1', name: 'room' });
     const res = makeRes();
     await VoiceController.generateToken(makeReq({ params: { roomName: 'room' } }), res);
-    expect(res.statusCode).toBe(200);
-    expect(res.body.data.token).toBeTruthy();
+    vi.unstubAllEnvs();
+    expect(res.statusCode).toBe(503);
+    expect(res.body.data).toBeUndefined();
   });
 
   it('joining a room of another organization is a 404 and never upserts a participant', async () => {
@@ -226,8 +243,8 @@ describe('community groups, search and leaderboard are tenant scoped', () => {
     prismaMock.groupMember.findUnique.mockResolvedValue(null);
     prismaMock.communityGroup.findUnique.mockResolvedValue({ id: 'g', type: 'PUBLIC', ownerId: USER_B, organizationId: ORG_B });
     prismaMock.group.findUnique.mockResolvedValue(null);
-    await expect(CommunityService.getGroupMessages('g', USER_A)).rejects.toThrow('Unauthorized');
-    await expect(CommunityService.sendGroupMessage('g', USER_A, 'hi')).rejects.toThrow('Unauthorized');
+    await expect(CommunityService.getGroupMessages('g', USER_A)).rejects.toBeInstanceOf(NotFoundError);
+    await expect(CommunityService.sendGroupMessage('g', USER_A, 'hi')).rejects.toBeInstanceOf(NotFoundError);
     await expect(CommunityService.getGroupMembers('g', USER_A)).rejects.toBeInstanceOf(NotFoundError);
     expect(prismaMock.message.create).not.toHaveBeenCalled();
   });

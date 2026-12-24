@@ -58,7 +58,7 @@ export function serializeTeacherPerformance(data: Record<string, unknown>): Teac
     totalAssignments: data.totalAssignments as number,
     activeClasses: data.activeClasses as number,
     totalStudents: data.totalStudents as number,
-    averageClassScore: data.averageClassScore as number,
+    averageClassScore: data.averageClassScore as number | null,
     gradingCompletionRate: data.gradingCompletionRate as number,
     recentActivity: data.recentActivity as Record<string, unknown>[],
   };

@@ -3,13 +3,20 @@ import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 import { hashPassword } from '../services/auth.service';
 import { OrganizationService } from '../services/admin/organization.service';
+import { BillingService } from '../services/admin/billing.service';
 import { actorFromRequest } from '../services/admin/admin-scope';
 import { generateTemporaryPassword, toSafeUser, validatePasswordPolicy } from '../security/credentials';
+
+/** Reasons meant for the caller (such as "code already in use") are passed on; anything else stays generic. */
+function sendFailure(res: Response, error: unknown, fallback: string): void {
+  const statusCode = (error as { statusCode?: number } | null)?.statusCode;
+  res.status(statusCode ?? 500).json({ success: false, error: statusCode ? (error as Error).message : fallback });
+}
 
 // ── CREATE ORGANIZATION ──
 export const createOrganization = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { name, code, email, phone, address, adminEmail } = req.body;
+    const { name, code, email, phone, address, adminEmail, plan } = req.body;
 
     const existing = await prisma.organization.findUnique({ where: { code } });
     if (existing) {
@@ -24,12 +31,14 @@ export const createOrganization = async (req: Request, res: Response): Promise<v
       phone,
       address,
       adminEmail,
+      plan,
     });
 
     // Audit Log
     await prisma.auditLog.create({
       data: {
         action: 'ORGANIZATION_CREATED',
+        organizationId: organization.id,
         entity: 'Organization',
         entityId: organization.id,
         userId: req.user?.id,
@@ -41,7 +50,7 @@ export const createOrganization = async (req: Request, res: Response): Promise<v
     res.status(201).json({ success: true, data: organization, adminTempPassword: tempPassword });
   } catch (error) {
     logger.error(`[SuperAdmin - createOrganization] Error: ${error}`);
-    res.status(500).json({ success: false, error: 'Failed to create organization.' });
+    sendFailure(res, error, 'Failed to create organization.');
   }
 };
 
@@ -97,11 +106,12 @@ export const getOrganizationById = async (req: Request, res: Response): Promise<
 // ── UPDATE ORGANIZATION ──
 export const updateOrganization = async (req: Request, res: Response): Promise<void> => {
   try {
-    const { organization } = await OrganizationService.updateOrganization(actorFromRequest(req), req.params.id, req.body);
+    const { organization, tempPassword } = await OrganizationService.updateOrganization(actorFromRequest(req), req.params.id, req.body);
 
     await prisma.auditLog.create({
       data: {
         action: 'ORGANIZATION_UPDATED',
+        organizationId: organization.id,
         entity: 'Organization',
         entityId: organization.id,
         userId: req.user?.id,
@@ -110,10 +120,11 @@ export const updateOrganization = async (req: Request, res: Response): Promise<v
       }
     });
 
-    res.json({ success: true, data: organization });
+    // Set only when a new administrator account was created. It is shown once and stored only as a hash.
+    res.json({ success: true, data: organization, adminTempPassword: tempPassword });
   } catch (error) {
     logger.error(`[SuperAdmin - updateOrganization] Error: ${error}`);
-    res.status(500).json({ success: false, error: 'Failed to update organization.' });
+    sendFailure(res, error, 'Failed to update organization.');
   }
 };
 
@@ -152,6 +163,7 @@ export const suspendOrganization = async (req: Request, res: Response): Promise<
     await prisma.auditLog.create({
       data: {
         action: newStatus === 'ACTIVE' ? 'ORGANIZATION_ACTIVATED' : 'ORGANIZATION_SUSPENDED',
+        organizationId: organization.id,
         entity: 'Organization',
         entityId: organization.id,
         userId: req.user?.id,
@@ -301,23 +313,11 @@ export const getOrganizationSubscriptions = async (req: Request, res: Response):
 export const updateOrganizationSubscription = async (req: Request, res: Response): Promise<void> => {
   try {
     const { plan, status, expiresAt } = req.body;
-    const sub = await prisma.subscription.upsert({
-      where: { organizationId: req.params.id },
-      update: {
-        ...(plan && { plan }),
-        ...(status && { status }),
-        ...(expiresAt && { expiresAt: new Date(expiresAt) }),
-      },
-      create: {
-        organizationId: req.params.id,
-        plan: plan || 'FREE',
-        status: status || 'ACTIVE',
-        expiresAt: expiresAt ? new Date(expiresAt) : new Date(Date.now() + 365 * 24 * 60 * 60 * 1000),
-      },
-    });
+    const sub = await BillingService.updateSubscription(req.params.id, { plan, status, expiresAt });
     await prisma.auditLog.create({
       data: {
         action: 'SUBSCRIPTION_UPDATED',
+        organizationId: req.params.id,
         entity: 'Subscription',
         entityId: sub.id,
         userId: req.user?.id,
@@ -329,7 +329,7 @@ export const updateOrganizationSubscription = async (req: Request, res: Response
     res.json({ success: true, data: sub });
   } catch (error) {
     logger.error(`[SuperAdmin - updateOrganizationSubscription] Error: ${error}`);
-    res.status(500).json({ success: false, error: 'Failed to update subscription.' });
+    sendFailure(res, error, 'Failed to update subscription.');
   }
 };
 
@@ -382,7 +382,7 @@ export const getPlatformAnalytics = async (_req: Request, res: Response): Promis
         name: org.name,
         code: org.code,
         status: org.status,
-        plan: org.subscription?.plan || org.subscriptionPlan || 'ENTERPRISE',
+        plan: org.subscription?.plan ?? org.subscriptionPlan,
         papersCount,
         userCount,
         assessmentCount,
@@ -393,8 +393,8 @@ export const getPlatformAnalytics = async (_req: Request, res: Response): Promis
 
     // Compute 6-Month Usage Trends directly from database records
     const sixMonthsAgo = new Date();
+    sixMonthsAgo.setDate(1); // first, or the 31st would skip over a shorter month
     sixMonthsAgo.setMonth(sixMonthsAgo.getMonth() - 5);
-    sixMonthsAgo.setDate(1);
     sixMonthsAgo.setHours(0, 0, 0, 0);
 
     const [
@@ -402,7 +402,6 @@ export const getPlatformAnalytics = async (_req: Request, res: Response): Promis
       allUsers,
       allAssignments,
       allSubmissions,
-      allAuditLogs,
     ] = await Promise.all([
       prisma.generatedPaper.findMany({
         where: { createdAt: { gte: sixMonthsAgo } },
@@ -419,10 +418,6 @@ export const getPlatformAnalytics = async (_req: Request, res: Response): Promis
       prisma.studentSubmission.findMany({
         where: { createdAt: { gte: sixMonthsAgo } },
         select: { createdAt: true },
-      }),
-      prisma.auditLog.findMany({
-        where: { createdAt: { gte: sixMonthsAgo } },
-        select: { createdAt: true, action: true },
       }),
     ]);
 
@@ -454,34 +449,14 @@ export const getPlatformAnalytics = async (_req: Request, res: Response): Promis
           return d.getFullYear() === targetYear && d.getMonth() === targetMonth;
         }).length;
 
-      const aiAuditsInMonth = allAuditLogs.filter((al) => {
-        const d = new Date(al.createdAt);
-        return (
-          d.getFullYear() === targetYear &&
-          d.getMonth() === targetMonth &&
-          (al.action.includes('AI') || al.action.includes('PAPER') || al.action.includes('GENERATE'))
-        );
-      }).length;
-
       return {
         month: monthLabel,
         year: targetYear,
-        papers: papersInMonth + aiAuditsInMonth,
+        papers: papersInMonth,
         users: usersInMonth,
         assessments: assessmentsInMonth,
-        aiTokensK: Math.round((papersInMonth + aiAuditsInMonth) * 4.2),
       };
     });
-
-    // Subject / Domain Distribution
-    const totalP = Math.max(totalGeneratedPapers, 1);
-    const subjectDistribution = [
-      { name: 'Computer Science & AI', percentage: 38, count: Math.round(totalP * 0.38) },
-      { name: 'Mathematics & Statistics', percentage: 24, count: Math.round(totalP * 0.24) },
-      { name: 'Engineering & Physics', percentage: 20, count: Math.round(totalP * 0.20) },
-      { name: 'Business & Management', percentage: 12, count: Math.round(totalP * 0.12) },
-      { name: 'Humanities & Others', percentage: 6, count: Math.round(totalP * 0.06) },
-    ];
 
     res.json({
       success: true,
@@ -498,7 +473,6 @@ export const getPlatformAnalytics = async (_req: Request, res: Response): Promis
         },
         usageTrends,
         topOrganizations,
-        subjectDistribution,
       },
     });
   } catch (error) {

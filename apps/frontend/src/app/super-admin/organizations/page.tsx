@@ -19,6 +19,8 @@ import { useAdminAuthStore } from '@/store/admin-auth.store';
 import { useAuthStore } from '@/store/auth.store';
 import { useConfirm } from '@/design-system/ConfirmDialog';
 import { Button, Dialog, EmptyState, ErrorState, Input, LoadingState, Select } from '@/design-system';
+import { CredentialsDialog, type CredentialsReport } from '@/components/admin/CredentialsDialog';
+import { readCredential, serverMessage } from '@/lib/admin-accounts';
 
 interface Organization {
   id: string;
@@ -72,6 +74,9 @@ export default function SuperAdminOrganizations() {
   const [phone, setPhone] = useState('');
   const [address, setAddress] = useState('');
   const [adminEmail, setAdminEmail] = useState('');
+  const [saving, setSaving] = useState(false);
+  // New temporary passwords, held only while the one-time dialog is open.
+  const [credentials, setCredentials] = useState<CredentialsReport | null>(null);
 
   // Users slide-over panel
   const [usersPanel, setUsersPanel] = useState<{ org: Organization } | null>(null);
@@ -144,40 +149,30 @@ export default function SuperAdminOrganizations() {
       toast.error('Name and Code are required.');
       return;
     }
+    setSaving(true);
     try {
-      if (modalType === 'create') {
-        const res = await api.post('/super-admin/organizations', {
-          name,
-          code,
-          email,
-          phone,
-          address,
-          adminEmail,
+      const body = { name, code, email, phone, address, adminEmail: adminEmail.trim() };
+      const res =
+        modalType === 'create'
+          ? await api.post('/super-admin/organizations', body)
+          : await api.post(`/super-admin/organizations/${selectedId}/update`, body);
+      // A password comes back only when a new admin account was created.
+      const credential = readCredential(res.data, { name: `${name} admin`, email: adminEmail });
+      if (credential) {
+        setCredentials({
+          title: modalType === 'create' ? 'Organization and admin account created' : 'Admin account created',
+          accounts: [credential],
         });
-        if (res.data?.success) {
-          toast.success('Organization created!');
-          setShowModal(false);
-          load();
-          fetchAvailableOrganizations();
-        }
       } else {
-        const res = await api.post(`/super-admin/organizations/${selectedId}/update`, {
-          name,
-          code,
-          email,
-          phone,
-          address,
-          adminEmail,
-        });
-        if (res.data?.success) {
-          toast.success('Organization updated!');
-          setShowModal(false);
-          load();
-          fetchAvailableOrganizations();
-        }
+        toast.success(modalType === 'create' ? 'Organization created' : 'Organization updated');
       }
-    } catch (err: any) {
-      toast.error(err.response?.data?.error || err.message || 'Operation failed');
+      setShowModal(false);
+      void load();
+      void fetchAvailableOrganizations();
+    } catch (err) {
+      toast.error(serverMessage(err, 'The organization could not be saved.'));
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -238,7 +233,7 @@ export default function SuperAdminOrganizations() {
             Tenant Organizations
           </h1>
           <p className="text-xs md:text-sm text-neutral-500 font-medium mt-1">
-            Provision, manage, and configure institutional environments across the multi-tenant cluster
+            Create and manage the institutions on the platform
           </p>
         </div>
 
@@ -377,7 +372,7 @@ export default function SuperAdminOrganizations() {
                       </span>
                     </td>
                     <td className="py-3.5 px-6 font-semibold text-neutral-700">
-                      {org.subscriptionPlan || 'STANDARD'}
+                      {org.subscriptionPlan || '–'}
                     </td>
                     <td className="py-3.5 px-6 text-center">
                       <button
@@ -446,7 +441,7 @@ export default function SuperAdminOrganizations() {
             <Button variant="secondary" onClick={() => setShowModal(false)}>
               Cancel
             </Button>
-            <Button type="submit" form="org-form" variant="primary">
+            <Button type="submit" form="org-form" variant="primary" loading={saving}>
               {modalType === 'create' ? 'Provision Tenant' : 'Save Changes'}
             </Button>
           </>
@@ -503,6 +498,8 @@ export default function SuperAdminOrganizations() {
           />
         </form>
       </Dialog>
+
+      <CredentialsDialog report={credentials} onClose={() => setCredentials(null)} />
 
       {/* Users Slide-over Panel */}
       <AnimatePresence>

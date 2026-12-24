@@ -2,9 +2,9 @@ import { Request, Response } from 'express';
 import { sendSuccess, sendNotFound } from '../common/response';
 import { parsePagination, buildPagination } from '../common/pagination';
 import { NotFoundError } from '../common/errors';
-import { getRequestOrgId, orgScope, requireRequestOrgId } from '../../security/request-context';
+import { getRequestOrgId, isStudentRole, orgScope, requireRequestOrgId } from '../../security/request-context';
 
-import { LearningIntelligenceService } from '../../services/learning-intelligence.service';
+import { LearningIntelligenceService, ensureRosterStudent } from '../../services/learning-intelligence.service';
 import { AnalyticsService } from '../../services/analytics.service';
 import prisma from '../../config/prisma';
 // Callers: apps/frontend learning.service + mastery/study-plan pages via routes.ts.
@@ -47,6 +47,16 @@ function emptyMasteryProfile(studentId: string) {
     predictedReadiness: 0,
     learningVelocity: 'Stable',
   };
+}
+
+/**
+ * Roster id for a student given by user id or roster id, created on first use.
+ */
+async function requireRosterId(req: Request, studentId: string): Promise<string> {
+  await assertStudentAccess(req, studentId);
+  const rosterId = (await resolveRosterStudentId(req, studentId)) ?? (await ensureRosterStudent(studentId, requireRequestOrgId(req)));
+  if (!rosterId) throw new NotFoundError('Student not found');
+  return rosterId;
 }
 
 /** Roster `Student` row of the caller's organization, or 404. */
@@ -139,10 +149,13 @@ export const getPredictions = async (req: Request, res: Response): Promise<void>
   const { studentId } = req.params;
   await assertStudentAccess(req, studentId);
 
-  const profile = await prisma.studentLearningProfile.findUnique({
-    where: { studentId },
-    include: { predictiveAnalytics: true },
-  });
+  const rosterId = await resolveRosterStudentId(req, studentId);
+  const profile = rosterId
+    ? await prisma.studentLearningProfile.findUnique({
+        where: { studentId: rosterId },
+        include: { predictiveAnalytics: true },
+      })
+    : null;
   if (!profile) {
     sendNotFound(res, 'Learning profile not found');
     return;
@@ -163,18 +176,21 @@ export const getPredictions = async (req: Request, res: Response): Promise<void>
 
 export const refreshProfile = async (req: Request, res: Response): Promise<void> => {
   const { studentId } = req.params;
-  await assertStudentAccess(req, studentId);
+  const rosterId = await requireRosterId(req, studentId);
 
-  const existing = await prisma.studentLearningProfile.findUnique({ where: { studentId }, select: { id: true } });
-  if (!existing) {
-    sendNotFound(res, 'Learning profile not found');
+  const performance = await AnalyticsService.getStudentPerformance(
+    studentId,
+    getRequestOrgId(req),
+    isStudentRole(req.user?.role) ? 'student' : 'staff',
+  );
+  const profile =
+    performance.averageScore !== null
+      ? await LearningIntelligenceService.updateMasteryProfile(rosterId, performance.averageScore)
+      : await prisma.studentLearningProfile.findUnique({ where: { studentId: rosterId } });
+  if (!profile) {
+    sendNotFound(res, 'There are no results to build a learning profile from yet');
     return;
   }
-
-  const performance = await AnalyticsService.getStudentPerformance(studentId, getRequestOrgId(req));
-  await LearningIntelligenceService.updateMasteryProfile(studentId, performance.averageScore);
-
-  const profile = await prisma.studentLearningProfile.findUnique({ where: { studentId } });
   sendSuccess(res, { data: serializeProfile(profile), message: 'Profile refreshed' });
 };
 
@@ -221,14 +237,19 @@ export const getStudyPlans = async (req: Request, res: Response): Promise<void> 
 
 export const generateStudyPlan = async (req: Request, res: Response): Promise<void> => {
   const { studentId } = req.params;
-  await assertStudentAccess(req, studentId);
-  requireRequestOrgId(req);
+  const organizationId = requireRequestOrgId(req);
+  const rosterStudentId = await requireRosterId(req, studentId);
 
-  const plan = await LearningIntelligenceService.generateStudyPlan(studentId);
-  if (!plan) {
-    sendNotFound(res, 'Learning profile not found');
-    return;
-  }
+  const { weakAreas } = await AnalyticsService.getStudentPerformance(
+    studentId,
+    organizationId,
+    isStudentRole(req.user?.role) ? 'student' : 'staff',
+  );
+  const plan = await LearningIntelligenceService.generateStudyPlan({
+    rosterStudentId,
+    organizationId,
+    weakAreas,
+  });
 
   sendSuccess(res, { data: serializeStudyPlan(plan), message: 'Study plan generated' });
 };
@@ -237,7 +258,11 @@ export const getInsights = async (req: Request, res: Response): Promise<void> =>
   const { studentId } = req.params;
   await assertStudentAccess(req, studentId);
 
-  const performance = await AnalyticsService.getStudentPerformance(studentId, getRequestOrgId(req));
+  const performance = await AnalyticsService.getStudentPerformance(
+    studentId,
+    getRequestOrgId(req),
+    isStudentRole(req.user?.role) ? 'student' : 'staff',
+  );
 
   const insight = {
     studentId,

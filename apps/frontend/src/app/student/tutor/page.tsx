@@ -1,7 +1,8 @@
 'use client';
 
-import { useState, useEffect, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import { Suspense, useState, useEffect, useCallback } from 'react';
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import toast from 'react-hot-toast';
 import { MessageSquare, Plus, Clock, ArrowRight, RotateCcw, Lightbulb, Edit2, Trash2 } from 'lucide-react';
 import { api } from '@/lib/api';
@@ -18,13 +19,23 @@ import type { TutorSession } from '@/types/tutor.types';
 import { createSession, restartSession, generateFlashcards, renameSession, deleteSession } from '@/services/tutor.service';
 
 export default function TutorSessionsPage() {
+  return (
+    <Suspense fallback={<LoadingState lines={5} />}>
+      <TutorSessions />
+    </Suspense>
+  );
+}
+
+function TutorSessions() {
   const { user } = useAuthStore();
   const router = useRouter();
+  // Lessons and the study plan link here with the topic to ask about.
+  const topic = useSearchParams().get('topic')?.trim() ?? '';
   const [sessions, setSessions] = useState<TutorSession[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [isModalOpen, setIsModalOpen] = useState(false);
-  const [newSubject, setNewSubject] = useState('');
+  const [isModalOpen, setIsModalOpen] = useState(topic !== '');
+  const [newSubject, setNewSubject] = useState(topic);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [flashcardSessionId, setFlashcardSessionId] = useState<string | null>(null);
 
@@ -194,7 +205,9 @@ export default function TutorSessionsPage() {
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                   <div style={{ flex: 1, paddingRight: 16 }}>
                     <h3 style={{ fontSize: 'var(--text-base)', fontWeight: 600, color: 'var(--text-primary)', margin: 0, display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
-                      {(session as any).title || session.subject}
+                      <Link href={`/student/tutor/${session.id}`} onClick={(e) => e.stopPropagation()} className="ds-focus rounded">
+                        {(session as any).title || session.subject}
+                      </Link>
                     </h3>
                     <p style={{ fontSize: 'var(--text-xs)', color: 'var(--text-muted)', margin: 0, marginTop: 4, display: '-webkit-box', WebkitLineClamp: 1, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
                       {session.subject}
@@ -206,6 +219,7 @@ export default function TutorSessionsPage() {
                       <Button 
                         variant="ghost" 
                         size="sm" 
+                        aria-label={`Rename ${session.subject}`}
                         onClick={(e) => { e.stopPropagation(); setEditingSession({ id: session.id, title: (session as any).title || session.subject }); }}
                         style={{ padding: 4, height: 'auto', minWidth: 'auto', color: 'var(--text-muted)' }}
                       >
@@ -214,6 +228,7 @@ export default function TutorSessionsPage() {
                       <Button 
                         variant="ghost" 
                         size="sm" 
+                        aria-label={`Delete ${session.subject}`}
                         onClick={(e) => { e.stopPropagation(); setDeletingSessionId(session.id); }}
                         style={{ padding: 4, height: 'auto', minWidth: 'auto', color: '#EF4444' }}
                       >

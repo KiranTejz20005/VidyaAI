@@ -11,7 +11,7 @@
 -- METHOD A: pg_dump → pg_restore (RECOMMENDED for production)
 --   pg_dump --no-owner --no-acl --data-only \
 --     --format=custom \
---     "postgresql://neondb_owner:...@ep-small-bird-attn88l3-pooler.c-9.us-east-1.aws.neon.tech/neondb" \
+--     "postgresql://neondb_owner:<REDACTED>@<neon-host>/neondb" \
 --     -f neon_data.dump
 --
 --   pg_restore --no-owner --no-acl --data-only \
@@ -63,7 +63,7 @@ END $$;
 -- CREATE SERVER neon_source
 --   FOREIGN DATA WRAPPER postgres_fdw
 --   OPTIONS (
---     host 'ep-small-bird-attn88l3-pooler.c-9.us-east-1.aws.neon.tech',
+--     host '<neon-host>',
 --     port '5432',
 --     dbname 'neondb',
 --     sslmode 'require'
@@ -74,7 +74,7 @@ END $$;
 --   SERVER neon_source
 --   OPTIONS (
 --     user 'neondb_owner',
---     password 'YOUR_NEON_PASSWORD'
+--     password '<REDACTED>'
 --   );
 
 -- STEP 4: Create foreign schema

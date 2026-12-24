@@ -86,6 +86,7 @@ export function Pagination({
         <motion.button
           whileTap={{ scale: 0.9 }}
           transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+          aria-label="Previous page"
           onClick={() => paginate(-1)}
           disabled={currentPage <= 1}
           className={`flex h-6 w-6 items-center justify-center rounded-full bg-white text-neutral-700 shadow-xs transition-colors duration-200 hover:bg-neutral-800 hover:text-white ${currentPage <= 1
@@ -138,6 +139,7 @@ export function Pagination({
         <motion.button
           whileTap={{ scale: 0.9 }}
           transition={{ type: 'spring', stiffness: 400, damping: 20 }}
+          aria-label="Next page"
           onClick={() => paginate(1)}
           disabled={currentPage >= totalPages}
           className={`flex h-6 w-6 items-center justify-center rounded-full bg-white text-neutral-700 shadow-xs transition-colors duration-200 hover:bg-neutral-800 hover:text-white ${currentPage >= totalPages

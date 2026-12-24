@@ -54,17 +54,19 @@ export function buildCanonicalPaperMetadata(
 ): CanonicalPaperMetadata {
   const { requestedMarks, requestedQuestionCount } = computeRequestedFromAssignment(assignment);
   const generated = computeGeneratedFromPaper(paper);
+  // What a teacher typed on the paper wins over the assignment it was generated from.
+  const edited = (paper?.canonicalMetadata ?? {}) as Partial<CanonicalPaperMetadata>;
 
   return {
     title: assignment.title,
     subject: assignment.subject,
     className: assignment.className ?? 'Not Specified',
-    durationMinutes: assignment.duration ?? paper?.duration ?? 45,
+    durationMinutes: edited.durationMinutes ?? assignment.duration ?? paper?.duration ?? 45,
     requestedMarks,
     generatedMarks: generated.generatedMarks,
     requestedQuestionCount,
     generatedQuestionCount: generated.generatedQuestionCount,
-    schoolName: assignment.schoolName ?? 'School',
+    schoolName: edited.schoolName || assignment.schoolName || 'School',
     sections: generated.sections,
     answerKeyReady: generated.answerKeyReady,
     pdfReady: Boolean(paper?.pdfUrl),

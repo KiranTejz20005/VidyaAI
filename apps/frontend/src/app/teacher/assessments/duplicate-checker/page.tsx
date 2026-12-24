@@ -72,8 +72,9 @@ export default function DuplicateCheckerPage() {
         </h3>
 
         <div className="space-y-2">
-          <label className="text-xs font-semibold text-slate-600">Question Content</label>
+          <label htmlFor="duplicate-question" className="text-xs font-semibold text-slate-600">Question Content</label>
           <textarea
+            id="duplicate-question"
             value={questionText}
             onChange={(e) => setQuestionText(e.target.value)}
             placeholder="Type or paste question text here..."
@@ -84,8 +85,9 @@ export default function DuplicateCheckerPage() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600">Options (One per line)</label>
+            <label htmlFor="duplicate-options" className="text-xs font-semibold text-slate-600">Options (One per line)</label>
             <textarea
+              id="duplicate-options"
               value={optionsText}
               onChange={(e) => setOptionsText(e.target.value)}
               rows={4}
@@ -94,8 +96,9 @@ export default function DuplicateCheckerPage() {
           </div>
 
           <div className="space-y-2">
-            <label className="text-xs font-semibold text-slate-600">Correct Answer Key</label>
+            <label htmlFor="duplicate-answer" className="text-xs font-semibold text-slate-600">Correct Answer Key</label>
             <input
+              id="duplicate-answer"
               type="text"
               value={answerKey}
               onChange={(e) => setAnswerKey(e.target.value)}

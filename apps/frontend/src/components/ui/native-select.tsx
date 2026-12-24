@@ -9,7 +9,7 @@ interface NativeSelectProps extends Omit<SelectHTMLAttributes<HTMLSelectElement>
 }
 
 export const NativeSelect = React.forwardRef<HTMLDivElement, NativeSelectProps>(
-  ({ value, onChange, onValueChange, children, className, label, disabled }, ref) => {
+  ({ value, onChange, onValueChange, children, className, label, disabled, id, 'aria-label': ariaLabel }, ref) => {
     const stringValue = value !== undefined && value !== null ? String(value) : undefined;
 
     const handleChange = (e: { target: { value: string } }) => {
@@ -26,6 +26,8 @@ export const NativeSelect = React.forwardRef<HTMLDivElement, NativeSelectProps>(
     return (
       <SelectDropdown
         ref={ref}
+        id={id}
+        ariaLabel={ariaLabel}
         value={stringValue}
         onChange={handleChange}
         onValueChange={onValueChange}

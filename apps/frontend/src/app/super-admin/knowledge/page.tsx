@@ -288,9 +288,6 @@ export default function KnowledgePage() {
               <X className="w-3.5 h-3.5" />
             </button>
           )}
-          <Button variant="primary" size="sm" onClick={() => {}}>
-            Search
-          </Button>
         </div>
 
         {/* Category Filter Pills */}
@@ -321,16 +318,13 @@ export default function KnowledgePage() {
             <div className="w-10 h-10 rounded-xl bg-blue-50 text-blue-600 flex items-center justify-center">
               <BookOpen className="w-5 h-5" />
             </div>
-            <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-              Live Database
-            </span>
           </div>
           <span className="text-xs font-semibold text-neutral-400 uppercase tracking-wider">Total Articles & Docs</span>
           <div className="text-3xl font-extrabold text-neutral-900 tracking-tight mt-1">
             {isLoading ? <div className="skeleton h-9 w-24 rounded-lg" /> : totalArticles}
           </div>
           <span className="text-xs text-neutral-500 font-medium mt-1">
-            {categories.length} Knowledge Categories Indexed
+            {categories.length} categories
           </span>
         </div>
 
@@ -339,9 +333,6 @@ export default function KnowledgePage() {
             <div className="w-10 h-10 rounded-xl bg-amber-50 text-amber-600 flex items-center justify-center">
               <PlayCircle className="w-5 h-5" />
             </div>
-            <span className="text-[11px] font-bold text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-0.5 rounded-full">
-              Interactive Media
-            </span>
           </div>
           <span className="text-xs font-semibold text-neutral-400 uppercase tracking-wider">Training Videos & Tutorials</span>
           <div className="text-3xl font-extrabold text-neutral-900 tracking-tight mt-1">
@@ -376,7 +367,16 @@ export default function KnowledgePage() {
                   return (
                     <div 
                       key={idx} 
+                      role="button"
+                      tabIndex={0}
+                      aria-pressed={isSelected}
                       onClick={() => setActiveCategory(cat.name)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setActiveCategory(cat.name);
+                        }
+                      }}
                       className={`flex items-center justify-between p-2.5 rounded-xl cursor-pointer transition border ${
                         isSelected 
                           ? 'bg-neutral-900 text-white border-neutral-900 shadow-xs' 
@@ -536,8 +536,8 @@ export default function KnowledgePage() {
 
           {/* Static Anchored Bottom Footer */}
           <div className="p-4 text-center border-t border-neutral-100 bg-neutral-50/60 mt-auto">
-            <Button variant="ghost" size="sm" onClick={() => router.push('/super-admin/system-health')}>
-              See full activity log
+            <Button variant="ghost" size="sm" onClick={() => router.push('/super-admin/audit')}>
+              Open the audit log
             </Button>
           </div>
         </div>
@@ -660,7 +660,7 @@ export default function KnowledgePage() {
                 {selectedFile ? selectedFile.name : 'Click or drop file to upload'}
               </span>
               <span className="text-[11px] text-neutral-400 mt-0.5">
-                {selectedFile ? `${formatFileSize(selectedFile.size)} • Ready to store` : 'PDF, DOCX, MP4, JSON, TXT up to 50MB'}
+                {selectedFile ? `${formatFileSize(selectedFile.size)} • Ready to store` : 'PDF, DOCX, MP4, JSON or TXT'}
               </span>
             </div>
           </div>

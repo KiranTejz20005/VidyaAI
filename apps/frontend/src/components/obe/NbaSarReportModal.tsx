@@ -1,25 +1,11 @@
 'use client';
 
-import React, { useRef, useMemo } from 'react';
-import {
-  Download,
-  Printer,
-  CheckCircle2,
-  X,
-  Award,
-  BookOpen,
-  BarChart3,
-  Layers,
-  AlertCircle
-} from 'lucide-react';
-import toast from 'react-hot-toast';
+import React, { useMemo } from 'react';
+import { Download, Printer, BookOpen, BarChart3, Layers, AlertCircle } from 'lucide-react';
+import { Button, Dialog } from '@/design-system';
+import { toCsv } from '@/lib/admin-format';
+import { summarizeAttainment, type AttainmentEvidence } from '@/lib/obe-blueprint';
 import { COPOMatrixData } from './COPOMatrix';
-
-export interface AttainmentResultItem {
-  coCode: string;
-  attainment: number;
-  metThreshold?: boolean;
-}
 
 interface NbaSarReportModalProps {
   isOpen: boolean;
@@ -27,9 +13,7 @@ interface NbaSarReportModalProps {
   matrixData: COPOMatrixData;
   courseCode: string;
   courseName: string;
-  academicYear?: string;
-  department?: string;
-  attainmentResults?: AttainmentResultItem[];
+  attainmentResults?: AttainmentEvidence[];
 }
 
 export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
@@ -38,12 +22,8 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
   matrixData,
   courseCode,
   courseName,
-  academicYear = '2025-2026',
-  department = 'Computer Science & Engineering',
   attainmentResults = []
 }) => {
-  const reportRef = useRef<HTMLDivElement>(null);
-
   // Compute PO Correlation Averages dynamically from matrixData
   const poCorrelations = useMemo(() => {
     return matrixData.pos.map((po) => {
@@ -60,123 +40,62 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
     });
   }, [matrixData]);
 
-  // Compute Overall Attainment dynamically
-  const computedAttainment = useMemo(() => {
-    if (!attainmentResults || attainmentResults.length === 0) return null;
-    const sum = attainmentResults.reduce((acc, curr) => acc + curr.attainment, 0);
-    const avg = (sum / attainmentResults.length) * 100;
-    return avg;
-  }, [attainmentResults]);
-
-  // Flagged COs below threshold
-  const flaggedCOs = useMemo(() => {
-    return attainmentResults.filter((a) => a.metThreshold === false || a.attainment < 0.7);
-  }, [attainmentResults]);
-
-  if (!isOpen) return null;
-
-  const handlePrint = () => {
-    window.print();
-  };
+  const summary = useMemo(() => summarizeAttainment(attainmentResults), [attainmentResults]);
+  const targetByCode = useMemo(
+    () => new Map(attainmentResults.map((a) => [a.coCode, `${Math.round(a.threshold * 100)}%`])),
+    [attainmentResults],
+  );
 
   const handleExportCSV = () => {
-    let csv = `NATIONAL BOARD OF ACCREDITATION (NBA) - SELF ASSESSMENT REPORT (SAR)\n`;
-    csv += `Course Code: ${courseCode}, Course Name: ${courseName}, Department: ${department}, Academic Year: ${academicYear}\n\n`;
-    csv += `CRITERION 3: COURSE OUTCOMES (COs) & PROGRAM OUTCOMES (POs) MAPPING MATRIX\n`;
-    csv += `CO Code,CO Description,Bloom Level,` + matrixData.pos.map((p) => p.code).join(',') + `,Target Threshold\n`;
-
-    matrixData.cos.forEach((co) => {
-      const row = matrixData.matrix.find((m) => m.coId === co.id);
-      const mappings = matrixData.pos.map((po) => {
-        const mapItem = row?.mappings.find((m) => m.poId === po.id);
-        return mapItem ? mapItem.weightage : 0;
-      });
-      csv += `"${co.code}","${co.description.replace(/"/g, '""')}","${co.bloomLevel}",` + mappings.join(',') + `,70%\n`;
-    });
-
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
+    const csv = toCsv([
+      ['NBA self assessment report, criterion 3 (draft)'],
+      ['Course', courseCode, courseName],
+      [],
+      ['CO', 'Description', 'Bloom level', ...matrixData.pos.map((p) => p.code), 'Target'],
+      ...matrixData.cos.map((co) => {
+        const row = matrixData.matrix.find((m) => m.coId === co.id);
+        return [
+          co.code,
+          co.description,
+          co.bloomLevel,
+          ...matrixData.pos.map((po) => row?.mappings.find((m) => m.poId === po.id)?.weightage ?? 0),
+          targetByCode.get(co.code) ?? '',
+        ];
+      }),
+    ]);
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
-    link.setAttribute('href', url);
-    link.setAttribute('download', `NBA_SAR_Report_${courseCode}_${academicYear}.csv`);
-    document.body.appendChild(link);
+    link.href = url;
+    link.download = `NBA_SAR_draft_${courseCode}.csv`;
     link.click();
-    document.body.removeChild(link);
-    toast.success('Downloaded NBA SAR Report CSV!');
+    URL.revokeObjectURL(url);
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
-      <div className="bg-white rounded-2xl border border-neutral-200 max-w-4xl w-full shadow-2xl overflow-hidden flex flex-col my-8 max-h-[90vh]">
-        {/* Modal Header */}
-        <div className="px-6 py-4 bg-neutral-900 text-white flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <div className="p-2 rounded-xl bg-orange-500 text-white">
-              <Award className="size-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-extrabold tracking-tight">
-                Official NBA SAR Accreditation Report Generator
-              </h3>
-              <p className="text-xs text-neutral-400">
-                Format compliant with NBA Tier-I / Tier-II & NAAC Criterion 3.1 & 3.2
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={handleExportCSV}
-              className="px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-white flex items-center gap-1.5 border border-neutral-700 cursor-pointer"
-            >
-              <Download className="size-3.5" /> Export CSV / Excel
-            </button>
-            <button
-              onClick={handlePrint}
-              className="px-3 py-1.5 rounded-xl bg-orange-500 hover:bg-orange-600 text-xs font-bold text-white flex items-center gap-1.5 cursor-pointer"
-            >
-              <Printer className="size-3.5" /> Print / Save PDF
-            </button>
-            <button onClick={onClose} className="p-1.5 text-neutral-400 hover:text-white rounded-lg cursor-pointer">
-              <X className="size-5" />
-            </button>
-          </div>
-        </div>
-
-        {/* Modal Printable Content */}
-        <div ref={reportRef} className="p-8 overflow-y-auto space-y-8 bg-white text-slate-900">
-          {/* Institution & SAR Header */}
+    <Dialog
+      open={isOpen}
+      onClose={onClose}
+      title="Accreditation report draft"
+      size="xl"
+      printable
+      footer={
+        <>
+          <Button variant="secondary" onClick={handleExportCSV} icon={<Download size={16} />}>Export CSV</Button>
+          <Button onClick={() => window.print()} icon={<Printer size={16} />}>Print or save as PDF</Button>
+        </>
+      }
+    >
+        <div className="space-y-8 bg-white text-slate-900">
           <div className="border-b-2 border-neutral-900 pb-6 text-center space-y-1">
-            <div className="text-xs font-bold uppercase tracking-widest text-neutral-500">
-              NATIONAL BOARD OF ACCREDITATION (NBA) & NAAC AUDIT DOSSIER
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-neutral-900 uppercase">
-              Self Assessment Report (SAR) — Criterion 3
+            <h1 className="text-2xl font-black tracking-tight text-neutral-900">
+              Self Assessment Report (SAR), Criterion 3
             </h1>
             <p className="text-xs font-medium text-neutral-600">
-              Course Articulation Matrix & Attainment Assessment Evaluation
+              {courseCode}: {courseName}
             </p>
-
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 mt-4 border-t border-neutral-200 text-left text-xs">
-              <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Course Code & Title</span>
-                <p className="font-extrabold text-neutral-900">{courseCode}: {courseName}</p>
-              </div>
-              <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Department</span>
-                <p className="font-extrabold text-neutral-900">{department}</p>
-              </div>
-              <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Academic Session</span>
-                <p className="font-extrabold text-neutral-900">{academicYear}</p>
-              </div>
-              <div>
-                <span className="font-bold text-neutral-400 uppercase text-[11px]">Compliance Status</span>
-                <p className="font-extrabold text-emerald-600 flex items-center gap-1">
-                  <CheckCircle2 className="size-3.5" /> Verified Compliant
-                </p>
-              </div>
-            </div>
+            <p className="text-xs text-neutral-600">
+              Draft built from this course&apos;s outcomes and graded work. It has not been checked by NBA or NAAC.
+            </p>
           </div>
 
           {/* Section 3.1: Course Outcomes (COs) */}
@@ -203,7 +122,7 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
                       <td className="p-2.5 border border-neutral-300 font-extrabold text-neutral-900">{co.code}</td>
                       <td className="p-2.5 border border-neutral-300 text-neutral-700">{co.description}</td>
                       <td className="p-2.5 border border-neutral-300 font-bold text-orange-600">{co.bloomLevel}</td>
-                      <td className="p-2.5 border border-neutral-300 text-center font-bold text-neutral-900">70%</td>
+                      <td className="p-2.5 border border-neutral-300 text-center font-bold text-neutral-900">{targetByCode.get(co.code) ?? '—'}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -285,28 +204,28 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-2">
                 <div className="text-xs font-bold text-neutral-900 uppercase">Direct Assessment Attainment</div>
-                {computedAttainment !== null ? (
-                  <div className="text-2xl font-black text-emerald-600">{computedAttainment.toFixed(1)}%</div>
+                {summary.averagePercent !== null ? (
+                  <div className="text-2xl font-black text-neutral-900 tabular-nums">{summary.averagePercent}%</div>
                 ) : (
-                  <div className="text-sm font-bold text-amber-600 flex items-center gap-1.5">
-                    <AlertCircle className="size-4" /> Pending Evaluation (N/A)
+                  <div className="text-sm font-bold text-amber-700 flex items-center gap-1.5">
+                    <AlertCircle className="size-4" /> Not measured yet
                   </div>
                 )}
                 <p className="text-xs text-neutral-600">
-                  {computedAttainment !== null
-                    ? `Calculated dynamically from ${attainmentResults.length} evaluated Course Outcomes.`
-                    : 'No evaluation results recorded yet. Click "⚡ AI Auto-Fill Matrix" or grade class quizzes to evaluate attainment.'}
+                  {summary.measured > 0
+                    ? `Average of the ${summary.measured} of ${attainmentResults.length} course outcomes that have graded work.`
+                    : 'No graded work is mapped to these outcomes yet.'}
                 </p>
               </div>
 
               <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-2">
-                <div className="text-xs font-bold text-neutral-900 uppercase">Continuous Improvement Action Plan</div>
+                <div className="text-xs font-bold text-neutral-900 uppercase">Outcomes below target</div>
                 <p className="text-xs text-neutral-600">
-                  {flaggedCOs.length > 0
-                    ? `Remedial tutorial sessions recommended for ${flaggedCOs.map((f) => f.coCode).join(', ')} targeting students scoring below 70% threshold.`
-                    : computedAttainment !== null
-                    ? 'All evaluated Course Outcomes currently meet target attainment thresholds (70%).'
-                    : 'Remedial actions will be automatically computed once assessments are evaluated.'}
+                  {summary.measured === 0
+                    ? 'Nothing to report until work is graded.'
+                    : summary.belowTarget.length > 0
+                    ? summary.belowTarget.map((o) => `${o.coCode} (target ${Math.round(o.threshold * 100)}%)`).join(', ')
+                    : 'Every measured outcome meets its target.'}
                 </p>
               </div>
             </div>
@@ -322,11 +241,9 @@ export const NbaSarReportModal: React.FC<NbaSarReportModalProps> = ({
             <div>
               <div className="h-10 border-b border-dashed border-neutral-400 mb-2 max-w-[200px] mx-auto"></div>
               <p className="font-bold text-neutral-900">Head of Department (HOD)</p>
-              <p className="text-neutral-500 text-[11px]">Department of {department}</p>
             </div>
           </div>
         </div>
-      </div>
-    </div>
+    </Dialog>
   );
 };

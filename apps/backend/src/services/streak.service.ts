@@ -1,92 +1,43 @@
 import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 
+const dayKey = (date: Date) => date.toISOString().slice(0, 10);
+
+function previousDayKey(date: Date): string {
+  const previous = new Date(date);
+  previous.setUTCDate(previous.getUTCDate() - 1);
+  return dayKey(previous);
+}
+
+/** Days in a row a user has studied (practice or tutor chat), counted in UTC days. */
 export class StreakService {
-  /**
-   * Main entry point to record activity for a user and calculate their streak
-   * Call this when a user logs in, completes a quiz, chats with AI, etc.
-   */
-  static async recordActivity(studentId: string): Promise<void> {
+  /** Records activity for a user account. Never throws: a streak must not break the action that earned it. */
+  static async recordActivity(userId: string): Promise<void> {
+    if (!userId) return;
     try {
-      if (!studentId) return;
-
-      const profile = await prisma.studentLearningProfile.findUnique({
-        where: { studentId },
-      });
-
-      if (!profile) {
-        // Create profile if missing
-        await prisma.studentLearningProfile.create({
-          data: {
-            studentId,
-            currentStreak: 1,
-            longestStreak: 1,
-            lastActiveDate: new Date(),
-            totalActiveDays: 1,
-            weeklyActivity: this.getInitialWeeklyActivity(),
-            monthlyActivity: [],
-          },
-        });
-        return;
-      }
-
       const now = new Date();
-      const lastActive = profile.lastActiveDate ? new Date(profile.lastActiveDate) : null;
-      let { currentStreak, longestStreak, totalActiveDays } = profile;
+      const streak = await prisma.streak.findUnique({ where: { userId } });
+      const last = streak?.lastActivityDate ? dayKey(streak.lastActivityDate) : null;
+      if (last === dayKey(now)) return;
 
-      if (!lastActive) {
-        currentStreak = 1;
-        longestStreak = 1;
-        totalActiveDays = 1;
-      } else {
-        const todayStr = now.toISOString().split('T')[0];
-        const lastStr = lastActive.toISOString().split('T')[0];
-
-        if (todayStr === lastStr) {
-          // Already active today, do nothing to streak
-          return;
-        }
-
-        const yesterday = new Date(now);
-        yesterday.setDate(now.getDate() - 1);
-        const yesterdayStr = yesterday.toISOString().split('T')[0];
-
-        if (lastStr === yesterdayStr) {
-          // Continuous streak
-          currentStreak += 1;
-          if (currentStreak > longestStreak) {
-            longestStreak = currentStreak;
-          }
-          totalActiveDays += 1;
-        } else {
-          // Streak broken (missed at least one day)
-          currentStreak = 1;
-          totalActiveDays += 1;
-        }
-      }
-
-      // Update Weekly Activity Map
-      const weekAct = (profile.weeklyActivity as any[]) || this.getInitialWeeklyActivity();
-      const dayOfWeek = (now.getDay() + 6) % 7; // Monday = 0, Sunday = 6
-      weekAct[dayOfWeek] = true;
-
-      await prisma.studentLearningProfile.update({
-        where: { studentId },
-        data: {
-          currentStreak,
-          longestStreak,
-          totalActiveDays,
-          lastActiveDate: now,
-          weeklyActivity: weekAct,
-        },
+      const currentStreak = streak && last === previousDayKey(now) ? streak.currentStreak + 1 : 1;
+      const longestStreak = Math.max(streak?.longestStreak ?? 0, currentStreak);
+      await prisma.streak.upsert({
+        where: { userId },
+        create: { userId, currentStreak, longestStreak, lastActivityDate: now },
+        update: { currentStreak, longestStreak, lastActivityDate: now },
       });
-      
     } catch (error) {
-      logger.error(`[StreakService] Failed to record activity for ${studentId}: ${error instanceof Error ? error.message : error}`);
+      logger.error({ err: error, userId }, '[StreakService] Failed to record activity');
     }
   }
 
-  static getInitialWeeklyActivity() {
-    return [false, false, false, false, false, false, false];
+  /** The live streak: 0 once a full day has been missed, even though the row still holds the old count. */
+  static async getCurrentStreak(userId: string): Promise<number> {
+    const streak = await prisma.streak.findUnique({ where: { userId } });
+    if (!streak?.lastActivityDate) return 0;
+    const now = new Date();
+    const last = dayKey(streak.lastActivityDate);
+    return last === dayKey(now) || last === previousDayKey(now) ? streak.currentStreak : 0;
   }
 }

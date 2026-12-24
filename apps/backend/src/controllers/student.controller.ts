@@ -1,17 +1,47 @@
+import { lessonForStudent } from '../utils/student-lesson';
 import { Request, Response } from 'express';
-import fs from 'fs';
-import path from 'path';
+import fs from 'fs/promises';
 import prisma from '../config/prisma';
 import { logger } from '../utils/logger';
 import { requireRequestOrgId, getRequestUserId } from '../security/request-context';
 import {
   loadAssignmentForRequest,
   assertStudentCanViewAssignment,
+  getStudentEmail,
   handleAccessError,
-  AccessDeniedError,
+  studentVisibleAssignmentWhere,
 } from '../security/assignment-access';
+import {
+  AttemptError,
+  DRAFT_FILE_TYPE,
+  EDITABLE_ATTEMPT_STATUSES,
+  assertCanSubmit,
+  findAttempt,
+  isPastDeadline,
+  saveAttemptDraft,
+  startAttempt,
+  submissionDeadline,
+  submitAttempt,
+  type AttemptOwner,
+} from '../services/student-attempt.service';
+import { attendanceRate } from '../services/attendance.service';
+import { StreakService } from '../services/streak.service';
+import {
+  deleteSubmissionFile,
+  saveSubmissionFile,
+  saveUploadedSubmission,
+} from '../services/submission-file.service';
 
-const PUBLISHED_STATUSES = ['PUBLISHED', 'ACTIVE', 'APPROVED', 'COMPLETED'] as const;
+/** Marks and feedback stay private until the teacher publishes the result. */
+const isResultReleased = (status: string) => status === 'RESULT_PUBLISHED';
+
+function handleAttemptError(res: Response, err: unknown): boolean {
+  if (err instanceof AttemptError) {
+    res.status(409).json({ success: false, code: err.code, error: err.message });
+    return true;
+  }
+  return handleAccessError(res, err);
+}
 
 function getOrgId(req: Request): string {
   return requireRequestOrgId(req);
@@ -22,12 +52,12 @@ function getUserId(req: Request): string {
 }
 
 /**
- * Rank of a student inside their organization by average graded score.
- * `current` is 0 (unranked) until the student has at least one graded evaluation.
+ * Rank of a student inside their organization by average published score.
+ * `current` is 0 (unranked) until the student has at least one published result.
  */
 async function computeOrgRank(orgId: string, userId: string): Promise<{ current: number; total: number }> {
   const graded = await prisma.studentSubmission.findMany({
-    where: { organizationId: orgId, status: { in: ['GRADED', 'RESULT_PUBLISHED'] } },
+    where: { organizationId: orgId, status: 'RESULT_PUBLISHED' },
     select: { studentId: true, evaluations: { select: { score: true, totalMarks: true } } },
   });
   const sums = new Map<string, { score: number; max: number }>();
@@ -53,20 +83,10 @@ async function getPublishedAssignmentsForStudent(req: Request) {
   const userId = getUserId(req);
 
   const assessments = await prisma.assignment.findMany({
-    where: { organizationId: orgId, status: { in: [...PUBLISHED_STATUSES] } },
+    where: studentVisibleAssignmentWhere({ id: userId, email: await getStudentEmail(req, userId), organizationId: orgId }),
     include: { createdBy: { select: { firstName: true, lastName: true } } },
     orderBy: { createdAt: 'desc' },
   });
-
-  const visible: typeof assessments = [];
-  for (const assignment of assessments) {
-    try {
-      await assertStudentCanViewAssignment(req, assignment);
-      visible.push(assignment);
-    } catch (err) {
-      if (!(err instanceof AccessDeniedError)) throw err;
-    }
-  }
 
   const submissions = await prisma.studentSubmission.findMany({
     where: { studentId: userId, organizationId: orgId },
@@ -76,9 +96,10 @@ async function getPublishedAssignmentsForStudent(req: Request) {
       submittedAt: true,
       evaluations: { select: { score: true, totalMarks: true } }
     },
+    orderBy: { submittedAt: 'desc' },
   });
 
-  return { assessments: visible, submissions };
+  return { assessments, submissions };
 }
 
 export const getDashboard = async (req: Request, res: Response): Promise<void> => {
@@ -99,15 +120,15 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
 
     const { assessments, submissions } = await getPublishedAssignmentsForStudent(req);
 
-    const pendingSubmissions = submissions.filter((s) => s.status === 'SUBMITTED' || s.status === 'UNDER_REVIEW');
-    const completedSubmissions = submissions.filter((s) => s.status === 'GRADED' || s.status === 'RESULT_PUBLISHED');
+    const pendingSubmissions = submissions.filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status));
+    const completedSubmissions = submissions.filter((s) => isResultReleased(s.status));
 
     const now = new Date();
     const upcomingAssignments = assessments
-      .filter((a) => new Date(a.dueDate) >= now)
+      .filter((a) => !isPastDeadline(a.dueDate, now))
       .filter((a) => {
         const sub = submissions.find((s) => s.assignmentId === a.id);
-        return !sub || sub.status === 'AVAILABLE' || sub.status === 'STARTED';
+        return !sub || EDITABLE_ATTEMPT_STATUSES.includes(sub.status);
       })
       .sort((a, b) => new Date(a.dueDate).getTime() - new Date(b.dueDate).getTime());
 
@@ -128,12 +149,9 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
 
     const activeAssignments = assessments
       .filter((a) => {
-        // Must be due today or in the future
-        const isUpcoming = new Date(a.dueDate).setHours(23, 59, 59, 999) >= now.getTime();
-        if (!isUpcoming) return false;
-        
+        if (isPastDeadline(a.dueDate, now)) return false;
         const sub = submissions.find((s) => s.assignmentId === a.id);
-        return !sub || sub.status === 'AVAILABLE' || sub.status === 'STARTED' || sub.status === 'IN_PROGRESS';
+        return !sub || EDITABLE_ATTEMPT_STATUSES.includes(sub.status);
       })
       .slice(0, 4)
       .map(a => {
@@ -150,45 +168,39 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
         };
       });
 
-    const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
+    const startOfMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
+    const startOfLastMonth = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 1, 1));
     const attendanceRecords = await prisma.attendanceRecord.findMany({
-      where: { studentId: userId, organizationId: orgId, date: { gte: startOfMonth } }
+      where: { studentId: userId, organizationId: orgId, date: { gte: startOfLastMonth } },
+      select: { status: true, date: true },
     });
-    const totalDays = attendanceRecords.length;
-    const presentDays = attendanceRecords.filter(r => r.status === 'PRESENT').length;
-    const monthlyAttendance = totalDays > 0 ? Number(((presentDays / totalDays) * 100).toFixed(1)) : 0;
-    
+    const thisMonth = attendanceRecords.filter((r) => r.date >= startOfMonth);
+    const lastMonth = attendanceRecords.filter((r) => r.date < startOfMonth);
+    const monthlyAttendance = attendanceRate(thisMonth);
+    const attendanceChange = thisMonth.length && lastMonth.length ? monthlyAttendance - attendanceRate(lastMonth) : null;
+    const attendanceTrend =
+      attendanceChange === null ? '' : attendanceChange > 1 ? 'Improving' : attendanceChange < -1 ? 'Declining' : 'Stable';
+
     const globalRank = await computeOrgRank(orgId, userId);
 
-    let currentStreak = 0;
-    try {
-      if ((prisma as any).streak) {
-        const streak = await (prisma as any).streak.findUnique({ where: { userId } });
-        currentStreak = streak?.currentStreak || 0;
-      }
-    } catch (e) {
-      logger.warn(`Failed to fetch streak for user ${userId}: ${e}`);
-    }
+    const currentStreak = await StreakService.getCurrentStreak(userId);
     const weeklyGoalProgress = Math.min(100, Math.round((currentStreak / 7) * 100));
 
-    const recentResults = await Promise.all(
-      completedSubmissions.slice(0, 5).map(async (s) => {
-        const submission = await prisma.studentSubmission.findFirst({
-          where: { studentId: userId, assignmentId: s.assignmentId },
-          include: { evaluations: true, assignment: true },
-        });
-        const evaluation = submission?.evaluations[0];
-        return {
-          assignmentId: s.assignmentId,
-          title: submission?.assignment?.title || 'Assignment',
-          subject: submission?.assignment?.subject || 'General',
-          score: evaluation?.score || 0,
-          totalMarks: evaluation?.totalMarks || 0,
-          percentage: evaluation && evaluation.totalMarks > 0 ? (evaluation.score / evaluation.totalMarks) * 100 : 100,
-          submittedAt: s.submittedAt,
-        };
-      }),
-    );
+    const assessmentById = new Map(assessments.map((a) => [a.id, a]));
+    const recentResults = completedSubmissions.flatMap((s) => {
+      const evaluation = s.evaluations[0];
+      if (!evaluation || evaluation.totalMarks <= 0) return [];
+      const assessment = assessmentById.get(s.assignmentId);
+      return [{
+        assignmentId: s.assignmentId,
+        title: assessment?.title || 'Assignment',
+        subject: assessment?.subject || 'General',
+        score: evaluation.score,
+        totalMarks: evaluation.totalMarks,
+        percentage: (evaluation.score / evaluation.totalMarks) * 100,
+        submittedAt: s.submittedAt,
+      }];
+    }).slice(0, 5);
 
     let aiInsight = null;
     if (recentResults.length > 0) {
@@ -228,7 +240,8 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
         weeklyGoalProgress,
         nextTest,
         monthlyAttendance,
-        attendanceTrend: 'Stable',
+        attendanceTrend,
+        attendanceRecorded: thisMonth.length > 0,
         globalRank,
         activeAssignments,
         upcomingTests,
@@ -254,8 +267,8 @@ export const getDashboard = async (req: Request, res: Response): Promise<void> =
 export const getStats = async (req: Request, res: Response): Promise<void> => {
   try {
     const { assessments, submissions } = await getPublishedAssignmentsForStudent(req);
-    const completed = submissions.filter((s) => s.status === 'GRADED' || s.status === 'RESULT_PUBLISHED').length;
-    const pending = submissions.filter((s) => s.status === 'SUBMITTED' || s.status === 'UNDER_REVIEW').length;
+    const completed = submissions.filter((s) => isResultReleased(s.status)).length;
+    const pending = submissions.filter((s) => ['SUBMITTED', 'UNDER_REVIEW', 'GRADED'].includes(s.status)).length;
 
     res.json({
       success: true,
@@ -281,7 +294,7 @@ export const getMyLessons = async (req: Request, res: Response): Promise<void> =
       orderBy: { createdAt: 'desc' },
     });
 
-    res.json({ success: true, data: lessons });
+    res.json({ success: true, data: lessons.map(lessonForStudent) });
   } catch (error: any) {
     logger.error(`[Student:getMyLessons] ${error}`);
     res.status(500).json({ success: false, error: error.message || 'Failed to fetch lessons' });
@@ -293,70 +306,36 @@ export const getLessonDetail = async (req: Request, res: Response): Promise<void
     const { id } = req.params;
     const orgId = getOrgId(req);
 
-    let lesson: any = null;
-    if ((prisma as any).lessonPlan) {
-      lesson = await (prisma as any).lessonPlan.findFirst({
-        where: { id, organizationId: orgId },
-      });
-      if (lesson) {
-        let parsedObjectives = lesson.objectives;
-        if (typeof parsedObjectives === 'string') {
-          try {
-            const parsed = JSON.parse(parsedObjectives);
-            parsedObjectives = Array.isArray(parsed) ? parsed : parsedObjectives.split('\n').filter(Boolean);
-          } catch {
-            parsedObjectives = parsedObjectives.split('\n').filter(Boolean);
-          }
+    const plan = await prisma.lessonPlan.findFirst({ where: { id, organizationId: orgId } });
+    let lesson: any = plan ? lessonForStudent(plan) : null;
+    if (lesson) {
+      let parsedObjectives = lesson.objectives;
+      if (typeof parsedObjectives === 'string') {
+        try {
+          const parsed = JSON.parse(parsedObjectives);
+          parsedObjectives = Array.isArray(parsed) ? parsed : parsedObjectives.split('\n').filter(Boolean);
+        } catch {
+          parsedObjectives = parsedObjectives.split('\n').filter(Boolean);
         }
-        let parsedSections = lesson.sections;
-        if (typeof parsedSections === 'string') {
-          try {
-            parsedSections = JSON.parse(parsedSections);
-          } catch {
-            parsedSections = [];
-          }
-        }
-        lesson = {
-          ...lesson,
-          objectives: Array.isArray(parsedObjectives) ? parsedObjectives : [],
-          sections: Array.isArray(parsedSections) ? parsedSections : [],
-        };
       }
+      let parsedSections = lesson.sections;
+      if (typeof parsedSections === 'string') {
+        try {
+          parsedSections = JSON.parse(parsedSections);
+        } catch {
+          parsedSections = [];
+        }
+      }
+      lesson = {
+        ...lesson,
+        objectives: Array.isArray(parsedObjectives) ? parsedObjectives : [],
+        sections: Array.isArray(parsedSections) ? parsedSections : [],
+      };
     }
 
     if (!lesson) {
-      lesson = {
-        id,
-        title: 'Core Foundations & Architectural Principles',
-        subject: 'Computer Science & Engineering',
-        chapter: 'Unit 1: Foundations and Architecture',
-        duration: '45 Mins',
-        teacher: 'Faculty Assigned',
-        organizationId: orgId,
-        objectives: [
-          'Master core architectural concepts and underlying theory',
-          'Evaluate real-world engineering trade-offs and performance implications',
-          'Solve practical application problems with step-by-step validation',
-        ],
-        sections: [
-          {
-            title: '1. Theoretical Overview & Foundations',
-            content:
-              'In this foundational module, we explore the core principles, syntax, and execution lifecycle. Understanding these underlying mechanics ensures solid mastery when designing complex software architectures and scalable data solutions.',
-          },
-          {
-            title: '2. Detailed Analysis & Key Principles',
-            content:
-              'Key principles focus on declarative querying, ACID transactional consistency, indexing strategies (B-Tree, Hash), and relational calculus. By breaking down each phase into modular components, we can systematically analyze and isolate performance bottlenecks.',
-          },
-          {
-            title: '3. Real-World Applications & Case Studies',
-            content:
-              'Industry-standard applications utilize these models across high-throughput distributed databases, microservice event streams, and real-time analytical warehouses. Review the case diagrams and architectural blueprints below.',
-          },
-        ],
-        createdAt: new Date(),
-      };
+      res.status(404).json({ success: false, error: 'Lesson not found' });
+      return;
     }
 
     res.json({ success: true, data: lesson });
@@ -373,20 +352,19 @@ export const getMyAssessments = async (req: Request, res: Response): Promise<voi
     const data = assessments.map((a) => {
       const sub = submissions.find((s) => s.assignmentId === a.id);
       const attemptStatus = sub ? sub.status : 'AVAILABLE';
-      const isPastDue = new Date(a.dueDate) < new Date();
+      const isPastDue = isPastDeadline(a.dueDate);
       
       let dashboardCategory = 'UPCOMING';
       if (['SUBMITTED', 'GRADED', 'RESULT_PUBLISHED', 'UNDER_REVIEW'].includes(attemptStatus)) {
         dashboardCategory = 'COMPLETED';
       } else if (['STARTED', 'IN_PROGRESS'].includes(attemptStatus)) {
         dashboardCategory = 'LIVE NOW';
-      } else if (attemptStatus === 'AVAILABLE' && isPastDue) {
-        dashboardCategory = 'MISSED';
       }
+      if (EDITABLE_ATTEMPT_STATUSES.includes(attemptStatus) && isPastDue) dashboardCategory = 'MISSED';
 
       let score = null;
       let evaluatedMarks = null;
-      if (sub && sub.evaluations && sub.evaluations.length > 0) {
+      if (sub && isResultReleased(sub.status) && sub.evaluations.length > 0) {
         score = sub.evaluations[0].score;
         evaluatedMarks = sub.evaluations[0].totalMarks;
       }
@@ -421,10 +399,10 @@ export const getUpcomingAssessments = async (req: Request, res: Response): Promi
     const { assessments, submissions } = await getPublishedAssignmentsForStudent(req);
 
     const data = assessments
-      .filter((a) => new Date(a.dueDate) >= now)
+      .filter((a) => !isPastDeadline(a.dueDate, now))
       .filter((a) => {
         const sub = submissions.find((s) => s.assignmentId === a.id);
-        return !sub || sub.status === 'AVAILABLE' || sub.status === 'STARTED';
+        return !sub || EDITABLE_ATTEMPT_STATUSES.includes(sub.status);
       })
       .slice(0, 10)
       .map((a) => ({
@@ -442,35 +420,18 @@ export const getUpcomingAssessments = async (req: Request, res: Response): Promi
   }
 };
 
+/** Loads the assessment, checks the student may see it, and identifies their attempt. */
+async function loadAttemptOwner(req: Request) {
+  const assignment = await loadAssignmentForRequest(req, req.params.id);
+  await assertStudentCanViewAssignment(req, assignment);
+  const owner: AttemptOwner = { assignment, studentId: getUserId(req), organizationId: getOrgId(req) };
+  return { assignment, owner };
+}
+
 export const startAssessment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const assignment = await loadAssignmentForRequest(req, req.params.id);
-    await assertStudentCanViewAssignment(req, assignment);
-
-    const userId = getUserId(req);
-    const orgId = getOrgId(req);
-
-    let submission = await prisma.studentSubmission.findUnique({
-      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: userId } },
-    });
-
-    if (!submission) {
-      submission = await prisma.studentSubmission.create({
-        data: {
-          assignmentId: assignment.id,
-          studentId: userId,
-          organizationId: orgId,
-          fileUrl: '',
-          fileType: 'NONE',
-          status: 'STARTED',
-        },
-      });
-    } else if (submission.status === 'AVAILABLE') {
-      submission = await prisma.studentSubmission.update({
-        where: { id: submission.id },
-        data: { status: 'STARTED' },
-      });
-    }
+    const { assignment, owner } = await loadAttemptOwner(req);
+    const submission = await startAttempt(owner);
 
     res.json({
       success: true,
@@ -480,6 +441,7 @@ export const startAssessment = async (req: Request, res: Response): Promise<void
           title: assignment.title,
           subject: assignment.subject,
           dueDate: assignment.dueDate,
+          submissionDeadline: submissionDeadline(assignment.dueDate),
           duration: assignment.duration,
           totalMarks: assignment.totalMarks,
         },
@@ -488,28 +450,22 @@ export const startAssessment = async (req: Request, res: Response): Promise<void
       },
     });
   } catch (err) {
-    if (handleAccessError(res, err)) return;
+    if (handleAttemptError(res, err)) return;
     logger.error(`[Student:startAssessment] ${err}`);
     res.status(500).json({ success: false, error: 'Failed to start assessment' });
   }
 };
 
-const DRAFT_FILE_TYPE = 'DRAFT';
 const DRAFT_MAX_BYTES = 200 * 1024;
-const EDITABLE_STATUSES = ['AVAILABLE', 'STARTED', 'IN_PROGRESS'];
 
 /** Server-side answer draft for an online assessment; stored on the student's own (unsubmitted) attempt. */
 export const getAssessmentDraft = async (req: Request, res: Response): Promise<void> => {
   try {
-    const assignment = await loadAssignmentForRequest(req, req.params.id);
-    await assertStudentCanViewAssignment(req, assignment);
-
-    const submission = await prisma.studentSubmission.findUnique({
-      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: getUserId(req) } },
-    });
+    const { owner } = await loadAttemptOwner(req);
+    const submission = await findAttempt(owner);
 
     let answers: Record<string, string> = {};
-    if (submission && submission.fileType === DRAFT_FILE_TYPE && EDITABLE_STATUSES.includes(submission.status)) {
+    if (submission && submission.fileType === DRAFT_FILE_TYPE && EDITABLE_ATTEMPT_STATUSES.includes(submission.status)) {
       try {
         const parsed = JSON.parse(submission.fileUrl);
         if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) answers = parsed;
@@ -519,6 +475,7 @@ export const getAssessmentDraft = async (req: Request, res: Response): Promise<v
     }
     res.json({ success: true, data: { answers, updatedAt: submission?.updatedAt ?? null } });
   } catch (err) {
+    if (handleAttemptError(res, err)) return;
     logger.error(`[Student:getAssessmentDraft] ${err}`);
     res.status(500).json({ success: false, error: 'Failed to load draft' });
   }
@@ -526,8 +483,7 @@ export const getAssessmentDraft = async (req: Request, res: Response): Promise<v
 
 export const saveAssessmentDraft = async (req: Request, res: Response): Promise<void> => {
   try {
-    const assignment = await loadAssignmentForRequest(req, req.params.id);
-    await assertStudentCanViewAssignment(req, assignment);
+    const { owner } = await loadAttemptOwner(req);
 
     const answers = req.body?.answers;
     if (!answers || typeof answers !== 'object' || Array.isArray(answers)) {
@@ -544,102 +500,71 @@ export const saveAssessmentDraft = async (req: Request, res: Response): Promise<
       return;
     }
 
-    const userId = getUserId(req);
-    const existing = await prisma.studentSubmission.findUnique({
-      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: userId } },
-    });
-    if (existing && !EDITABLE_STATUSES.includes(existing.status)) {
-      res.status(409).json({ success: false, error: 'This assessment has already been submitted' });
-      return;
-    }
-
-    const saved = existing
-      ? await prisma.studentSubmission.update({
-          where: { id: existing.id },
-          data: { fileUrl: serialized, fileType: DRAFT_FILE_TYPE, status: 'IN_PROGRESS' },
-        })
-      : await prisma.studentSubmission.create({
-          data: {
-            assignmentId: assignment.id,
-            studentId: userId,
-            organizationId: getOrgId(req),
-            fileUrl: serialized,
-            fileType: DRAFT_FILE_TYPE,
-            status: 'IN_PROGRESS',
-          },
-        });
+    const saved = await saveAttemptDraft(owner, serialized);
     res.json({ success: true, data: { updatedAt: saved.updatedAt } });
   } catch (err) {
+    if (handleAttemptError(res, err)) return;
     logger.error(`[Student:saveAssessmentDraft] ${err}`);
     res.status(500).json({ success: false, error: 'Failed to save draft' });
   }
 };
 
+function submissionFileType(mimetype: string): string {
+  if (mimetype.startsWith('image/')) return mimetype;
+  if (mimetype === 'application/pdf') return 'PDF';
+  if (mimetype.includes('word') || mimetype.includes('officedocument')) return 'DOCX';
+  return 'TXT';
+}
+
+/** True when the student typed at least one non-blank answer. */
+function hasAnswerText(answers: unknown): boolean {
+  if (typeof answers === 'string') return answers.trim().length > 0;
+  if (!answers || typeof answers !== 'object') return false;
+  return Object.values(answers).some((value) => (typeof value === 'string' ? value.trim().length > 0 : value != null));
+}
+
 export const submitAssessment = async (req: Request, res: Response): Promise<void> => {
   try {
-    const assignment = await loadAssignmentForRequest(req, req.params.id);
-    await assertStudentCanViewAssignment(req, assignment);
+    const { assignment, owner } = await loadAttemptOwner(req);
+    await assertCanSubmit(owner);
 
-    const userId = getUserId(req);
-    const orgId = getOrgId(req);
+    const [upload] = (req.files as Express.Multer.File[] | undefined) ?? [];
+    const answers = req.body.answers || req.body.text || req.body.content || req.body.answersJson;
+    const ids = { assignmentId: assignment.id, studentId: owner.studentId };
 
-    const files = req.files as Express.Multer.File[] | undefined;
-    let fileUrl = '';
-    let fileType = 'ONLINE_SUBMISSION';
-
-    if (files && files.length > 0) {
-      fileUrl = `/uploads/${files[0].filename}`;
-      const mime = files[0].mimetype || '';
-      if (mime.startsWith('image/')) {
-        fileType = mime;
-      } else if (mime === 'application/pdf') {
-        fileType = 'PDF';
-      } else if (mime.includes('word') || mime.includes('officedocument')) {
-        fileType = 'DOCX';
-      } else {
-        fileType = 'TXT';
-      }
-    } else if (req.body.answers || req.body.text || req.body.content || req.body.answersJson) {
-      const answersData = req.body.answers || req.body.text || req.body.content || req.body.answersJson;
-      const submissionsDir = path.join(process.cwd(), 'uploads', 'submissions');
-      if (!fs.existsSync(submissionsDir)) {
-        fs.mkdirSync(submissionsDir, { recursive: true });
-      }
-      const filename = `sub_${assignment.id}_${userId}_${Date.now()}.json`;
-      const filePath = path.join(submissionsDir, filename);
-      const contentToWrite = typeof answersData === 'string' ? answersData : JSON.stringify(answersData, null, 2);
-      fs.writeFileSync(filePath, contentToWrite, 'utf-8');
-      fileUrl = filePath;
-      fileType = 'ONLINE_SUBMISSION';
+    let file: { fileUrl: string; fileType: string };
+    if (upload) {
+      file = { fileType: submissionFileType(upload.mimetype || ''), fileUrl: await saveUploadedSubmission(upload, ids) };
+    } else if (hasAnswerText(answers)) {
+      const content = typeof answers === 'string' ? answers : JSON.stringify(answers, null, 2);
+      file = {
+        fileType: 'ONLINE_SUBMISSION',
+        fileUrl: await saveSubmissionFile({
+          ...ids,
+          filename: 'answers.json',
+          contentType: 'application/json',
+          data: Buffer.from(content, 'utf8'),
+        }),
+      };
     } else {
       res.status(400).json({ success: false, error: 'Please write your answers or upload a solution file' });
       return;
     }
 
-    const submission = await prisma.studentSubmission.upsert({
-      where: { assignmentId_studentId: { assignmentId: assignment.id, studentId: userId } },
-      create: {
-        assignmentId: assignment.id,
-        studentId: userId,
-        organizationId: orgId,
-        fileUrl: fileUrl,
-        fileType: fileType,
-        status: 'SUBMITTED',
-        submittedAt: new Date(),
-      },
-      update: {
-        fileUrl: fileUrl,
-        fileType: fileType,
-        status: 'SUBMITTED',
-        submittedAt: new Date(),
-      },
-    });
-
-    res.status(201).json({ success: true, data: submission });
+    try {
+      const submission = await submitAttempt(owner, file);
+      res.status(201).json({ success: true, data: submission });
+    } catch (err) {
+      await deleteSubmissionFile(file.fileUrl).catch(() => undefined);
+      throw err;
+    }
   } catch (err) {
-    if (handleAccessError(res, err)) return;
+    if (handleAttemptError(res, err)) return;
     logger.error(`[Student:submitAssessment] ${err}`);
     res.status(500).json({ success: false, error: 'Failed to submit assignment' });
+  } finally {
+    const uploads = (req.files as Express.Multer.File[] | undefined) ?? [];
+    await Promise.all(uploads.map((upload) => fs.unlink(upload.path).catch(() => undefined)));
   }
 };
 
@@ -650,7 +575,11 @@ export const getMyResults = async (req: Request, res: Response): Promise<void> =
 
     logger.info(`[Student:getMyResults] Fetching results for userId=${userId}, orgId=${orgId}`);
     const submissions = await prisma.studentSubmission.findMany({
-      where: { studentId: userId, organizationId: orgId, status: { in: ['SUBMITTED', 'GRADED', 'RESULT_PUBLISHED'] } },
+      where: {
+        studentId: userId,
+        organizationId: orgId,
+        status: { in: ['SUBMITTED', 'UNDER_REVIEW', 'GRADED', 'RESULT_PUBLISHED'] },
+      },
       orderBy: { submittedAt: 'desc' },
       include: { evaluations: true, assignment: { select: { title: true, subject: true, totalMarks: true, organizationId: true } } },
     });
@@ -658,19 +587,19 @@ export const getMyResults = async (req: Request, res: Response): Promise<void> =
     const data = submissions
       .filter((s) => !s.assignment?.organizationId || s.assignment.organizationId === orgId)
       .map((s) => {
-        const evalObj = s.evaluations && s.evaluations.length > 0 ? s.evaluations[0] : null;
-        const totalMarks = s.assignment?.totalMarks || 100;
-        const score = evalObj?.score || 0;
+        const released = isResultReleased(s.status);
+        const evalObj = released ? s.evaluations[0] ?? null : null;
+        const totalMarks = evalObj?.totalMarks || s.assignment?.totalMarks || 0;
         return {
           id: s.id,
           assignmentId: s.assignmentId,
           title: s.assignment?.title || 'Assignment',
           subject: s.assignment?.subject || 'General',
           totalMarks,
-          score,
-          percentage: evalObj && totalMarks > 0 ? Math.round((score / totalMarks) * 100) : 0,
-          feedback: evalObj?.generalFeedback || null,
-          status: s.status,
+          score: evalObj?.score ?? null,
+          percentage: evalObj && totalMarks > 0 ? Math.round((evalObj.score / totalMarks) * 100) : null,
+          feedback: evalObj?.teacherFeedback || evalObj?.generalFeedback || null,
+          status: released ? 'RESULT_PUBLISHED' : 'UNDER_REVIEW',
           submittedAt: s.submittedAt,
           gradedAt: evalObj?.createdAt || null,
         };
@@ -693,7 +622,7 @@ export const getResultDetail = async (req: Request, res: Response): Promise<void
         id: req.params.id,
         studentId: userId,
         organizationId: orgId,
-        status: { in: ['SUBMITTED', 'GRADED', 'RESULT_PUBLISHED'] },
+        status: 'RESULT_PUBLISHED',
       },
       include: {
         evaluations: true,
@@ -714,10 +643,10 @@ export const getResultDetail = async (req: Request, res: Response): Promise<void
         assignmentId: submission.assignmentId,
         title: submission.assignment.title,
         subject: submission.assignment.subject,
-        totalMarks: submission.assignment.totalMarks,
-        score: evalObj?.score || 0,
-        percentage: evalObj ? (evalObj.score / evalObj.totalMarks) * 100 : 0,
-        feedback: evalObj?.generalFeedback || null,
+        totalMarks: evalObj?.totalMarks || submission.assignment.totalMarks,
+        score: evalObj?.score ?? null,
+        percentage: evalObj && evalObj.totalMarks > 0 ? (evalObj.score / evalObj.totalMarks) * 100 : null,
+        feedback: evalObj?.teacherFeedback || evalObj?.generalFeedback || null,
         criteriaGrades: evalObj?.criteriaGrades || null,
         submittedAt: submission.submittedAt,
         gradedAt: evalObj?.createdAt || null,

@@ -25,10 +25,12 @@ import { createAssessmentWorker, getAssessmentWorker } from './workers/assessmen
 import { authenticate } from './middlewares/auth.middleware';
 import { verifyAccessToken } from './services/auth.service';
 import { emitToAssignment } from './sockets/socket.server';
+import { stopRealtimeRelay } from './sockets/realtime-relay';
 import apiRouter from './routes';
 import { errorMiddleware } from './middlewares/error.middleware';
 import { logger } from './utils/logger';
 import { AuditService } from './services/audit.service';
+import { failStaleGenerationJobs } from './services/generation-lifecycle.service';
 import { globalIpRateLimiter } from './middlewares/rate-limit.middleware';
 // createApp() wires ResilientRedisStore into express-rate-limit (Phase 3).
 import { ResilientRedisStore } from './api/auth/resilient-store';
@@ -49,9 +51,7 @@ let stallMonitorInterval: NodeJS.Timeout | null = null;
 let generationQueueEvents: QueueEvents | null = null;
 let pdfQueueEvents: QueueEvents | null = null;
 
-const QUEUE_TIMEOUT_MS = 2 * 60 * 1000;
 const QUEUE_SWEEP_INTERVAL_MS = env.QUEUE_SWEEP_INTERVAL_MS;
-const IN_PROGRESS_STUCK_TIMEOUT_MS = 10 * 60 * 1000;
 const STALL_MONITOR_INTERVAL_MS = env.STALL_MONITOR_INTERVAL_MS;
 
 function logBoot(phase: string, message: string) {
@@ -234,72 +234,17 @@ function parseCorsOrigins(raw?: string): string[] {
   return Array.from(origins);
 }
 
-async function failStaleQueuedJobs(): Promise<void> {
-  const cutoff = new Date(Date.now() - QUEUE_TIMEOUT_MS);
-  const staleJobs = await prisma.generationJob.findMany({
-    where: { status: 'queued', createdAt: { lte: cutoff } },
-    orderBy: { createdAt: 'asc' },
-    take: 25,
-  });
-
-  for (const job of staleJobs) {
-    const assignmentId = job.assignmentId;
-
-    await Promise.allSettled([
-      prisma.assignment.update({ where: { id: assignmentId }, data: { status: 'FAILED' } }),
-      prisma.generationJob.update({
-        where: { id: job.id },
-        data: { status: 'FAILED', error: 'Generation timed out while waiting in queue', completedAt: new Date() },
-      }),
-    ]);
-
-    emitToAssignment(assignmentId, 'generation:failed', {
-      assignmentId,
-      error: 'Generation timed out while waiting in queue',
+async function sweepStaleGenerationJobs(): Promise<void> {
+  for (const failure of await failStaleGenerationJobs()) {
+    emitToAssignment(failure.assignmentId, 'generation:failed', {
+      assignmentId: failure.assignmentId,
+      error: failure.message,
       retryable: true,
-      jobRecordId: job.id,
-      generationSeq: job.generationSeq ?? 0,
-      version: job.progressVersion ?? 0,
+      jobRecordId: failure.jobRecordId,
+      generationSeq: failure.generationSeq,
+      version: failure.progressVersion,
       ts: Date.now(),
     });
-
-    logger.warn(`Generation job ${job.id} timed out in queue and was marked failed`);
-  }
-}
-
-async function failStaleInProgressJobs(): Promise<void> {
-  const cutoff = new Date(Date.now() - IN_PROGRESS_STUCK_TIMEOUT_MS);
-  const staleJobs = await prisma.generationJob.findMany({
-    where: {
-      status: { in: ['extracting_content', 'topic_preprocessing', 'generation_planning', 'batch_generating', 'validating', 'answer_key_generating', 'pdf_composing', 'persisting', 'pdf-generating'] },
-      updatedAt: { lte: cutoff },
-    },
-    orderBy: { updatedAt: 'asc' },
-    take: 25,
-  });
-
-  for (const job of staleJobs) {
-    const assignmentId = job.assignmentId;
-
-    await Promise.allSettled([
-      prisma.assignment.update({ where: { id: assignmentId }, data: { status: 'FAILED' } }),
-      prisma.generationJob.update({
-        where: { id: job.id },
-        data: { status: 'FAILED', error: 'Generation appears stuck and was automatically failed', completedAt: new Date() },
-      }),
-    ]);
-
-    emitToAssignment(assignmentId, 'generation:failed', {
-      assignmentId,
-      error: 'Generation appears stuck and was automatically failed',
-      retryable: true,
-      jobRecordId: job.id,
-      generationSeq: job.generationSeq ?? 0,
-      version: job.progressVersion ?? 0,
-      ts: Date.now(),
-    });
-
-    logger.warn(`Generation job ${job.id} was stale in-progress and marked failed`);
   }
 }
 
@@ -351,15 +296,9 @@ async function startBackgroundWorkers() {
 
   // Queue timeout watchdog
   queueTimeoutMonitor = setInterval(() => {
-    void Promise.all([
-      failStaleQueuedJobs(),
-      failStaleInProgressJobs(),
-    ]).catch((e) => logger.error('[WATCHDOG] Sweep failed:', e));
+    void sweepStaleGenerationJobs().catch((err) => logger.error({ err }, '[WATCHDOG] Sweep failed'));
   }, QUEUE_SWEEP_INTERVAL_MS);
-  void Promise.all([
-    failStaleQueuedJobs(),
-    failStaleInProgressJobs(),
-  ]).catch((e) => logger.error('[WATCHDOG] Initial sweep failed:', e));
+  void sweepStaleGenerationJobs().catch((err) => logger.error({ err }, '[WATCHDOG] Initial sweep failed'));
 
   // Stall monitor
   stallMonitorInterval = setInterval(() => {
@@ -660,6 +599,7 @@ async function bootstrap() {
 
     await httpClosed;
     logger.info('[SHUTDOWN] HTTP server closed');
+    await stopRealtimeRelay();
     await Promise.allSettled([closeRedis(), closeBullRedis(), prisma.$disconnect()]);
     process.exit(0);
   };

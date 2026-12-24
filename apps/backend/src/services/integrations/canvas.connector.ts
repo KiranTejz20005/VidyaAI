@@ -6,7 +6,7 @@ import { env } from '../../config/env';
 import { logger } from '../../utils/logger';
 import { ingestionQueue } from '../../queues/ingestion.queue';
 import { BaseIntegrationConnector, IntegrationConfig, SyncResult } from './base-connector.interface';
-import { assertPublicHttpsOrigin, getJson } from './http';
+import { assertPublicHttpsOrigin, fetchPublic, getJson } from './http';
 
 interface CanvasCourse { id: number; name?: string; course_code?: string | null; workflow_state?: string }
 interface CanvasFile { id: number; display_name: string; url: string; size?: number }
@@ -61,7 +61,8 @@ export class CanvasConnector extends BaseIntegrationConnector {
           errors.push(`Canvas course ${course.id}: ${err instanceof Error ? err.message : String(err)}`);
         }
       }
-      url = page.next && page.next.startsWith(this.origin) ? page.next : null;
+      // Compared as an origin: "https://school.example.evil.com" also starts with "https://school.example".
+      url = page.next && URL.canParse(page.next) && new URL(page.next).origin === this.origin ? page.next : null;
     }
     logger.info({ organizationId: this.organizationId, processed, skipped: errors.length }, '[Canvas] course sync finished');
     return { success: errors.length === 0, recordsProcessed: processed, errors: errors.length ? errors : undefined, lastSyncTime: new Date() };
@@ -70,7 +71,7 @@ export class CanvasConnector extends BaseIntegrationConnector {
   async ingestDocumentToRAG(documentId: string): Promise<boolean> {
     const { data: file } = await getJson<CanvasFile>(`${this.origin}/api/v1/files/${encodeURIComponent(documentId)}`, this.token());
     if (!file.url || (file.size ?? 0) > 25 * 1024 * 1024) throw new Error('Canvas file is missing a download URL or exceeds 25 MB.');
-    const res = await fetch(file.url, { signal: AbortSignal.timeout(60_000) });
+    const res = await fetchPublic(file.url, { timeoutMs: 60_000 });
     if (!res.ok) throw new Error(`Canvas file download failed (${res.status})`);
     const dir = path.resolve(env.UPLOAD_DIR ?? './uploads');
     fs.mkdirSync(dir, { recursive: true });

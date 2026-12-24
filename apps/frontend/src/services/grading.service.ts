@@ -1,5 +1,5 @@
 import { api } from '@/lib/api';
-import type { GradingConfig, CreateGradingConfigData, Submission, Evaluation, GradeOverrideData, BulkEvaluateJob } from '@/types/grading.types';
+import type { GradingConfig, CreateGradingConfigData, Submission, Evaluation, EvaluationDetail, GradeOverrideData } from '@/types/grading.types';
 
 export async function saveGradingConfig(assignmentId: string, data: CreateGradingConfigData): Promise<GradingConfig> {
   const res = await api.post(`/grading/config/${assignmentId}`, data);
@@ -21,7 +21,7 @@ export async function evaluateSubmission(submissionId: string): Promise<Evaluati
   return res.data.data;
 }
 
-export async function getEvaluationResult(submissionId: string): Promise<Evaluation> {
+export async function getEvaluationResult(submissionId: string): Promise<EvaluationDetail> {
   const res = await api.get(`/grading/submissions/${submissionId}/evaluation`);
   return res.data.data;
 }
@@ -36,9 +36,17 @@ export async function bulkEvaluate(assignmentId: string): Promise<{ jobId: strin
   return res.data.data;
 }
 
-export async function getBulkEvaluateJobStatus(jobId: string): Promise<BulkEvaluateJob> {
-  const res = await api.get(`/grading/bulk-evaluate/${jobId}`);
-  return res.data.data;
+/**
+ * A submitted answer sheet. For a scanned PDF, `page` returns that page's image; for any other file
+ * the whole file comes back. The caller must not assume the type: read it from the blob.
+ */
+export async function fetchSubmissionFile(submissionId: string, page?: number, signal?: AbortSignal): Promise<Blob> {
+  const res = await api.get<Blob>(`/grading/submissions/${submissionId}/file`, {
+    params: page ? { page } : undefined,
+    responseType: 'blob',
+    signal,
+  });
+  return res.data;
 }
 
 export async function uploadQuestionPaper(assignmentId: string, file: File): Promise<GradingConfig> {

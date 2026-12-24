@@ -4,6 +4,8 @@ import { useState, useEffect, useMemo } from 'react';
 import { motion } from 'framer-motion';
 import { api } from '@/lib/api';
 import toast from 'react-hot-toast';
+import { ErrorState } from '@/design-system';
+import { apiErrorMessage } from '@/lib/api-error';
 import {
   Clock,
   FileText,
@@ -29,15 +31,18 @@ interface LeaveApplication {
 export default function TeacherLeaveRequestsPage() {
   const [leaves, setLeaves] = useState<LeaveApplication[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [filter, setFilter] = useState<'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED'>('ALL');
 
   const fetchLeaves = async () => {
     try {
       setLoading(true);
+      setError(null);
       const res = await api.get<{ success: boolean; data: LeaveApplication[] }>('/attendance/teacher/leave');
       setLeaves(res.data.data || []);
-    } catch {
-      toast.error('Failed to fetch leave requests');
+    } catch (err) {
+      setError(apiErrorMessage(err, 'Failed to load leave requests'));
     } finally {
       setLoading(false);
     }
@@ -48,12 +53,15 @@ export default function TeacherLeaveRequestsPage() {
   }, []);
 
   const handleUpdateStatus = async (id: string, newStatus: 'APPROVED' | 'REJECTED') => {
+    setUpdatingId(id);
     try {
       await api.put(`/attendance/teacher/leave/${id}/status`, { status: newStatus });
       toast.success(`Leave request ${newStatus.toLowerCase()}`);
-      fetchLeaves();
-    } catch {
-      toast.error('Failed to update leave request');
+      setLeaves((prev) => prev.map((l) => (l.id === id ? { ...l, status: newStatus } : l)));
+    } catch (err) {
+      toast.error(apiErrorMessage(err, 'Failed to update leave request'));
+    } finally {
+      setUpdatingId(null);
     }
   };
 
@@ -129,6 +137,8 @@ export default function TeacherLeaveRequestsPage() {
             <div key={i} className="skeleton h-36 rounded-2xl" />
           ))}
         </div>
+      ) : error ? (
+        <ErrorState message={error} onRetry={fetchLeaves} />
       ) : filtered.length === 0 ? (
         <div className="p-12 text-center rounded-2xl bg-white border border-neutral-200/90 shadow-xs flex flex-col items-center">
           <FileText className="w-10 h-10 text-neutral-300 mb-3" />
@@ -185,15 +195,19 @@ export default function TeacherLeaveRequestsPage() {
               {leave.status === 'PENDING' && (
                 <div className="flex items-center justify-end gap-2 pt-2 border-t border-neutral-100">
                   <button
+                    type="button"
+                    disabled={updatingId === leave.id}
                     onClick={() => handleUpdateStatus(leave.id, 'REJECTED')}
-                    className="px-4 py-2 rounded-xl border border-neutral-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors flex items-center gap-1.5"
+                    className="min-h-10 disabled:opacity-50 px-4 py-2 rounded-xl border border-neutral-200 text-rose-600 hover:bg-rose-50 text-xs font-bold transition-colors flex items-center gap-1.5"
                   >
                     <X className="w-3.5 h-3.5" />
                     <span>Decline</span>
                   </button>
                   <button
+                    type="button"
+                    disabled={updatingId === leave.id}
                     onClick={() => handleUpdateStatus(leave.id, 'APPROVED')}
-                    className="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5"
+                    className="min-h-10 disabled:opacity-50 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors flex items-center gap-1.5"
                   >
                     <Check className="w-3.5 h-3.5" />
                     <span>Approve Leave</span>

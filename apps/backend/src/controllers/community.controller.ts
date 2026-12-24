@@ -1,6 +1,7 @@
 import { Request, Response } from 'express';
 import { CommunityService } from '../services/community.service';
 import { z } from 'zod';
+import { isStudentRole } from '../security/request-context';
 import { emitToGroup } from '../sockets/socket.server';
 import {
   CommunityInviteError,
@@ -29,7 +30,8 @@ const createPostSchema = z.object({
   title: z.string().max(MAX_TITLE).optional(),
   content: z.string().min(1).max(MAX_POST_CONTENT),
   type: z.enum(['DISCUSSION', 'QUESTION', 'PROJECT', 'ANNOUNCEMENT']).default('DISCUSSION'),
-  visibility: z.enum(['PUBLIC', 'PRIVATE', 'ORG_ONLY']).default('PUBLIC'),
+  // Posts reach other schools only when the author chooses PUBLIC.
+  visibility: z.enum(['PUBLIC', 'PRIVATE', 'ORG_ONLY']).default('ORG_ONLY'),
   attachments: z.array(z.any()).max(MAX_ATTACHMENTS).optional(),
   tags: z.array(z.string().max(50)).max(20).optional(),
 });
@@ -47,6 +49,10 @@ const sendGroupMessageSchema = z.object({
 
 export const createPost = async (req: Request, res: Response) => {
   const data = createPostSchema.parse(req.body);
+  if (data.type === 'ANNOUNCEMENT' && isStudentRole(req.user?.role)) {
+    res.status(403).json({ status: 'error', message: 'Only staff can post announcements' });
+    return;
+  }
   const post = await CommunityService.createPost(
     req.user!.id,
     data.content,

@@ -1,159 +1,111 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api } from '@/lib/api';
-import toast from 'react-hot-toast';
+import type { AttendanceStatus, RegisterStudent } from '@/lib/attendance';
 
-export type AttendanceStatus = 'PRESENT' | 'ABSENT' | 'LATE' | 'EXCUSED' | 'NONE';
-
-export interface Student {
+export interface AttendanceClass {
   id: string;
   name: string;
-  rollNo: string;
-  status: AttendanceStatus;
+  academicYear: string;
+  isOwn: boolean;
+  studentCount: number;
+  /** Subjects already used in this class, offered as suggestions. */
+  subjects: string[];
 }
 
-/**
- * Parse a YYYY-MM-DD date string as local date (avoids UTC off-by-one issues).
- */
-function parseLocalDate(dateStr: string): Date {
-  const [year, month, day] = dateStr.split('-').map(Number);
-  const d = new Date(year, month - 1, day);
-  d.setHours(0, 0, 0, 0);
-  return d;
+interface Register {
+  students: RegisterStudent[];
+  withoutAccount: string[];
+  alreadyTaken: boolean;
 }
 
-function getTodayLocal(): Date {
-  const d = new Date();
-  d.setHours(0, 0, 0, 0);
-  return d;
-}
+const EMPTY: Register = { students: [], withoutAccount: [], alreadyTaken: false };
 
-export function useAttendance(date: string) {
-  const [students, setStudents] = useState<Student[]>([]);
+const messageOf = (err: unknown, fallback: string) => (err instanceof Error && err.message ? err.message : fallback);
+
+export function useAttendanceClasses() {
+  const [classes, setClasses] = useState<AttendanceClass[]>([]);
   const [loading, setLoading] = useState(true);
-  // isLocked = true only if the date is in the PAST (before today)
-  const [isLocked, setIsLocked] = useState(false);
-  // isFutureDate = true if date is after today (can view but not save)
-  const [isFutureDate, setIsFutureDate] = useState(false);
-  // isSaved = true if attendance has already been saved for this date+subject
-  const [isSaved, setIsSaved] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
-  const fetchAttendance = useCallback(async () => {
+  const reload = useCallback(async () => {
+    setLoading(true);
+    setError(null);
     try {
-      setLoading(true);
-
-      const selectedDate = parseLocalDate(date);
-      const today = getTodayLocal();
-
-      const isPast = selectedDate < today;
-      const isFuture = selectedDate > today;
-
-      setIsLocked(isPast);
-      setIsFutureDate(isFuture);
-
-      const [studentsRes, attendanceRes] = await Promise.all([
-        api.get('/teacher/students'),
-        api.get(`/teacher/attendance?date=${date}`)
-      ]);
-
-      if (studentsRes.data?.success) {
-        const studentList = studentsRes.data.data;
-        const records: any[] = attendanceRes.data?.data || [];
-
-        const merged = studentList.map((s: Omit<Student, 'status'>) => {
-          const existingRecord = records.find((r: any) => r.studentId === s.id);
-          return {
-            ...s,
-            status: existingRecord ? existingRecord.status : 'NONE'
-          };
-        });
-
-        setStudents(merged);
-        // Mark isSaved if any records already exist for this date
-        setIsSaved(records.length > 0);
-      }
+      const res = await api.get('/teacher/attendance/classes');
+      setClasses(res.data.data ?? []);
     } catch (err) {
-      toast.error('Failed to load data for the selected date');
+      setError(messageOf(err, 'Your classes could not be loaded.'));
     } finally {
       setLoading(false);
     }
-  }, [date]);
+  }, []);
 
   useEffect(() => {
-    fetchAttendance();
-  }, [fetchAttendance]);
+    void reload();
+  }, [reload]);
 
-  const setStatus = (id: string, status: AttendanceStatus) => {
-    if (isLocked) {
-      toast.error('Attendance for past dates cannot be modified without admin permission.');
+  return { classes, loading, error, reload };
+}
+
+/** The register of one class for one day. An empty subject means whole-day attendance. */
+export function useRegister(classId: string, date: string, subject: string) {
+  const [register, setRegister] = useState<Register>(EMPTY);
+  const [loading, setLoading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
+  const latest = useRef(0);
+
+  const reload = useCallback(async () => {
+    const request = ++latest.current;
+    setRegister(EMPTY);
+    setDirty(false);
+    setError(null);
+    if (!classId || !date) {
+      setLoading(false);
       return;
     }
-    if (isFutureDate) {
-      toast.error('Cannot mark attendance for a future date.');
-      return;
+    setLoading(true);
+    try {
+      const res = await api.get('/teacher/attendance', { params: { classId, date, subject } });
+      // A slower answer for a previously chosen class must not replace the current one.
+      if (request === latest.current) setRegister(res.data.data ?? EMPTY);
+    } catch (err) {
+      if (request === latest.current) setError(messageOf(err, 'The register could not be loaded.'));
+    } finally {
+      if (request === latest.current) setLoading(false);
     }
-    setStudents(prev => prev.map(s => s.id === id ? { ...s, status } : s));
-  };
+  }, [classId, date, subject]);
 
-  const setAllStatus = (status: AttendanceStatus) => {
-    if (isLocked) {
-      toast.error('Attendance for past dates cannot be modified without admin permission.');
-      return;
-    }
-    if (isFutureDate) {
-      toast.error('Cannot mark attendance for a future date.');
-      return;
-    }
-    setStudents(prev => prev.map(s => ({ ...s, status })));
-  };
+  useEffect(() => {
+    void reload();
+  }, [reload]);
 
-  const saveAttendance = async (subject: string) => {
-    if (isLocked) {
-      toast.error('Attendance for this date is locked. Contact admin to make changes.');
-      return false;
-    }
-    if (isFutureDate) {
-      toast.error('Cannot save attendance for a future date.');
-      return false;
-    }
+  const mark = useCallback((studentId: string | 'all', status: AttendanceStatus) => {
+    setDirty(true);
+    setRegister((prev) => ({
+      ...prev,
+      students: prev.students.map((s) => (studentId === 'all' || s.id === studentId ? { ...s, status } : s)),
+    }));
+  }, []);
 
-    const unrecorded = students.filter(s => s.status === 'NONE').length;
-    if (unrecorded > 0) {
-      toast.error(`Please record attendance for all students (${unrecorded} remaining).`);
-      return false;
-    }
-
+  /** Rejects with the server's message when the register was not saved; the marks stay on screen. */
+  const save = async (adminOverride: boolean): Promise<void> => {
+    setSaving(true);
     try {
       await api.post('/teacher/attendance', {
+        classId,
         date,
         subject,
-        records: students.map(s => ({
-          studentId: s.id,
-          status: s.status
-        }))
+        ...(adminOverride ? { adminOverride: true } : {}),
+        records: register.students.map(({ id, status }) => ({ studentId: id, status })),
       });
-      toast.success(isSaved ? 'Attendance updated successfully' : 'Attendance saved successfully');
-      setIsSaved(true);
-      return true;
-    } catch (err: any) {
-      if (err.response?.status === 403) {
-        toast.error('Attendance for this date has been finalized. Admin permission required.');
-        setIsLocked(true);
-      } else {
-        toast.error('Failed to save attendance');
-      }
-      return false;
+      setRegister((prev) => ({ ...prev, alreadyTaken: true }));
+      setDirty(false);
+    } finally {
+      setSaving(false);
     }
   };
 
-  return {
-    students,
-    loading,
-    isLocked,
-    isFutureDate,
-    isSaved,
-    setStatus,
-    setAllStatus,
-    saveAttendance,
-    refresh: fetchAttendance
-  };
+  return { ...register, loading, saving, error, dirty, mark, save, reload };
 }

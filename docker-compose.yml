@@ -2,7 +2,8 @@ version: '3.8'
 
 services:
   postgres:
-    image: postgres:15-alpine
+    # Migration 0003 needs the `vector` extension, which plain postgres lacks.
+    image: pgvector/pgvector:pg15
     container_name: vidyaai-postgres
     ports:
       - "5432:5432"

@@ -77,6 +77,9 @@ describe('Teacher Grade Override & Audit Logging (VID-8)', () => {
         overrideReason: 'Partial credit awarded for effort on syntax',
         teacherFeedback: 'Great improvement on overall structure!',
         overriddenBy: 'teacher-456',
+        // Otherwise a corrected mark of a published result could never be published again.
+        reviewStatus: 'PENDING_REVIEW',
+        publishedAt: null,
       }),
     });
   });
